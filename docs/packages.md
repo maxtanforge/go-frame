@@ -49,6 +49,8 @@
 | 进程内对象缓存 | `cache/memory.New`，显式容量、LRU 和毫秒 TTL；创建方退出时 Close |
 | 共享 Redis 对象缓存 | `redis.Open` / `OpenReady` 创建 Pool，`cache/redis.New(pool.Client, ...)` 借用；只有 Pool 的所有者负责关闭连接 |
 | HTTP 输入和错误输出 | `binding.Query/JSON/Path/JSONWithPath/PathWithQuery` 组合声明式绑定、校验和响应；`request.Prepare` 与低层 Decode* 可独立使用；公开业务错误使用 `httperror.Error` |
+| 出站 JSON | [http/client](../http/client/README.md) 的 `Client.DoJSON[T]` 返回有类型响应；包级 `DoJSON` / `DoJSONRequest` 支持任意 `Doer` |
+| SQL 池设置 | [app/config](../app/config/README.md) 指定连接池上限，省略的空闲连接数在来源合并后受最大连接数约束 |
 | 健康检查 | `health` 计算总体及各依赖状态，`http/health` 输出端点；router 已接入 HTTP 适配 |
 | 表单、上传、XML | `binding.Form`、`PrepareMultipart`、`PrepareXML/XML`；[表单与流式上传](../http/request/FORM.md)、[XML 原始报文与响应](../http/request/XML.md)，[协议示例](../examples/protocols/README.md) |
 | Redis 租约锁 | [lock/redis](../lock/redis/README.md) 借用客户端，持有者比对、续期、失锁取消；不承诺跨故障绝对互斥 |

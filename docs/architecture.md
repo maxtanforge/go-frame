@@ -12,10 +12,10 @@ frame 的目标是让业务复用服务运行所需的机制，同时让业务�
 | 职责 | 包 | 边界 |
 |---|---|---|
 | 独立基础能力 | id、optional、pagination、validation、concurrency | 独立消费，不依赖协议、驱动或启动装配 |
-| 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、快照，不包含部署模型或身份约定 |
+| 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、快照；按声明约束省略值，保持部署模型独立 |
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配所有权，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动只消费身份与日志设置 |
-| HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配 |
+| HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配；出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
 | 身份与观测 | auth、telemetry | 值模型与适配隔离，日志不依赖 OTel，HTTP 认证不选择 token 实现 |
@@ -121,7 +121,7 @@ MQ 消费、Nacos 配置源和对象存储不作为当前架构扩展目标；�
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
-| 配置预检与解码 | `config.Prepare`、`Prepared.Decode`、`config.Decode` | 预检结构与默认值；来源合并后才执行业务 Validate |
+| 配置预检与解码 | `config.Prepare`、`Prepared.Decode`、`config.Decode` | 预检结构与默认值；来源合并后应用声明的 `default_cap`，再执行业务 Validate |
 | 启动来源组合 | `config/loader.New`、`Load` | 显式文件、环境快照与 CLI；不启动资源、不修改进程环境 |
 | 启动日志所有权 | `app/startup.Run` | 共用加载、日志创建、错误记录与关闭；业务持有资源装配 |
 | 声明式请求 DTO | `request.Prepare`、`binding.Query/JSON/Path/JSONWithPath` | 编译输入名称/默认值/状态，组合值规则和强类型 handler；不扫描控制器 |
@@ -154,7 +154,7 @@ MQ 消费、Nacos 配置源和对象存储不作为当前架构扩展目标；�
 | Redis 租约 | `lock/redis.New`、`Locker.Acquire` | 借用连接、持有者检查、自动续期可选、失锁取消；释放等待受各自 context 限制，后台清理可能继续到原命令期限 |
 | 批量与并发准入 | `concurrency.Map`、`NewBoundedLimiter`、`middleware.Admission` | 固定 worker、有序结果、失败取消；显式等待数量/时间上限与过载拒绝，非分布式配额；旧 NewLimiter 等待数无界 |
 | 可降级依赖健康 | `health.Check.Optional` | 报告包含每项探测状态；可选失败返回 degraded；独立探测池，启动失败策略仍由应用决定 |
-| 出站 JSON 请求 | `httpclient.DoJSON`、`DoJSONRequest` | 有限响应读取、统一状态错误、自动关闭响应体；调用方决定业务错误映射 |
+| 出站 JSON 请求 | `httpclient.Client.DoJSON[T]`、`httpclient.DoJSON`、`DoJSONRequest` | 有限响应读取、统一状态错误、自动关闭响应体；泛型方法返回有类型值，包级入口接受任意 Doer |
 | 原始出站请求／流式消费 | `httpclient.Client.Do` | 调用方负责关闭响应体，仍受客户端超时约束 |
 | 指标方法标签 | `middleware.MetricMethod`、`RequestEvent.MetricMethod` | 标准方法或 `_OTHER`；原始 Method 仅用于日志等非指标场景 |
 | 请求关联与日志 | `trace.IntoContext`、`trace.ValidID`、`logger.FromContext` | 出入站共享格式校验；关联 ID 不是标准分布式 span，也不是可信身份 |

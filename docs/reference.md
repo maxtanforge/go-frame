@@ -31,13 +31,13 @@
 | `optional` | PATCH 字段缺失、null 和实际值的三态表示 |
 | `redis` | 连接池硬上限、context 超时、ACL、TLS、自定义读写超时、固定窗口计数器 |
 | `cache`、`cache/memory`、`cache/redis` | 缓存契约、对象读写、本地 LRU＋TTL 和 Redis 适配 |
-| `http/client` | 独立连接池、有界超时、关联 ID 传播、JSON 调用及有限响应读取 |
+| `http/client` | 独立连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用 |
 | `telemetry/otel` | 显式 OpenTelemetry HTTP 观测适配、W3C 传播、slog 链路关联 |
 | `telemetry/metric`、`telemetry/metric/otel` | 零依赖请求延迟直方图与 Prometheus 文本导出;OTLP 双写为可选绑定 |
 | `config` | 业务配置解码、Prepare 结构预检、来源合并后校验及脱敏诊断 |
 | `config/loader` | 显式 YAML/dotenv、环境变量快照和 CLI 来源组合 |
 | `config/reload` | 配置热重载：快照管理、变更 Diff 与文件 Watch 触发更新 |
-| `app/config`、`app/config/redis` | 可选服务配置组件与 Redis TLS 选项映射；SQL 池选项由业务显式组装 |
+| `app/config`、`app/config/redis` | 可选服务配置组件与 Redis TLS 选项映射；SQL 池选项由业务显式组装，解码时派生省略的空闲连接数 |
 | `config/dotenv`、`config/yaml` | dotenv 与 YAML 配置来源解析 |
 | `http/request` | 严格 JSON/query/path 解码、参数边界和安全字段错误 |
 | `validation` | 无协议依赖的公共字段校验契约和固定规则 |
@@ -207,13 +207,13 @@ check := health.Check{Name: cache.Name(), Probe: cache.Probe}
 client, err := httpclient.New(httpclient.Options{})
 if err != nil { return err }
 defer client.CloseIdleConnections()
-var result struct { Name string `json:"name"` }
-err = httpclient.DoJSON(ctx, client, http.MethodGet, endpoint, nil, &result)
+type Profile struct { Name string `json:"name"` }
+result, err := client.DoJSON[Profile](ctx, http.MethodGet, endpoint, nil)
 ```
 
 `DoJSON` 默认限制响应读取为 1 MiB，并负责关闭响应体；非 2xx 返回 `*httpclient.StatusError`。需要手工处理响应时用 `Do` 并自行关闭 body。默认不跟随重定向，不增加应用级自动重试；标准 Transport 对可重放请求的处理不代表 exactly-once。出站错误仍由业务 handler 映射为公开的 `httperror.Error`。
 
-带认证头、自定义头或签名的请求可先构造 `*http.Request`，再用 `httpclient.DoJSONRequest(client, req, &result)`，复用同样的响应大小限制、解码和关闭逻辑。
+泛型方法要求成功响应包含一个 JSON 值，失败返回结果类型的零值。使用任意 `Doer` 或处理空响应时，可调用包级 `httpclient.DoJSON`。带认证头、自定义头或签名的请求可先构造 `*http.Request`，再用 `httpclient.DoJSONRequest(client, req, &result)`，复用同样的响应大小限制、解码和关闭逻辑。
 
 ## 可选标准观测
 

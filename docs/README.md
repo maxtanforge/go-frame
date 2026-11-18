@@ -60,6 +60,10 @@
 
 App 直接管理 Group 时，启动失败先关闭已接纳的服务，再逆序停止已进入的 Hook；正常停机按成员状态排空和关闭。
 
+出站 `Client.DoJSON[T]` 提供有界的有类型响应解码，具体返回语义见 [HTTP client](../http/client/README.md)。
+
+部署配置只覆盖 SQL 最大连接数时，解码会按该值约束省略的空闲连接数。显式配置仍按组件关系校验。
+
 验证入口见 [统一验证说明](verification.md)、[独立消费验收](development.md#独立消费工程验收)与 [集成测试](integration-testing.md)。按目标环境执行验证，未选择的测试不能视为通过。
 
 Redis 租约、本地定时任务、XML/表单上传、Ent CRUD 辅助与错误分类已实现。
