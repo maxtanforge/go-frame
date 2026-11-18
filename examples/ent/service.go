@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -135,11 +136,26 @@ func (s Service) List(ctx context.Context, in ListProducts) (pagination.Page[*en
 	if err != nil {
 		return pagination.Page[*ent.Product]{}, err
 	}
-	query := s.DB.Product.Query().Order(order...)
-	if in.Active != nil {
-		query.Where(product.ActiveEQ(*in.Active))
+	var page pagination.Page[*ent.Product]
+	begin := func(ctx context.Context) (*ent.Tx, error) {
+		return s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	}
-	return entdb.QueryPage(ctx, query, w)
+	err = entdb.WithTx(ctx, begin, func(tx *ent.Tx) error {
+		query := tx.Client().Product.Query().Order(order...)
+		if in.Active != nil {
+			query.Where(product.ActiveEQ(*in.Active))
+		}
+		var queryErr error
+		page, queryErr = entdb.QueryPage(ctx, query, w)
+		return queryErr
+	})
+	if err != nil {
+		return pagination.Page[*ent.Product]{}, err
+	}
+	for _, record := range page.Records {
+		record.Unwrap()
+	}
+	return page, nil
 }
 func writeEvent(ctx context.Context, client *ent.Client, id int64, action productevent.Action) error {
 	return client.ProductEvent.Create().SetProductID(id).SetAction(action).Exec(ctx)

@@ -133,7 +133,7 @@ HTTP 使用 binding.Query/JSON/Path/JSONWithPath，注册时编译 DTO、默认�
 
 PATCH 未传不修改，price:0、active:false 明确写入；note:null 通过 nullable:"true" 明确允许并清空，note:"" 保存空字符串；其他字段 null 和空 PATCH 拒绝。原生 Set/Clear 方法清楚表达这些差异。修改前锁行，创建/修改/删除及事件共享原生 Ent 事务，事件失败整体回滚。
 
-分页使用唯一 id ASC，返回 current/size/total/pages/records，空集合 []。COUNT 与读取是两个语句，不承诺并发下同一快照。响应显式映射白名单：ID 字符串、毫秒时间，不能直接返回 Ent 实体把未来新增内部字段暴露出去。
+分页默认按唯一 ID 升序，其他排序字段以 ID 作并列项，返回 current/size/total/pages/records，空集合为 `[]`。商品服务在一个只读 `RepeatableRead` 事务内，用 `tx.Client()` 构建过滤查询并调用 `entdb.QueryPage`。PostgreSQL 和 MySQL InnoDB 中，计数和明细两个普通读取共享一次分页请求的快照。每次分页请求都开启自己的事务。响应显式映射 ID 字符串、毫秒时间等白名单字段。
 
 ## CRUD 辅助接线
 
@@ -152,8 +152,11 @@ PATCH 未传不修改，price:0、active:false 明确写入；note:null 通过 n
 ```sh
 go test ./database/ent ./examples/ent -count=1
 go test ./examples/ent -run '^TestIntegrationEnt$' -count=1 -v
+go test ./examples/ent -run '^TestIntegrationPostgresPageSnapshot$' -count=1 -v
 ```
 
 普通测试使用 sqlmock，不监听端口，覆盖生成客户端的 CreateBulk、事务提交/回滚、独立 ID Hook 与 runtime Hook 顺序。PostgreSQL SQL 生成测试不等于真实 PostgreSQL 连接/事务验证。实库测试显式读取 FRAME_TEST_MYSQL_DSN / FRAME_TEST_POSTGRES_DSN，未配置则 SKIP，不等于通过。MySQL 接受原生 DSN（parseTime=true&loc=UTC）或无查询参数的 mysql:// URL，TLS 等选项使用原生 DSN。
 
-实库测试固定一条物理连接，将初始迁移转换为会话临时表，PostgreSQL 限制 search_path=pg_temp；连接断开也不会转到持久表。仅在临时事件表设置唯一约束触发真实回滚，覆盖 CRUD、零值/null、分页、时间精度与取消。连接值不写入日志或仓库。
+`TestIntegrationEnt` 固定一条物理连接，将初始迁移转换为会话临时表，PostgreSQL 限制 search_path=pg_temp。仅在临时事件表设置唯一约束触发真实回滚，覆盖 CRUD、零值/null、分页、时间精度与取消。连接值不写入日志或仓库。
+
+`TestIntegrationPostgresPageSnapshot` 使用 `FRAME_TEST_POSTGRES_DSN`，连接账号需能在测试数据库创建 schema。测试在独立 schema 中用两个连接验证快照，在 `COUNT` 之后提交一条匹配记录，确认本次总数和明细都排除它，下一次分页才看到它。测试结束删除该 schema。

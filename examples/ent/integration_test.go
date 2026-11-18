@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	entgo "entgo.io/ent"
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -128,6 +130,80 @@ func TestIntegrationEnt(t *testing.T) {
 			require.ErrorIs(t, err, context.Canceled)
 		})
 	}
+}
+
+func TestIntegrationPostgresPageSnapshot(t *testing.T) {
+	dsn := os.Getenv("FRAME_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("FRAME_TEST_POSTGRES_DSN is not configured")
+	}
+	pool, err := openDatabase(appconfig.DatabaseConfig{Driver: dialect.Postgres, URL: dsn})
+	integrationOK(t, "open", err)
+	t.Cleanup(func() { integrationOK(t, "close pool", pool.Close()) })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	db := pool.SQLDB()
+	// Both sessions need to see these fixtures. An isolated schema avoids touching
+	// existing products, and is dropped using a fresh context after the test.
+	schema := "frame_page_" + strings.ToLower(rand.Text())
+	_, err = db.ExecContext(ctx, "CREATE SCHEMA "+schema)
+	integrationOK(t, "create isolated schema", err)
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := db.ExecContext(cleanupCtx, "DROP SCHEMA "+schema+" CASCADE")
+		integrationOK(t, "drop isolated schema", err)
+	})
+	reader, err := db.Conn(ctx)
+	integrationOK(t, "pin reader", err)
+	t.Cleanup(func() { integrationOK(t, "close reader", reader.Close()) })
+	_, err = reader.ExecContext(ctx, "SET search_path TO "+schema)
+	integrationOK(t, "set reader schema", err)
+	ddl, err := os.ReadFile("migrations/postgres/202609300001_initial.sql")
+	integrationOK(t, "read migration", err)
+	productsDDL, _, ok := strings.Cut(string(ddl), ";")
+	require.True(t, ok && strings.HasPrefix(strings.TrimSpace(productsDDL), "CREATE TABLE products ("))
+	_, err = reader.ExecContext(ctx, productsDDL)
+	integrationOK(t, "create products fixture", err)
+	insert := func(ctx context.Context, id int64, name string) error {
+		_, err := db.ExecContext(ctx, `INSERT INTO `+schema+`.products
+			(id, created_at, updated_at, created_by, created_by_kind, created_by_name,
+			 updated_by, updated_by_kind, updated_by_name, name, price, active)
+			VALUES ($1, NOW(), NOW(), 'test', 'system', '', 'test', 'system', '', $2, 0, true)`, id, name)
+		return err
+	}
+	integrationOK(t, "seed product", insert(ctx, 1, "existing"))
+	drv := &pinnedDriver{Driver: entsql.NewDriver(dialect.Postgres, entsql.Conn{ExecQuerier: reader}), conn: reader}
+	client := ent.NewClient(ent.Driver(drv))
+	inserted := false
+	client.Product.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, q ent.Query) (ent.Value, error) {
+			value, err := next.Query(ctx, q)
+			if err == nil && !inserted && entgo.QueryFromContext(ctx).Op == entgo.OpQueryCount {
+				// Exec uses another physical connection and commits before All starts.
+				err = insert(ctx, 2, "concurrent")
+				inserted = err == nil
+			}
+			return value, err
+		})
+	}))
+	s, err := NewService(client)
+	integrationOK(t, "construct service", err)
+	active := true
+	in := ListProducts{Input: pagination.Input{Current: 1, Size: 20}, Active: &active}
+	page, err := s.List(ctx, in)
+	integrationOK(t, "read first page", err)
+	require.True(t, inserted)
+	require.Equal(t, int64(1), page.Total)
+	require.Len(t, page.Records, 1)
+	require.Equal(t, "existing", page.Records[0].Name)
+
+	page, err = s.List(ctx, in)
+	integrationOK(t, "read next snapshot", err)
+	require.Equal(t, int64(2), page.Total)
+	require.Len(t, page.Records, 2)
+	require.Equal(t, "concurrent", page.Records[1].Name)
 }
 
 // Production uses entdb.New; this test adapter pins temporary fixtures and every

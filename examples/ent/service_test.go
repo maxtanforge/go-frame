@@ -105,14 +105,28 @@ func TestInvalidHTTPDoesNotQuery(t *testing.T) {
 }
 func TestListPage(t *testing.T) {
 	s, m := testService(t)
+	m.ExpectBegin()
 	m.ExpectQuery(exactSQL("SELECT COUNT(`products`.`id`) FROM `products`")).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
 	m.ExpectQuery("SELECT .* FROM `products` ORDER BY `products`.`id` LIMIT 2 OFFSET 2$").WithoutArgs().WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(3, "tea"))
+	m.ExpectCommit()
 	p, err := s.List(context.Background(), ListProducts{Input: pagination.Input{Current: 2, Size: 2}})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), p.Pages)
 	require.Equal(t, int64(3), p.Total)
 	require.Len(t, p.Records, 1)
 	require.NoError(t, m.ExpectationsWereMet())
+}
+
+func TestListPageRollbackOnRecordsFailure(t *testing.T) {
+	s, m := testService(t)
+	failure := errors.New("records query failed")
+	m.ExpectBegin()
+	m.ExpectQuery(exactSQL("SELECT COUNT(`products`.`id`) FROM `products`")).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	m.ExpectQuery("SELECT .* FROM `products` ORDER BY `products`.`id` LIMIT 20$").WithoutArgs().WillReturnError(failure)
+	m.ExpectRollback()
+	page, err := s.List(context.Background(), ListProducts{Input: pagination.Input{Current: 1, Size: 20}})
+	require.ErrorIs(t, err, failure)
+	require.Zero(t, page)
 }
 
 func TestDeleteAtomic(t *testing.T) {
@@ -220,8 +234,10 @@ func TestHTTPProductIDAndMillisecondTimes(t *testing.T) {
 }
 func TestHTTPEmptyPageHasFiveFieldsAndArray(t *testing.T) {
 	s, m := testService(t)
+	m.ExpectBegin()
 	m.ExpectQuery(exactSQL("SELECT COUNT(`products`.`id`) FROM `products`")).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	m.ExpectQuery("SELECT .* FROM `products` ORDER BY `products`.`id` LIMIT 20$").WithoutArgs().WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
+	m.ExpectCommit()
 	r := chi.NewRouter()
 	require.NoError(t, Register(r, s))
 	w := httptest.NewRecorder()

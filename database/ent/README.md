@@ -37,7 +37,7 @@ page, err := entdb.QueryPage(ctx, query, window)
 
 QueryPage 从同一个过滤基线 Clone 两个独立 builder，依次执行 Count 和列表，保留原始查询不变。QuerySlice 不执行 Count，读取 size+1 行判断 has_more。Page 保持 current/size/total/pages/records 五字段；无记录为 []。参数、平台 int 范围、取消与执行错误均检查，不吞错或返回伪造总数。
 
-传入查询必须尚未调用 Limit/Offset；不要传入改变计数语义的聚合/投影。调用方明确设置唯一稳定排序，并保证执行期间不并发修改查询或谓词捕获的状态。Clone 不保证两条 SQL 共享快照，Count 为零时仍执行列表，以保留默认隔离级别下后续新增记录的可能性；一致性要求由显式事务和隔离级别决定。分页范围限制继续由 Window 管理。
+传入查询必须尚未调用 Limit/Offset；不要传入改变计数语义的聚合/投影。调用方明确设置唯一稳定排序，并保证执行期间不并发修改查询或谓词捕获的状态。Clone 不保证两条 SQL 共享快照，Count 为零时仍执行列表，以保留默认隔离级别下后续新增记录的可能性。需要单次分页同快照时，参考 [Ent 商品列表](../../examples/ent/service.go)，从只读 `RepeatableRead` 事务的 `tx.Client()` 构建查询。分页范围限制继续由 Window 管理。
 
 **锁查询不适用这两个辅助函数。** 当前锁定的 Ent 版本所生成的 Clone 不复制 SQL modifiers，ForUpdate/ForShare 会丢失。需要行锁时，在显式事务内直接调用原生 builder 的 Offset/Limit/ForUpdate（或 ForShare）/All，随后用 pagination.NewPage/NewSlice 组装结果；不要将已加锁或自定义 modifier 的查询传入 QueryPage/QuerySlice。商品 PATCH 示例沿用直接 ForUpdate 查询。升级 Ent 时运行对应生成查询回归测试并重新核对该边界。
 
