@@ -23,11 +23,11 @@ func NewFetcher(onRequest func(httpclient.RequestEvent)) (*httpclient.Client, er
 
 // GetJSON calls a JSON endpoint. Non-2xx statuses surface as StatusError and
 // are re-mapped to a public-safe message without the upstream body.
-func GetJSON[T any](ctx context.Context, client *httpclient.Client, url string, out *T) error {
-	err := httpclient.DoJSON(ctx, client, http.MethodGet, url, nil, out)
+func GetJSON[T any](ctx context.Context, client *httpclient.Client, url string) (T, error) {
+	result, err := client.DoJSON[T](ctx, http.MethodGet, url, nil)
 	var status *httpclient.StatusError
 	if errors.As(err, &status) {
-		return fmt.Errorf("upstream returned status %d", status.StatusCode)
+		return result, fmt.Errorf("upstream returned status %d", status.StatusCode)
 	}
-	return err
+	return result, err
 }

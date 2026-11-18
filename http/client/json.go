@@ -55,6 +55,19 @@ func DoJSON(ctx context.Context, client Doer, method, url string, input, output 
 	return DoJSONRequest(client, req, output, options...)
 }
 
+// DoJSON sends a request and decodes exactly one JSON response into T. It uses
+// the same limits and error classification as the package function and returns
+// the zero value of T on error. Use the package function with nil output when
+// a successful response may have an empty body or its contents can be discarded.
+func (c *Client) DoJSON[T any](ctx context.Context, method, url string, input any, options ...JSONOptions) (T, error) {
+	var result T
+	if err := DoJSON(ctx, c, method, url, input, &result, options...); err != nil {
+		var zero T
+		return zero, err
+	}
+	return result, nil
+}
+
 // DoJSONRequest executes a prepared request and owns every received response body.
 // It preserves explicit headers and context and clones metadata before calling Do.
 // The request body retains net/http consumption and close semantics. JSON limits,

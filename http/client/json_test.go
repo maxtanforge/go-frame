@@ -67,6 +67,57 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestClientDoJSONReturnsTypedResponse(t *testing.T) {
+	type profile struct {
+		Name string `json:"name"`
+		Age  int    `json:"age"`
+	}
+	for _, tc := range []struct {
+		name, response string
+		status         int
+		limit          int64
+		closeErr       error
+		want           profile
+		stage          Stage
+	}{
+		{name: "success", response: `{"name":"frame","age":3}`, status: 200, want: profile{Name: "frame", Age: 3}},
+		{name: "partial decode", response: `{"name":"frame","age":"invalid"}`, status: 200, stage: StageDecode},
+		{name: "empty success", status: 204, stage: StageDecode},
+		{name: "too large", response: `{"name":"frame"}`, status: 200, limit: 4},
+		{name: "close failed", response: `{"name":"frame"}`, status: 200, closeErr: errors.New("close failed"), stage: StageClose},
+		{name: "non-success status", response: `{"name":"private"}`, status: 502},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			responseBody := &body{Reader: strings.NewReader(tc.response), closeErr: tc.closeErr}
+			client, err := New(Options{WrapTransport: func(http.RoundTripper) http.RoundTripper {
+				return roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					require.Equal(t, "application/json", req.Header.Get("Accept"))
+					return &http.Response{StatusCode: tc.status, Body: responseBody}, nil
+				})
+			}})
+			require.NoError(t, err)
+			t.Cleanup(client.CloseIdleConnections)
+			got, err := client.DoJSON[profile](context.Background(), http.MethodGet, "http://example.test", nil, JSONOptions{MaxResponseBytes: tc.limit})
+			require.Equal(t, tc.want, got)
+			require.True(t, responseBody.closed)
+			switch {
+			case tc.limit > 0:
+				require.ErrorIs(t, err, ErrResponseTooLarge)
+			case tc.stage != "":
+				var operation *OperationError
+				require.ErrorAs(t, err, &operation)
+				require.Equal(t, tc.stage, operation.Stage)
+			case tc.status >= 400:
+				var status *StatusError
+				require.ErrorAs(t, err, &status)
+				require.Equal(t, tc.status, status.StatusCode)
+			default:
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestExplicitEmptyAndNoncanonicalTraceHeaders(t *testing.T) {
 	c, _ := New(Options{})
 	defer c.CloseIdleConnections()

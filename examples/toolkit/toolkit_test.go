@@ -125,12 +125,13 @@ func TestGetJSONMapsUpstreamStatus(t *testing.T) {
 	client, err := NewFetcher(nil)
 	require.NoError(t, err)
 	defer client.CloseIdleConnections()
-	var result struct {
+	type response struct {
 		OK bool `json:"ok"`
 	}
-	require.NoError(t, GetJSON(context.Background(), client, upstream.URL, &result))
+	result, err := GetJSON[response](context.Background(), client, upstream.URL)
+	require.NoError(t, err)
 	require.True(t, result.OK)
-	err = GetJSON(context.Background(), client, upstream.URL+"/fail", &result)
+	_, err = GetJSON[response](context.Background(), client, upstream.URL+"/fail")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "status 500")
 	require.NotContains(t, err.Error(), "httpclient:", "上游错误类型不得外泄给业务调用方")

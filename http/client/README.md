@@ -58,6 +58,16 @@ var result struct { Name string `json:"name"` }
 err = httpclient.DoJSON(ctx, client, http.MethodGet, endpoint, nil, &result)
 ```
 
+持有具体 `*httpclient.Client` 时，可以通过泛型方法直接取得响应值：
+
+```go
+type profile struct { Name string `json:"name"` }
+result, err := client.DoJSON[profile](ctx, http.MethodGet, endpoint, nil)
+```
+
+泛型方法要求成功响应包含一个 JSON 值，失败时返回 `T` 的零值。
+处理空响应（如 204）或只需限量丢弃响应体时，使用包级 `DoJSON` 并传入 `nil` 输出。
+
 `DoJSON` accepts any `Doer`, enabling small consumer interfaces and test fakes.
 Nil input sends no body; nonnil input is JSON encoded. It sets JSON Accept and,
 when sending a body, Content-Type. Successful responses are limited to 1 MiB;
