@@ -28,6 +28,10 @@ it. `env:"KEY"` declares an environment key. `envPrefix:"PAY_"` on a nested stru
 composes with descendant declarations. Duplicate paths or environment names fail.
 `secret:"true"` hides a leaf or whole subtree in provenance. Mark credentials and other sensitive settings secret.
 
+`default_cap:"sibling"` 用配置路径段指向同一结构体内的另一个 `int` 字段。合并来源后，
+如果所有来源都省略了标记字段，且同级字段有显式提供的正值，就按该值限制标记字段的默认值。
+之后执行校验，来源仍记录为 `defaults`，值为实际采用的默认值。秘密字段只能约束其他秘密字段。
+
 Supported leaves are strings, booleans, finite signed/unsigned numbers, durations,
 `encoding.TextUnmarshaler` values, and slices of these scalar types. Lists use JSON
 array syntax (`[]`, `[1,2]`, `["a,b","c"]`). Null, nested lists, maps, pointers and

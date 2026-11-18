@@ -42,6 +42,8 @@ type fieldSpec struct {
 	secret    bool
 }
 
+type defaultCap struct{ target, bound int }
+
 // Decode applies sources in order, validates every supplied value, then calls the
 // root Validate method if present. Errors never disclose input values or custom errors.
 func Decode[T any](defaults T, sources ...Source) (Result[T], error) {
@@ -60,8 +62,9 @@ func Decode[T any](defaults T, sources ...Source) (Result[T], error) {
 // are copied; excluded fields and custom text type internals remain caller-owned
 // and must remain immutable, including from validators. Use Prepare to construct it.
 type Prepared[T any] struct {
-	defaults reflect.Value
-	fields   []fieldSpec
+	defaults    reflect.Value
+	fields      []fieldSpec
+	defaultCaps []defaultCap
 }
 
 // Prepare checks the schema and finite defaults and captures ordinary slices.
@@ -82,7 +85,11 @@ func Prepare[T any](defaults T) (*Prepared[T], error) {
 			return nil, &FieldError{Path: f.path, Env: f.env, Source: "defaults", Expected: expectedType(original.FieldByIndex(f.index).Type()), Rule: RuleFinite}
 		}
 	}
-	return &Prepared[T]{defaults: cloneConfig(original), fields: fields}, nil
+	defaultCaps, err := compileDefaultCaps(original.Type(), fields)
+	if err != nil {
+		return nil, err
+	}
+	return &Prepared[T]{defaults: cloneConfig(original), fields: fields, defaultCaps: defaultCaps}, nil
 }
 
 // Entries returns independent field-order metadata for capturing declared
@@ -110,6 +117,10 @@ func (p *Prepared[T]) Decode(sources ...Source) (Result[T], error) {
 	}
 	value := cloneConfig(p.defaults)
 	fields, entries := p.fields, p.Entries()
+	var supplied []bool
+	if len(p.defaultCaps) > 0 {
+		supplied = make([]bool, len(fields))
+	}
 	leafPaths := make(map[string]bool, len(fields))
 	for _, f := range fields {
 		leafPaths[f.path] = true
@@ -147,6 +158,19 @@ func (p *Prepared[T]) Decode(sources ...Source) (Result[T], error) {
 			}
 			dst.Set(decoded)
 			entries[i].Source = source.Name
+			if supplied != nil {
+				supplied[i] = true
+			}
+		}
+	}
+	for _, rule := range p.defaultCaps {
+		if supplied[rule.target] || !supplied[rule.bound] {
+			continue
+		}
+		bound := value.FieldByIndex(fields[rule.bound].index).Int()
+		target := value.FieldByIndex(fields[rule.target].index)
+		if bound > 0 && target.Int() > bound {
+			target.SetInt(bound)
 		}
 	}
 	if valid, ok := value.Addr().Interface().(interface{ Validate() error }); ok {
@@ -182,6 +206,9 @@ func scanSchema(t reflect.Type, index []int, path, prefix string, secret bool, d
 		ix := append(append([]int(nil), index...), i)
 		sec := secret || sf.Tag.Get("secret") == "true"
 		typ := sf.Type
+		if _, ok := sf.Tag.Lookup("default_cap"); ok && typ != reflect.TypeFor[int]() {
+			return errors.New("config: default_cap requires an int field")
+		}
 		if typ.Kind() == reflect.Struct && !reflect.PointerTo(typ).Implements(textType) {
 			if paths[p] {
 				return errors.New("config: duplicate schema name")

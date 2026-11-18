@@ -15,6 +15,23 @@ import (
 
 type decodeText string
 
+func TestPrepareRejectsInvalidDefaultCap(t *testing.T) {
+	_, err := Prepare(struct {
+		Target int `default_cap:"unknown"`
+	}{})
+	require.Error(t, err)
+	_, err = Prepare(struct {
+		Target string `default_cap:"limit"`
+		Limit  int
+	}{})
+	require.Error(t, err)
+	_, err = Prepare(struct {
+		Target int `default_cap:"limit"`
+		Limit  int `secret:"true"`
+	}{})
+	require.Error(t, err)
+}
+
 func (v *decodeText) UnmarshalText(b []byte) error {
 	if string(b) == "bad-secret" {
 		return errors.New("bad-secret")

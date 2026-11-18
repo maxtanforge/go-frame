@@ -110,6 +110,22 @@ func TestUnusedProviderSettingsDoNotBlockStartupConfiguration(t *testing.T) {
 	}
 }
 
+func TestDatabaseIdleDefaultFollowsOpenLimit(t *testing.T) {
+	values := map[string]string{"DATABASE_URL": "postgres://user:example@localhost:5432/service", "DB_MAX_OPEN_CONNS": "2"}
+	lookup := func(key string) (string, bool) { value, ok := values[key]; return value, ok }
+	result, err := loadSettings(nil, lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Value.Framework.Database.MaxIdleConns; got != 2 {
+		t.Fatalf("idle connections = %d, want 2", got)
+	}
+	values["DB_MAX_IDLE_CONNS"] = "3"
+	if _, err := loadSettings(nil, lookup); err == nil {
+		t.Fatal("expected explicit idle limit above open limit to fail")
+	}
+}
+
 func TestExecutionBudgetConsumer(t *testing.T) {
 	budget, err := concurrency.NewExecutor(concurrency.ExecutorOptions{Concurrency: 1})
 	if err != nil {

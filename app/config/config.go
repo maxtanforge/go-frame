@@ -46,12 +46,12 @@ type LifecycleConfig struct {
 
 // DatabaseConfig selects the SQL driver, DSN and connection-pool limits.
 type DatabaseConfig struct {
-	ConnMaxIdleTime time.Duration `config:"conn_max_idle_time" env:"DB_CONN_MAX_IDLE_TIME"` // DB_CONN_MAX_IDLE_TIME: 5m
-	ConnMaxLifetime time.Duration `config:"conn_max_lifetime" env:"DB_CONN_MAX_LIFETIME"`   // DB_CONN_MAX_LIFETIME: 30m
-	Driver          string        `env:"DATABASE_DRIVER"`                                   // DATABASE_DRIVER: business-selected adapter, postgres default
-	URL             string        `env:"DATABASE_URL" secret:"true"`                        // DATABASE_URL: driver-specific DSN, default empty
-	MaxOpenConns    int           `config:"max_open_conns" env:"DB_MAX_OPEN_CONNS"`         // DB_MAX_OPEN_CONNS: 25
-	MaxIdleConns    int           `config:"max_idle_conns" env:"DB_MAX_IDLE_CONNS"`         // DB_MAX_IDLE_CONNS: 5
+	ConnMaxIdleTime time.Duration `config:"conn_max_idle_time" env:"DB_CONN_MAX_IDLE_TIME"`                      // DB_CONN_MAX_IDLE_TIME: 5m
+	ConnMaxLifetime time.Duration `config:"conn_max_lifetime" env:"DB_CONN_MAX_LIFETIME"`                        // DB_CONN_MAX_LIFETIME: 30m
+	Driver          string        `env:"DATABASE_DRIVER"`                                                        // DATABASE_DRIVER: business-selected adapter, postgres default
+	URL             string        `env:"DATABASE_URL" secret:"true"`                                             // DATABASE_URL: driver-specific DSN, default empty
+	MaxOpenConns    int           `config:"max_open_conns" env:"DB_MAX_OPEN_CONNS"`                              // DB_MAX_OPEN_CONNS: 25
+	MaxIdleConns    int           `config:"max_idle_conns" env:"DB_MAX_IDLE_CONNS" default_cap:"max_open_conns"` // DB_MAX_IDLE_CONNS: 5, capped by an overridden max_open_conns when omitted.
 }
 
 // RedisConfig is the Redis endpoint, credentials, TLS and pool behavior.

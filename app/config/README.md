@@ -28,6 +28,9 @@ but the full preset validates every component. A service-owned struct can compos
 only required component types and validate optional providers when enabled; see
 [service template](../../templates/service/README.md).
 
+配置来源仅覆盖 `DB_MAX_OPEN_CONNS` 时，省略的 `DB_MAX_IDLE_CONNS` 会在解码后取默认值 5 与最大连接数的较小值。
+显式配置的空闲连接数仍须为正且不超过最大连接数。直接构造配置时，`Validate` 检查现有字段关系。
+
 | Component type / field | Settings | Environment keys |
 | --- | --- | --- |
 | `ServiceConfig` / `Service` | `Env`, `Name`, `Version`, `InstanceID` | `APP_ENV`, `APP_NAME`, `APP_VERSION`, `INSTANCE_ID` |
