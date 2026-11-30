@@ -109,7 +109,9 @@ All configured sinks are attempted independently. Output and lifecycle failures
 (including short writes) increment `ErrorCount`. Since slog discards handler
 errors, an `OnError` callback reports them outside handler/writer locks. Reports
 are limited to one per second, recursive/concurrent reports are suppressed, and
-callback panics are isolated; suppressed failures still increment the counter.
+callback panics are isolated; a panicking callback does not hide the failure, which
+is written to stderr together with the panic value. Suppressed failures still
+increment the counter.
 Callbacks should return promptly, be concurrency-safe with their other callers,
 and report through an independent output channel. Callback execution is synchronous
 and can add latency to the operation reporting the failure.

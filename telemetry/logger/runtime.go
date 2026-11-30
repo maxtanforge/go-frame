@@ -187,12 +187,18 @@ func (r *Runtime) report(e error) {
 		return
 	}
 	r.lastReport = now
-	defer func() { _ = recover() }()
 	if r.onError != nil {
+		// The runtime cannot log itself. A panicking callback must not hide the
+		// failure it was meant to report, so the default sink still receives it.
+		defer func() {
+			if p := recover(); p != nil {
+				_, _ = fmt.Fprintf(os.Stderr, "logger: %v (error callback panicked: %v)\n", e, p)
+			}
+		}()
 		r.onError(e)
-	} else {
-		_, _ = fmt.Fprintf(os.Stderr, "logger: %v\n", e)
+		return
 	}
+	_, _ = fmt.Fprintf(os.Stderr, "logger: %v\n", e)
 }
 
 type reportHandler struct {
