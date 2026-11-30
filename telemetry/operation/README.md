@@ -65,14 +65,16 @@ query 保留同名参数的多个值；开启 body 时只采集业务实际读�
 
 采集支持 application/json 和 application/*+json。参数总输出最多 16 KiB，body 缓冲最多
 16 KiB，嵌套深度最多 10。过大、不完整、非法 JSON 或不支持的类型只记录省略原因，
-不影响接口响应。脱敏按键名（不区分大小写，忽略下划线和连字符）匹配 password、token、
-secret、apiKey、authorization、cookie，值替换为 `***`；嵌套对象和数组也适用。
+不影响接口响应。脱敏按键名（不区分大小写，忽略下划线和连字符）匹配 password、passwd、
+pwd、passcode、token、secret、apiKey、privateKey、credential、authorization、cookie、cvv，
+值替换为 `***`；嵌套对象和数组也适用。会误伤普通字段名的片段（如 pin、otp、session）不在
+内置名单内，需要时通过 `SensitiveFields` 声明。
 脱敏不能识别任意秘密内容，接口仍应评估其字段是否适合记录。认证头和 Cookie 头不采集。
 
 日志 `kind=operation`，事件在 `event` 字段中；访问日志使用 `kind=access`。
 Event 包括 action、description、资源与操作人、trace_id、timestamp（Unix 毫秒）、
 duration_ms、method、path、route、status、outcome，以及按最终策略采集的 request。
-认证仅自动记录 ID/Issuer，不记录 TokenID。
+认证仅自动记录 ID/Name/Issuer，不记录 TokenID。
 duration_ms 在 handler 返回或 panic 时立即确定，不包含参数整理和 Sink 输出耗时；
 访问日志与请求完成指标复用这个结束时间。
 同步 Sink 占用请求 goroutine，实际请求收尾包含这段时间；当前 duration_ms 与请求指标

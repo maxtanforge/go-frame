@@ -79,9 +79,11 @@ var sensitiveKeyNormalizer = strings.NewReplacer("_", "", "-", "")
 
 // SensitiveKey identifies built-in secret key patterns for request redaction and
 // operation metadata validation. It ignores case, underscores and hyphens.
+// Fragments are chosen so ordinary names never contain them; words that would
+// match unrelated keys (pin, otp, session) need SensitiveFields to be declared.
 func SensitiveKey(key string) bool {
 	key = sensitiveKeyNormalizer.Replace(strings.ToLower(key))
-	for _, fragment := range []string{"password", "token", "secret", "apikey", "authorization", "cookie"} {
+	for _, fragment := range []string{"password", "passwd", "pwd", "passcode", "token", "secret", "apikey", "privatekey", "credential", "authorization", "cookie", "cvv"} {
 		if strings.Contains(key, fragment) {
 			return true
 		}
