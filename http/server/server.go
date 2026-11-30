@@ -1,4 +1,5 @@
-// Package server provides composable chi routing and configurable HTTP servers.
+// Package server provides net/http servers with bounded resource limits and
+// graceful shutdown. Routing lives in http/router.
 package server
 
 import (

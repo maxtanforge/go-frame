@@ -34,7 +34,7 @@
 | `http/client` | 独立连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用 |
 | `telemetry/otel` | 显式 OpenTelemetry HTTP 观测适配、W3C 传播、slog 链路关联 |
 | `telemetry/metric`、`telemetry/metric/otel` | 零依赖请求延迟直方图与 Prometheus 文本导出;OTLP 双写为可选绑定 |
-| `config` | 业务配置解码、Prepare 结构预检、来源合并后校验及脱敏诊断 |
+| `config` | 业务配置解码、Prepare 结构预检、来源合并后应用 `default_cap` 并校验，脱敏诊断 |
 | `config/loader` | 显式 YAML/dotenv、环境变量快照和 CLI 来源组合 |
 | `config/reload` | 配置热重载：快照管理、变更 Diff 与文件 Watch 触发更新 |
 | `app/config`、`app/config/redis` | 可选服务配置组件与 Redis TLS 选项映射；SQL 池选项由业务显式组装，解码时派生省略的空闲连接数 |
@@ -112,7 +112,7 @@ chi 参数名不同或模式重叠的路由不作为重复声明检测，业务�
 |---|---|---|
 | 成功 | 200 / 200 | nil 数据为 null，可用 WithMessage 自定义文案 |
 | validation.Errors | 400 / 400 | 仅首条安全消息，data 为 null；业务 `%w` 包装后同样识别，底层保留完整 Issues，见 [字段校验](../validation/README.md) |
-| httperror.Error | Status / Code | Status 限制 400–599，否则落 400；Code 默认取 Status |
+| httperror.Error | Status / Code | Status 限制 400–599，越界返回 500 通用错误；Code 默认取 Status |
 | 未知错误、未提交前 panic、序列化失败 | 500 / 500 | 隐藏内部原因，日志保留 trace 和错误 |
 | 返回前或序列化后 deadline 已过 | 504 / 504 | 不再提交成功包络 |
 | 客户端取消 | 不追加写出 | 按 DEBUG 记录一次（默认级别不输出）；不把客户端取消当成可送达的错误响应 |

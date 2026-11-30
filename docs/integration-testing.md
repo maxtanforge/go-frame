@@ -55,9 +55,15 @@ does not terminate databases or alter a cluster automatically.
 
 ## Ent CRUD integration
 
-`examples/ent` additionally provides `TestIntegrationEnt`. Set the SQL
-variables above and run `go test ./examples/ent -run '^TestIntegrationEnt$' -count=1 -v`.
-Each dialect without a connection variable is skipped. Unlike the core SQL
-fixtures, this test uses only session-local temporary tables on a pinned
-connection and never writes persistent business tables. See the
+`examples/ent` additionally provides `TestIntegrationEnt` and
+`TestIntegrationPostgresPageSnapshot`; the integration scripts select both through
+`-run Integration`. Set the SQL variables above and run
+`go test ./examples/ent -run Integration -count=1 -v`.
+`TestIntegrationEnt` skips each dialect without its connection variable. Unlike the
+core SQL fixtures, it uses only session-local temporary tables on a pinned
+connection and never writes persistent business tables.
+`TestIntegrationPostgresPageSnapshot` needs `FRAME_TEST_POSTGRES_DSN` and an account
+allowed to create schemas. It creates a uniquely named `frame_page_*` schema, checks
+that one list page reads its total and rows from a single snapshot, and drops that
+schema with `CASCADE` when the test finishes. See the
 [example instructions](../examples/ent/README.md) for connection formats and isolation.
