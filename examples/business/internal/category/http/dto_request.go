@@ -44,8 +44,8 @@ type createDTO struct {
 }
 
 type listDTO struct {
-	Current int64 `q:"current" d:"1" v:"gte=1"`
-	Size    int64 `q:"size" d:"20" v:"gte=1,lte=100"`
+	Current int64 `query:"current" d:"1" v:"gte=1"`
+	Size    int64 `query:"size" d:"20" v:"gte=1,lte=100"`
 }
 
 func (q listDTO) Validate(c *validation.Context) {

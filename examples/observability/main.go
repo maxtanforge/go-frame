@@ -15,6 +15,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/app"
 	"github.com/maxtanforge/go-frame/http/middleware"
+	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/http/server"
 	"github.com/maxtanforge/go-frame/identity"
@@ -77,11 +78,12 @@ func run(ctx context.Context) (runErr error) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = io.WriteString(w, recorder.Prometheus()+resources.Prometheus())
 	})
-	routes.Get("/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+	// Ordinary handlers return data through respond.Adapter; only text output
+	// such as /metrics writes the response directly.
+	routes.Get("/orders/{id}", respond.Adapter(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		lg.InfoContext(r.Context(), "order example handled")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
+		return map[string]string{"status": "ok"}, nil
+	}))
 	service := server.New("127.0.0.1:3001", adapter.Handler(meta.Service, routes))
 	application, err := app.New(service, app.Options{
 		ShutdownTimeout: 10 * time.Second, CleanupReserve: 2 * time.Second,
