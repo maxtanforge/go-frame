@@ -10,6 +10,10 @@ import (
 	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
+// errGroupNotConstructed rejects a zero Group. Only NewGroup creates the
+// channels and state every lifecycle method relies on.
+var errGroupNotConstructed = errors.New("app: group must be constructed with NewGroup")
+
 // NamedService identifies a critical member of a Group.
 type NamedService struct {
 	Name    string
@@ -74,7 +78,7 @@ func (g *Group) Add(members ...NamedService) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.runDone == nil {
-		return errors.New("app: group must be constructed with NewGroup")
+		return errGroupNotConstructed
 	}
 	if g.started || g.stopped {
 		return errors.New("app: group registration is closed")
@@ -101,6 +105,9 @@ func (g *Group) Add(members ...NamedService) error {
 // Run starts every member and returns its first exit. A nil early exit is an
 // error because each member is critical. Later errors are retained by Shutdown.
 func (g *Group) Run() error {
+	if g.runDone == nil {
+		return errGroupNotConstructed
+	}
 	g.mu.Lock()
 	if g.started {
 		g.mu.Unlock()
@@ -146,7 +153,10 @@ func (g *Group) stop() {
 			for i := range g.members {
 				g.runFinished[i] = true
 			}
-			close(g.runDone)
+			// App closes a zero Group it was handed; it has no channel to close.
+			if g.runDone != nil {
+				close(g.runDone)
+			}
 		}
 	}
 }
@@ -166,12 +176,26 @@ func (g *Group) Shutdown(ctx context.Context) error {
 }
 
 func (g *Group) waitForDrain(ctx context.Context) error {
+	return g.drain(ctx, nil)
+}
+
+// drain stops the group and waits for its members within ctx. ancestors holds
+// the groups already waiting on this call higher in the member chain, so the
+// cyclic membership tolerated by Close and diagnostics cannot block a worker
+// on an ancestor that is waiting for that same worker.
+func (g *Group) drain(ctx context.Context, ancestors map[*Group]bool) error {
+	if g.runDone == nil {
+		return errGroupNotConstructed
+	}
+	if ancestors[g] {
+		return nil
+	}
 	g.stop()
 	g.shutdownOnce.Do(func() {
 		var wg sync.WaitGroup
 		for i, m := range g.members {
 			wg.Go(func() {
-				err := runSafely(func() error { return drainService(ctx, m.Service) })
+				err := runSafely(func() error { return drainMember(ctx, m.Service, g, ancestors) })
 				if err != nil {
 					g.mu.Lock()
 					g.shutdownErrors[i] = fmt.Errorf("app: shutdown %s: %w", m.Name, err)
@@ -283,6 +307,9 @@ func (g *Group) forceMember(i int) {
 // including PanicError diagnostics from child panics.
 // It does not wait for Run; each child Close must promptly unblock its Run.
 func (g *Group) Close() error {
+	if g.runDone == nil {
+		return errGroupNotConstructed
+	}
 	var wg sync.WaitGroup
 	g.closeMembers(&wg, make(map[*Group]bool), false)
 	wg.Wait()
@@ -298,4 +325,19 @@ func (g *Group) closeMember(i int) {
 			g.mu.Unlock()
 		}
 	})
+}
+
+// drainMember drains one member. A nested group inherits the current chain of
+// draining groups; other members keep the shared drain dispatch.
+func drainMember(ctx context.Context, member Service, parent *Group, ancestors map[*Group]bool) error {
+	nested, ok := member.(*Group)
+	if !ok {
+		return drainService(ctx, member)
+	}
+	inherited := make(map[*Group]bool, len(ancestors)+1)
+	for group := range ancestors {
+		inherited[group] = true
+	}
+	inherited[parent] = true
+	return nested.drain(ctx, inherited)
 }

@@ -28,10 +28,17 @@ func NewTask(fn func(context.Context) error) (*Task, error) {
 	return &Task{fn: fn, ctx: ctx, cancel: cancel, done: make(chan struct{})}, nil
 }
 
+// errTaskNotConstructed rejects a zero or nil Task. Only NewTask creates the
+// context and channel every lifecycle method relies on.
+var errTaskNotConstructed = errors.New("app: task must be constructed with NewTask")
+
 // Run calls the function once, unless already stopped. Context cancellation
 // returned directly or through single-error wrappers after a stop is normal
 // completion. Joined errors and panics are retained.
 func (t *Task) Run() error {
+	if t == nil || t.done == nil {
+		return errTaskNotConstructed
+	}
 	t.mu.Lock()
 	if t.started {
 		t.mu.Unlock()
@@ -83,6 +90,9 @@ func (t *Task) drain(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("app: shutdown context is required")
 	}
+	if t == nil || t.done == nil {
+		return errTaskNotConstructed
+	}
 	t.stop()
 	select {
 	case <-t.done:
@@ -97,7 +107,13 @@ func (t *Task) drain(ctx context.Context) error {
 }
 
 // Close requests cancellation immediately without waiting for the callback.
-func (t *Task) Close() error { t.stop(); return nil }
+func (t *Task) Close() error {
+	if t == nil || t.done == nil {
+		return errTaskNotConstructed
+	}
+	t.stop()
+	return nil
+}
 
 // pureCancellation intentionally does not use errors.Is: a matching leaf in a
 // joined error or PanicError must not erase the rest of the diagnostic.
