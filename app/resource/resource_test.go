@@ -41,7 +41,7 @@ func TestStopRetainsClosePanic(t *testing.T) {
 	first := hook.Stop(ctx)
 	second := hook.Stop(ctx)
 	var diagnostic *app.PanicError
-	if !errors.Is(first, cause) || !errors.As(second, &diagnostic) || first != second || calls != 1 {
+	if !errors.Is(first, cause) || !errors.As(second, &diagnostic) || first != second || calls != 1 { //nolint:errorlint // 身份比较:重复 Stop 必须返回缓存着的同一个错误值
 		t.Fatalf("first %v, second %v, calls %d", first, second, calls)
 	}
 }

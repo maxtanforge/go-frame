@@ -228,7 +228,7 @@ func (g *Group) collectDiagnostics(reportedRunErr error, parents map[*Group]bool
 		if !onlyClose {
 			runErr = runErrors[i]
 			// Run returns the same wrapped member error stored in this slice.
-			if runErr != nil && runErr != reportedRunErr {
+			if runErr != nil && runErr != reportedRunErr { //nolint:errorlint // 身份比较:Run 返回的就是存放在这里的同一个错误值,比较包装链是否相等不是判断意图
 				errs = append(errs, runErr)
 			}
 		}

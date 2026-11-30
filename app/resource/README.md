@@ -49,6 +49,8 @@ after failed Start.
 
 Stop caches the first close result, including an `app.PanicError` if the close
 callback panics. Repeated Stop calls return that diagnostic without closing again.
+The result is a joined error shaped `app: cleanup <name>: <cause>`; inspect it with
+`errors.Is`/`errors.As`, not with `errors.Unwrap`, which yields nil for joined errors.
 
 A nonnil value returned together with an Open error is retained for cleanup.
 Nil and typed-nil values are rejected and never passed to Probe or Close.
