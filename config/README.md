@@ -79,7 +79,8 @@ tools should inspect fields and rule codes rather than match message strings.
 
 Optional `config/yaml` and `config/dotenv` adapters parse explicit readers. Compose
 layers as defaults, YAML, dotenv, process environment, then explicit CLI values.
-Neither adapter discovers files nor mutates the process environment.
+Neither adapter discovers files nor mutates the process environment. `config/dotenv`
+ignores a leading UTF-8 byte order mark, as saved by Windows editors.
 
 
 Snapshot independence covers supported exposed fields and slices. Excluded fields and

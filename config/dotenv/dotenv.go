@@ -4,6 +4,7 @@ package dotenv
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -14,7 +15,8 @@ import (
 
 // Parse accepts literal KEY=VALUE lines, blank lines and whole-line comments.
 // Optional matching single/double quotes are stripped; escapes, interpolation,
-// inline comments and export syntax are not interpreted. Duplicate keys fail.
+// inline comments and export syntax are not interpreted. A leading UTF-8 byte
+// order mark is ignored, matching the YAML source. Duplicate keys fail.
 func Parse(r io.Reader) (config.Source, error) {
 	if r == nil {
 		return config.Source{}, errors.New("config dotenv: reader is required")
@@ -27,7 +29,7 @@ func Parse(r io.Reader) (config.Source, error) {
 		return config.Source{}, errors.New("config dotenv: document exceeds 1 MiB")
 	}
 	values := make(map[string]string)
-	s := bufio.NewScanner(strings.NewReader(string(b)))
+	s := bufio.NewScanner(bytes.NewReader(bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})))
 	s.Buffer(make([]byte, 4096), (64<<10)+256)
 	line := 0
 	for s.Scan() {
