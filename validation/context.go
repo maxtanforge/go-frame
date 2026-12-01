@@ -16,11 +16,14 @@ type FieldState struct {
 // Context is a per-validation collector, not context.Context. Do not share it
 // across requests or goroutines. Field keys are declared Go field paths.
 type Context struct {
-	byPath  map[string][]string
-	states  map[string]FieldState
-	issues  []Issue
-	limit   int
-	failure error
+	byPath map[string][]string
+	states map[string]FieldState
+	// children lists the keys below each ancestor path, so Scope never scans
+	// every state for each nested custom validator.
+	children map[string][]string
+	issues   []Issue
+	limit    int
+	failure  error
 }
 
 // NewContext builds a collector over decoded field states; limit <= 0 uses 4096.
@@ -110,11 +113,19 @@ func pathKey(path Path) string {
 // Scope gives a nested custom validator relative Go field names. Its result
 // must be merged into the parent collector with Merge after the callback.
 func (c *Context) Scope(prefix string) *Context {
-	states := map[string]FieldState{}
-	for name, state := range c.states {
-		if strings.HasPrefix(name, prefix+".") {
-			states[strings.TrimPrefix(name, prefix+".")] = state
+	if c.children == nil {
+		c.children = make(map[string][]string)
+		for key := range c.states {
+			for i := 0; i < len(key); i++ {
+				if key[i] == '.' {
+					c.children[key[:i]] = append(c.children[key[:i]], key)
+				}
+			}
 		}
+	}
+	states := make(map[string]FieldState, len(c.children[prefix]))
+	for _, name := range c.children[prefix] {
+		states[strings.TrimPrefix(name, prefix+".")] = c.states[name]
 	}
 	child := NewContext(states, c.limit-len(c.issues))
 	// NewContext treats zero as a default; a scope must keep the exact
