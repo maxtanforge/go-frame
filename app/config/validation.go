@@ -55,6 +55,10 @@ func (c ServiceConfig) Validate() error {
 
 // Validate checks listener and request timeout settings without opening a listener.
 func (c HTTPConfig) Validate() error {
+	// An explicitly empty value is missing, not malformed or out of range.
+	if strings.TrimSpace(c.Port) == "" {
+		return config.Invalid("port", config.RuleRequired)
+	}
 	for _, r := range c.Port {
 		if r < '0' || r > '9' {
 			return config.Invalid("port", config.RuleFormat)

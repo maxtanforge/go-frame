@@ -19,6 +19,8 @@ func TestBuiltinValidationDiagnostics(t *testing.T) {
 		{"level", "log.level", "LOG_LEVEL", "invalid", config.RuleChoice},
 		{"port format", "http.port", "HTTP_PORT", "abc", config.RuleFormat},
 		{"port range", "http.port", "HTTP_PORT", "65536", config.RuleRange},
+		// An explicitly empty port is a missing value, not an out-of-range one.
+		{"port required", "http.port", "HTTP_PORT", "", config.RuleRequired},
 		{"http timeout", "http.timeout", "HTTP_TIMEOUT", "0s", config.RuleRange},
 		{"shutdown timeout", "lifecycle.shutdown_timeout", "SHUTDOWN_TIMEOUT", "0s", config.RuleRange},
 		{"open connections", "database.max_open_conns", "DB_MAX_OPEN_CONNS", "0", config.RuleRange},
