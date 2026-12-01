@@ -5,15 +5,20 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/app"
+	httpclient "github.com/maxtanforge/go-frame/http/client"
 	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
@@ -29,6 +34,10 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
+
+// listenAddress is fixed so the refresh endpoint can call back into this
+// process through the traced client.
+const listenAddress = "127.0.0.1:3001"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -60,8 +69,15 @@ func run(ctx context.Context) (runErr error) {
 			runErr = errors.Join(runErr, stopTelemetry(cleanup))
 		}
 	}()
-	lg := slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stderr, nil).WithAttrs(meta.Attrs())))
+	base := slog.NewJSONHandler(os.Stderr, nil)
+	lg := slog.New(telemetry.LogHandler(base.WithAttrs(meta.Attrs())))
 	resources, err := metric.NewResourceRecorder()
+	if err != nil {
+		return err
+	}
+	// Outbound requests carry the W3C context of the inbound call: the client's
+	// transport is wrapped by the serving adapter once, at construction.
+	upstream, err := newUpstreamClient(adapter)
 	if err != nil {
 		return err
 	}
@@ -78,23 +94,56 @@ func run(ctx context.Context) (runErr error) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = io.WriteString(w, recorder.Prometheus()+resources.Prometheus())
 	})
+	registerOrderRoutes(routes, lg, upstream, "http://"+listenAddress)
+	// NewWithOptions routes net/http's internal errors (timeouts, protocol
+	// errors) into the structured logger instead of the standard log package.
+	errorLog := log.New(slogWriter{lg}, "", 0)
+	service, err := server.NewWithOptions(listenAddress, adapter.Handler(meta.Service, routes), server.Options{ErrorLog: errorLog})
+	if err != nil {
+		return err
+	}
+	application, err := app.New(service, app.Options{
+		ShutdownTimeout: 10 * time.Second, CleanupReserve: 2 * time.Second,
+		// First hook stops last: the client closes its idle connections before
+		// the tracer provider flushes. Register database/client hooks after it.
+		Hooks: []app.Hook{
+			{Name: "telemetry", Stop: stopTelemetry},
+			{Name: "upstream", Stop: func(context.Context) error { upstream.CloseIdleConnections(); return nil }},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	lg.Info("listening", "address", listenAddress)
+	return application.Run(ctx)
+}
+
+func registerOrderRoutes(routes chi.Router, lg *slog.Logger, upstream *httpclient.Client, upstreamURL string) {
 	// Ordinary handlers return data through respond.Adapter; only text output
 	// such as /metrics writes the response directly.
 	routes.Get("/orders/{id}", respond.Adapter(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		lg.InfoContext(r.Context(), "order example handled")
 		return map[string]string{"status": "ok"}, nil
 	}))
-	service := server.New("127.0.0.1:3001", adapter.Handler(meta.Service, routes))
-	application, err := app.New(service, app.Options{
-		ShutdownTimeout: 10 * time.Second, CleanupReserve: 2 * time.Second,
-		// First hook stops last. Register database/client hooks after this one.
-		Hooks: []app.Hook{{Name: "telemetry", Stop: stopTelemetry}},
-	})
-	if err != nil {
-		return err
-	}
-	lg.Info("listening", "address", "127.0.0.1:3001")
-	return application.Run(ctx)
+	// refresh calls back into this server through the traced client, so one
+	// request yields a server span with a nested client span.
+	routes.Get("/orders/{id}/refresh", respond.Adapter(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		endpoint := upstreamURL + "/orders/" + url.PathEscape(r.PathValue("id"))
+		response, err := upstream.DoJSON[struct {
+			Data map[string]string `json:"data"`
+		}](r.Context(), http.MethodGet, endpoint, nil)
+		if err != nil {
+			return nil, err
+		}
+		return response.Data, nil
+	}))
+}
+
+// newUpstreamClient builds an outbound client whose transport is wrapped by the
+// serving adapter: calls propagate the W3C trace context and are exported as
+// client spans under the inbound server span.
+func newUpstreamClient(adapter *telemetry.Adapter) (*httpclient.Client, error) {
+	return httpclient.New(httpclient.Options{Timeout: 5 * time.Second, WrapTransport: adapter.Transport})
 }
 
 // newTelemetry returns an explicit adapter and an idempotent SDK shutdown.
@@ -152,4 +201,12 @@ func (w *lockedWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.writer.Write(p)
+}
+
+// slogWriter forwards net/http's internal error log lines to slog at WARN.
+type slogWriter struct{ lg *slog.Logger }
+
+func (w slogWriter) Write(p []byte) (int, error) {
+	w.lg.Warn("http server", "detail", strings.TrimRight(string(p), "\n"))
+	return len(p), nil
 }

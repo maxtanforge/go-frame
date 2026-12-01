@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -40,4 +42,42 @@ func TestShutdownExportsTraceMetricsAndInstance(t *testing.T) {
 	require.Contains(t, output.String(), "/orders/{id}")
 	require.Contains(t, output.String(), "ScopeMetrics")
 	require.Contains(t, output.String(), "SpanContext")
+}
+
+// Outbound calls go through the same adapter as inbound requests and are
+// exported as a client span under the inbound server span.
+func TestUpstreamClientIsTracedUnderInboundSpan(t *testing.T) {
+	var output bytes.Buffer
+	meta, err := identity.New(identity.Options{Service: "observability", Environment: "test", InstanceID: "test-instance"})
+	require.NoError(t, err)
+	adapter, _, shutdown, err := newTelemetry(meta, &output)
+	require.NoError(t, err)
+	client, err := newUpstreamClient(adapter)
+	require.NoError(t, err)
+	t.Cleanup(client.CloseIdleConnections)
+	server := httptest.NewUnstartedServer(nil)
+	routes := chi.NewRouter()
+	registerOrderRoutes(routes, slog.Default(), client, "http://"+server.Listener.Addr().String())
+	server.Config.Handler = adapter.Handler("observability", routes)
+	server.Start()
+	t.Cleanup(server.Close)
+
+	req := httptest.NewRequest(http.MethodGet, "/orders/42/refresh", nil)
+	req.Header.Set("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01")
+	w := httptest.NewRecorder()
+	server.Config.Handler.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var envelope struct {
+		Success bool              `json:"success"`
+		Data    map[string]string `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope))
+	require.True(t, envelope.Success)
+	require.Equal(t, map[string]string{"status": "ok"}, envelope.Data)
+
+	require.NoError(t, shutdown(context.Background()))
+	// The stdout exporter prints span kinds numerically: 2 is a server span,
+	// 3 a client span.
+	require.Contains(t, output.String(), `"SpanKind":2`, "入站 server span")
+	require.Contains(t, output.String(), `"SpanKind":3`, "出站 client span")
 }

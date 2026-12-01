@@ -33,6 +33,12 @@ For production, replace stdout exporters with explicitly configured OTLP exporte
 and tune sampling, exporter timeouts, batch limits and collector destinations.
 Stdout is a self-contained demonstration, not a collector deployment.
 
+出站调用与入站共用同一个适配器:`newUpstreamClient` 在构造时把 `adapter.Transport` 交给
+`httpclient.Options.WrapTransport`,调用因此携带入站请求的 W3C 上下文,并作为 client span
+导出到入站 server span 之下。`GET /orders/{id}/refresh` 用这个客户端回调本进程的
+`/orders/{id}`，解码响应信封的 `data` 字段。刷新接口返回同样的订单数据，一次请求可以看到入站、出站和回调链路的 span。客户端的空闲连接在追踪 provider 刷新之前关闭:
+`upstream` Hook 注册在 `telemetry` 之后,所以先停止。
+
 ## Pool observations
 
 Register observable instruments in the composition root after acquiring the pool.
