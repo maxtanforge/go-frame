@@ -123,7 +123,7 @@ curl.exe -H "Authorization: Bearer $TOKEN" localhost:3000/metrics
 
 每次重新生成密钥后重启服务加载对应验证材料，令牌过期后重新生成。辅助程序、临时公开密钥和 shell 环境变量由调用方清理。生产部署通过你的秘密管理系统注入配置。
 
-`composition.go` 将完成事件转换成 `metric.Observation{Route, Method, DurationMS}`，由 recorder 同时维护本地直方图和 `OnObserve(ctx, observation)` 出口；综合测试演示回调注入，业务可在构造 recorder 时接入 OTel 适配器。示例显式注册 GET `/metrics` 输出 Prometheus 文本，抓取需要 Bearer 认证，抓取请求本身也记录指标；不额外监听指标端口或安装全局 provider。拒绝认证时路由尚未进入 chi 处理器，指标归入 `<unmatched>`；操作记录使用认证路由探测结果，保留可信模板。日志和指标不记录 Authorization、令牌或请求正文；操作日志描述 HTTP 结果，不代替事务提交证明。
+`composition.go` 将完成事件转换成 `metric.Observation{Route, Method, DurationMS}`，由 recorder 同时维护本地直方图和 `OnObserve(ctx, observation)` 出口；综合测试演示回调注入，业务可在构造 recorder 时接入 OTel 适配器。示例显式注册 GET `/metrics` 输出 Prometheus 文本，抓取需要 Bearer 认证，抓取请求本身也记录指标；不额外监听指标端口或安装全局 provider。拒绝认证时请求仍归属已匹配的路由模板，指标不再归入 `<unmatched>`；操作记录使用认证路由探测结果，保留可信模板。日志和指标不记录 Authorization、令牌或请求正文；操作日志描述 HTTP 结果，不代替事务提交证明。
 
 ## 行为约定
 

@@ -250,3 +250,24 @@ func TestHTTPEmptyPageHasFiveFieldsAndArray(t *testing.T) {
 	require.JSONEq(t, `{"current":1,"size":20,"total":0,"pages":0,"records":[]}`, string(body.Data))
 	require.NoError(t, m.ExpectationsWereMet())
 }
+
+func TestServiceScrollUsesSliceHelpers(t *testing.T) {
+	s, m := testService(t)
+	m.ExpectQuery("SELECT .* FROM `products` ORDER BY `products`.`id` LIMIT 3$").WithoutArgs().WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(1, "tea").AddRow(2, "cup").AddRow(3, "pot"))
+	first, err := s.Scroll(context.Background(), ListProducts{Input: pagination.Input{Current: 1, Size: 2}})
+	require.NoError(t, err)
+	require.True(t, first.HasMore, "多查的一条证明还有下一页")
+	require.Len(t, first.Records, 2)
+	require.Equal(t, int64(1), first.Records[0].ID)
+
+	m.ExpectQuery("SELECT .* FROM `products` ORDER BY `products`.`id` LIMIT 3 OFFSET 2$").WithoutArgs().WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(3, "pot"))
+	last, err := s.Scroll(context.Background(), ListProducts{Input: pagination.Input{Current: 2, Size: 2}})
+	require.NoError(t, err)
+	require.False(t, last.HasMore, "取到末尾时不再多出探针行")
+	require.Len(t, last.Records, 1)
+
+	// Input validation happens before any query, like List.
+	_, err = s.Scroll(context.Background(), ListProducts{Input: pagination.Input{Current: 0, Size: 2}})
+	require.ErrorIs(t, err, ErrInvalid)
+	require.NoError(t, m.ExpectationsWereMet())
+}

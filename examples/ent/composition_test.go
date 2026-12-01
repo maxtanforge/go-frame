@@ -107,8 +107,10 @@ func TestAuthenticatedProductComposition(t *testing.T) {
 	exported := request("GET", "/metrics", "test-credential", "")
 	require.Equal(t, http.StatusOK, exported.Code)
 	require.Equal(t, "text/plain; version=0.0.4", exported.Header().Get("Content-Type"))
-	require.Contains(t, exported.Body.String(), `http_request_duration_milliseconds_count{method="POST",route="/products"} 2`)
-	require.Equal(t, uint64(1), metrics.Snapshot()[metric.RequestKey{Route: "/metrics", Method: "GET"}].Count)
+	// Rejected requests keep their matched route, so all four /products calls
+	// (two 401, one 400, one 200) land in the same series.
+	require.Contains(t, exported.Body.String(), `http_request_duration_milliseconds_count{method="POST",route="/products"} 4`)
+	require.Equal(t, uint64(2), metrics.Snapshot()[metric.RequestKey{Route: "/metrics", Method: "GET"}].Count)
 	require.Len(t, routes.Policies(), 5)
 	for _, policy := range routes.Policies() {
 		if policy.Path == "/metrics" {

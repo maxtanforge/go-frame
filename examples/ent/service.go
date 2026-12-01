@@ -166,3 +166,35 @@ func mapNotFound(err error) error {
 	}
 	return err
 }
+
+// Scroll returns one window without a count query: one extra row proves whether
+// a following page exists. Large tables where COUNT dominates latency use this
+// instead of List; a unique stable order (id by default) is required either way.
+func (s Service) Scroll(ctx context.Context, in ListProducts) (pagination.Slice[*ent.Product], error) {
+	w, err := pagination.NewWindow(in.Current, in.Size, pagination.DefaultLimits())
+	if err != nil {
+		return pagination.Slice[*ent.Product]{}, ErrInvalid
+	}
+	sort := in.Sort
+	if sort == "" {
+		sort = "id"
+	}
+	order, err := s.sorter.Resolve([]pagination.Sort{{Field: sort, Desc: in.Desc}})
+	if errors.Is(err, pagination.ErrInvalid) {
+		return pagination.Slice[*ent.Product]{}, ErrInvalid
+	}
+	if err != nil {
+		return pagination.Slice[*ent.Product]{}, err
+	}
+	query := s.DB.Product.Query().Order(order...)
+	if in.Active != nil {
+		query.Where(product.ActiveEQ(*in.Active))
+	}
+	rows, err := entdb.QuerySlice(ctx, query, w)
+	if err != nil {
+		return pagination.Slice[*ent.Product]{}, err
+	}
+	// Scroll reads outside a transaction: the entities carry the pool driver
+	// already, so they need no Unwrap.
+	return rows, nil
+}
