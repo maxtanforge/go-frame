@@ -61,13 +61,17 @@ func (h consoleHandler) Enabled(_ context.Context, level slog.Level) bool {
 	return level >= h.level.Level()
 }
 
+func consoleSource(pc uintptr) slog.Attr {
+	frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
+	return slog.String("source", fmt.Sprintf("%s:%d", frame.File, frame.Line))
+}
+
 func (h consoleHandler) Handle(ctx context.Context, record slog.Record) error {
 	// WithAttrs resolves and serializes application values before the output
 	// lock: LogValuer and MarshalJSON may both write another log recursively.
 	fieldsToEncode := make([]slog.Attr, 0, record.NumAttrs()+1)
 	if h.source && record.PC != 0 {
-		frame, _ := runtime.CallersFrames([]uintptr{record.PC}).Next()
-		fieldsToEncode = append(fieldsToEncode, slog.String("source", fmt.Sprintf("%s:%d", frame.File, frame.Line)))
+		fieldsToEncode = append(fieldsToEncode, consoleSource(record.PC))
 	}
 	record.Attrs(func(a slog.Attr) bool { fieldsToEncode = append(fieldsToEncode, a); return true })
 	encoded := h.attrs.WithAttrs(fieldsToEncode)

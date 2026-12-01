@@ -4,14 +4,18 @@
 package logger
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Options logger 构造选项。
@@ -53,20 +57,62 @@ func buildHandler(opts Options, w io.Writer) slog.Handler {
 type stackHandler struct {
 	slog.Handler
 	hasStack bool
+	group    *stackGroup
+	grouped  slog.Handler // native preformatted path for ordinary grouped records
+}
+
+// Keep group boundaries above the output handler so a captured stack can
+// still be attached at the root. Derived loggers share immutable ancestors.
+type stackGroup struct {
+	parent *stackGroup
+	name   string
+	bound  []slog.Attr
 }
 
 var stackBuffers = sync.Pool{New: func() any { return new([8192]byte) }}
 
 func (h stackHandler) Handle(ctx context.Context, r slog.Record) error {
-	hasStack := h.hasStack
+	if r.Level < slog.LevelError || h.hasStack {
+		if h.grouped != nil {
+			return h.grouped.Handle(ctx, r)
+		}
+		return h.Handler.Handle(ctx, r)
+	}
+	if h.group != nil {
+		fields := make([]slog.Attr, 0, r.NumAttrs())
+		if console, ok := h.Handler.(consoleHandler); ok && console.source && r.PC != 0 {
+			fields = append(fields, consoleSource(r.PC))
+			r.PC = 0
+		}
+		r.Attrs(func(a slog.Attr) bool { fields = append(fields, a); return true })
+		for group := h.group; group != nil; group = group.parent {
+			fields = []slog.Attr{slog.GroupAttrs(group.name, append(slices.Clip(group.bound), fields...)...)}
+		}
+		r = slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+		r.AddAttrs(fields...)
+	}
+	var hasStack, inlineGroup bool
 	r.Attrs(func(a slog.Attr) bool {
-		if a.Key == "stack" {
+		inlineGroup = inlineGroup || a.Key == "" && (a.Value.Kind() == slog.KindLogValuer || a.Value.Kind() == slog.KindGroup)
+		if rootStack(a) {
 			hasStack = true
 			return false
 		}
 		return true
 	})
-	if r.Level >= slog.LevelError && !hasStack {
+	if inlineGroup && !hasStack {
+		resolved := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "" {
+				a = bindStackAttr(a)
+			}
+			hasStack = hasStack || rootStack(a)
+			resolved.AddAttrs(a)
+			return true
+		})
+		r = resolved
+	}
+	if !hasStack {
 		buf := stackBuffers.Get().(*[8192]byte)
 		n := runtime.Stack(buf[:], false)
 		// The string owns its bytes; handlers may retain the record after Handle.
@@ -79,17 +125,67 @@ func (h stackHandler) Handle(ctx context.Context, r slog.Record) error {
 }
 
 func (h stackHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	hasStack := h.hasStack
-	for _, a := range attrs {
-		if a.Key == "stack" {
-			hasStack = true
+	if h.group == nil {
+		for i, a := range attrs {
+			if a.Key == "" {
+				attrs[i] = bindStackAttr(a)
+			}
 		}
+		h.hasStack = h.hasStack || slices.ContainsFunc(attrs, rootStack)
+		h.Handler = h.Handler.WithAttrs(attrs)
+		return h
 	}
-	return stackHandler{Handler: h.Handler.WithAttrs(attrs), hasStack: hasStack}
+	group := *h.group
+	for i, a := range attrs {
+		attrs[i] = bindStackAttr(a)
+	}
+	group.bound = append(slices.Clip(group.bound), attrs...)
+	h.grouped = h.grouped.WithAttrs(attrs)
+	h.group = &group
+	return h
+}
+
+func rootStack(a slog.Attr) bool {
+	return a.Key == "stack" || (a.Key == "" && a.Value.Kind() == slog.KindGroup && slices.ContainsFunc(a.Value.Group(), rootStack))
+}
+
+// With must snapshot mutable application values once, even though we assemble
+// group attributes later. Let slog encode Any (including errors and custom
+// marshalers) exactly as the output handlers do.
+func bindStackAttr(a slog.Attr) slog.Attr {
+	a.Value = a.Value.Resolve()
+	switch a.Value.Kind() {
+	case slog.KindGroup:
+		fields := slices.Clone(a.Value.Group())
+		for i := range fields {
+			fields[i] = bindStackAttr(fields[i])
+		}
+		a.Value = slog.GroupValue(fields...)
+	case slog.KindAny:
+		var buf bytes.Buffer
+		r := slog.NewRecord(time.Time{}, slog.LevelInfo, "", 0)
+		r.AddAttrs(slog.Attr{Key: "value", Value: a.Value})
+		if err := slog.NewJSONHandler(&buf, nil).Handle(context.Background(), r); err != nil {
+			return slog.String(a.Key, "!ERROR:"+err.Error())
+		}
+		var snapshot struct{ Value json.RawMessage }
+		if err := json.Unmarshal(buf.Bytes(), &snapshot); err != nil {
+			return slog.String(a.Key, "!ERROR:"+err.Error())
+		}
+		a.Value = slog.AnyValue(snapshot.Value)
+	}
+	return a
 }
 
 func (h stackHandler) WithGroup(name string) slog.Handler {
-	return stackHandler{Handler: h.Handler.WithGroup(name), hasStack: h.hasStack}
+	if name != "" {
+		if h.grouped == nil {
+			h.grouped = h.Handler
+		}
+		h.grouped = h.grouped.WithGroup(name)
+		h.group = &stackGroup{parent: h.group, name: name}
+	}
+	return h
 }
 
 // ErrAttrs 错误的结构化字段:error_name(具体类型名)+ error_message。

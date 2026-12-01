@@ -149,6 +149,9 @@ rebuilding matchers on every rotation. The `LogMaintenance` benchmark isolates
 this work, including worker coordination. LogRotate waits for completed background
 maintenance to measure total rotation and gzip work rather than enqueue latency.
 
+启用 `StackOnError` 后，错误记录的自动堆栈始终写入根级 `stack`。显式根级 `stack` 优先；
+`WithGroup` 内的同名字段保留为嵌套元数据。Console 与 SLS 在消息正文后输出缩进堆栈，JSON 保留根字段。
+
 When `StackOnError` adds an attribute, the handler clones the slog record first.
 This allows copies of one record to pass through multiple handlers without
 modifying shared attribute storage.
