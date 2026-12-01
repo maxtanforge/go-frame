@@ -25,8 +25,13 @@ response := AccessResponse{issued.AccessToken, issued.TokenType, issued.ExpiresA
 ```
 
 token.Result 的 ExpiresAt 是 time.Time；不能直接把其默认 JSON 日期编码当成毫秒协议。
-业务成功写入资源后可调用 operationhttp.SetResource；audit.Actor 传给事务内用例。
+业务成功写入资源后可调用 operationhttp.SetResource（示例在 /me 中写入自定义字段）；
+`router.Policy` 在任意声明阶段读取匹配到的路由目录项。audit.Actor 传给事务内用例。
 名称来自签发快照，账号禁用／会话检查可通过 AuthenticatedOptions.Check 显式接入。
+
+`credentials.go` 把 NewIssuer/NewVerifier 配成一对并封装 Issue，展示密钥加载后的最小接线；
+`open.go` 演示裸 `auth.New` 守卫：`Middleware` 拒绝无凭据请求，`Optional` 放行匿名并仅在
+凭据有效时发布 principal；`LogCatalog` 在启动时输出 `Policies()` 目录，供部署前核对公开面。
 
 框架提供认证和观测机制，不提供账号库、登录业务、刷新令牌或权限菜单。
 示例通过命名 `Response` 阶段设置 Cache-Control；401/403 同样经过此阶段。

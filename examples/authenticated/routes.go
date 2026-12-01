@@ -42,13 +42,20 @@ func NewHandler(lg *slog.Logger, verifier auth.Verifier, sink operation.Sink) (*
 				if err != nil {
 					return nil, err
 				}
+				// Custom fields join the operation event. Never add credentials.
+				if err := operationhttp.SetFields(r.Context(), map[string]any{"caller_kind": "token"}); err != nil {
+					return nil, err
+				}
+				// The matched declaration is readable in every declared phase.
+				policy, _ := router.Policy(r.Context())
 				// A write use case would receive actor explicitly and call audit.New or
 				// Fields.WithUpdate inside its transaction. Do not persist audit in this GET.
 				return struct {
 					ID      string `json:"id"`
 					Name    string `json:"name"`
 					ActorID string `json:"actor_id"`
-				}{p.ID, p.Name, actor.ID}, nil
+					Action  string `json:"action"`
+				}{p.ID, p.Name, actor.ID, policy.Operation.Action}, nil
 			})},
 		},
 	})
