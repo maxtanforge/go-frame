@@ -32,14 +32,7 @@ Windows 通过 Job Object 约束构建进程和服务进程树，先把受控助
 
 `scripts/verify-dev.ps1` 是显式运行的 Windows 进程测试：临时 Go 项目只写心跳文件并启动一个子进程，不监听任何端口。覆盖成功切换、失败保留、文件替换、连续编辑、输出目录排除，以及监督器被直接终止后的子进程清理。测试产物留在临时目录便于诊断；不会修改防火墙或系统环境。普通 `scripts/verify.ps1` 不运行这类较重的进程测试。
 
-使用目标平台执行验证；交叉编译不能替代实际进程验证。
-
-每次发布前，必须在启用 CGO 且具备兼容 C 编译器的目标环境执行完整
-`sh scripts/verify.sh --race --consumer`（Windows 对应 `./scripts/verify.ps1 -Race -Consumer`），
-保留所验证提交、Go/OS/架构、命令及结果。并发、锁、生命周期或后台任务改动在合并前也应执行。
-本机缺少条件时，普通测试只证明非 race 路径；race 项保持未完成，由具备条件的环境补齐后再发布。
-日常验证使用本地脚本。版本标签触发 [GitHub Release 工作流](releases.md#发布流程)，复用同一套 Linux 验证命令。
-
+请在目标 Windows 环境运行进程测试。Unix 暂无对应的 `verify-dev` 脚本。合并、发布所需的 race 与消费验收命令见[统一验证的 CI 接入说明](verification.md#现有外部-ci-接入)。
 
 ## 独立服务起点
 
@@ -49,50 +42,4 @@ Windows 通过 Job Object 约束构建进程和服务进程树，先把受控助
 
 ## 独立消费工程验收
 
-在框架仓库运行以下工程工具。它会在自有临时目录复制服务模板为独立业务 module，
-并检查模板副本、独立 Ent fixture 和完整分类业务工程的 tidy、测试、vet 与构建，最后清理临时目录。
-
-```powershell
-go run ./scripts/consumer --repo . --mode workspace
-```
-
-默认工作区模式离线运行，依赖需已缓存；仅临时业务工程使用本地 replace。
-不会连接数据库或监听端口，也不会修改系统 Go 配置、Git 和模板源文件。
-JSON 验收报告写入 stdout，步骤进度写入 stderr；模式、解析版本和各项状态分别记录。
-原始子进程输出不直接透传，避免配置或实库诊断中夹带秘密。
-首次运行若报告 `dependency_not_cached`，可显式加 `--network` 获取所选版本的缺失依赖，
-再重跑离线模式。Ent fixture 复用所选源码的依赖版本、校验文件及模块图，避免自动选择最新工具依赖。
-工作区报告中的 `workspace_dirty` 标识未提交改动；`source_commit` 只是该工作区的 HEAD，
-不能把带改动的验收结果当作该提交原始源码的结果。
-
-检查真实进程需要显式开启，仅监听回环地址：
-
-```powershell
-go run ./scripts/consumer --repo . --mode workspace --process --budget 10m
-```
-
-进程检查验证健康、就绪与请求输入输出。通过业务 bootstrap 的 context 取消进行关闭检查；
-这种证据与操作系统信号关闭、Windows 强制终止分别记录，不能相互替代。
-
-远程消费要求具体已推送版本或提交，并显式允许网络下载：
-
-```powershell
-go run ./scripts/consumer --repo . --mode remote --version (Get-Content VERSION -Raw).Trim() --network --budget 10m
-```
-
-远程模式使用独立模块缓存，不添加 replace，禁用 GOWORK；凭据仍由本机管理。
-发布验收使用已推送的版本标签。也可以指定已推送的完整提交 SHA 做预发布验证，Go 会将 SHA 解析为对应版本并记录解析结果。Ent fixture 取自解析后的模块目录，工作区模式取当前源码。
-旧提交的验收不代表未提交的新接口已远程可用。
-
-可选 `--race` 要求平台具备 cgo 和 C 编译器，不具备条件不能记为通过。
-实库检查通过 `--engine mysql` 或 `--engine postgres` 明确选择，要求相应的
-`FRAME_TEST_MYSQL_DSN` 或 `FRAME_TEST_POSTGRES_DSN`；未选择时屏蔽这些实库变量。
-工具只运行既有会话临时表测试，不执行持久化业务迁移，也不自动寻找生产连接。
-请不要在命令参数中填写 DSN；实库、mock 与未执行项分别记录。
-所选远程版本若尚无综合认证测试，会以 `selected_version_test_unavailable` 单独列出，
-不借用工作区的新测试冒充该版本的能力。清理失败会保留所有权标记并报告 `retained_temp`，
-整体验收仍失败；外部强制终止进程后，工具无法保证执行临时目录清理。
-
-检查消费验收 JSON 中的通过、跳过和平台字段。
-业务使用 AI 修改代码时，按[接入与验证指南](ai-coding.md)选择对应版本和示例，
-在业务仓库运行自身测试；框架消费验收工具用于框架改动验证，两者不能相互替代。
+修改框架或服务模板后，按[独立消费工程验收](verification.md#独立消费工程验收)选择工作区、进程或远程版本模式。该节说明实际命令、实库选择和报告字段。

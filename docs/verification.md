@@ -25,7 +25,7 @@ golangci-lint 以钉住版本 `go run github.com/golangci/golangci-lint/v2/cmd/g
 （含 internal 目录与 Ent 生成目录的带理由豁免；取消同类问题截断，门槛必须看到全部结果）。
 格式检查不会自动改文件。任何步骤失败都返回失败状态；请求 race 而缺少 CGO 时会明确失败，
 不会静默跳过。race 还需要该平台支持的 C 编译器。运行时遵循当前进程的 Go 环境变量，
-例如 GOCACHE。统一验证脚本和服务模板验证脚本从第一条 Go 命令起使用 `GOWORK=off`，
+例如 GOCACHE。统一验证脚本从第一条 Go 命令起使用 `GOWORK=off`，
 避免开发机的工作区改变验证所用的模块图。脚本不会执行 `go env -w`。
 
 ## 迭代冒烟与测量
@@ -81,51 +81,74 @@ tidy/test/vet/build 与综合认证测试。选择 race 时同时将 `--race` �
 消费验收任一步失败或清理失败都会使统一入口失败；默认不开启进程、实库或远程模式。
 根模块测试不会覆盖独立 module，所以正式合并门槛应包含 Consumer。
 
-消费验收默认离线，runner 应先预热框架和独立工程所需依赖，参照
-[消费验收说明](development.md#独立消费工程验收)；不要将依赖未缓存的失败视为跳过。
-保留脚本完整输出与消费验收 JSON，审核其中 skipped 项。lint 首次执行也需要工具依赖缓存
-或模块代理。使用可写的 GOCACHE/GOLANGCI_LINT_CACHE，不修改全局 Go 配置。
+发布前，在启用 CGO 且具备兼容 C 编译器的目标环境运行上方 Linux 命令，Windows 对应 `./scripts/verify.ps1 -Race -Consumer`。并发、锁、生命周期或后台任务改动在合并前也应执行。记录待验证提交、Go 版本、操作系统、架构和命令，保存完整输出与消费验收 JSON，核对跳过项。缺少工具链时，race 项留待有条件的环境补验。
 
-正式扩大生产使用前，还需在目标环境完成后端断连恢复、滚动发布摘流与排空、过载拒绝、
-大响应内存和日志轮转尾延迟验收。根模块通过、本地 replace 消费通过都不能替代这些检查。
-并发准入可通过 `NewBoundedLimiter` 与 `middleware.Admission` 显式装配；在持续超载下采集
-执行数、等待数、拒绝数、准入耗时分布及请求 p99，同时检查恢复后占用归零。
-其容量边界不代表整个 HTTP 服务的连接数、goroutine 或内存上界。
-当前版本为 `v0.2.6`；发布前应完成所选提交的验证、说明变更与支持范围，
-发布后再执行不带本地 replace 的远程版本消费验收。本脚本不会自动发布或冻结 API。
+runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译时需要已缓存的工具依赖或可访问的模块代理。消费验收的依赖预热方式见[独立消费工程验收](#独立消费工程验收)。
 
-`templates/service` 独立 module 的验证提供 PowerShell 与 Unix 两个版本
-（`./scripts/verify-service.ps1` / `sh scripts/verify-service.sh`）：复制模板到临时目录、
-施加仅验证用的本地 replace、先用默认代理预热依赖图、随后全部离线执行 tidy/test/vet/build。
-`verify-dev`（开发热重启的进程级测试）目前仅有 Windows 版；Unix 版依赖真实 Unix 进程语义，
-待具备 Linux 环境后再实现，与 `-race` 同等对待。
+当前版本为 `v0.2.6`；发布前说明所选提交的变更与支持范围，发布后使用新标签执行远程消费验收。版本声明与标签检查见[发布一致性](#发布一致性)。
 
-常规测试只在 loopback 地址启动临时 HTTP/TLS 服务。真实 MySQL/PostgreSQL/Redis 测试仅在显式设置
-`FRAME_TEST_MYSQL_DSN` / `FRAME_TEST_POSTGRES_DSN` / `FRAME_TEST_REDIS_ADDR` 时运行；未配置时跳过，不能据此声称真实依赖已验证。
+## 独立服务模板
 
-分类业务的 PG 迁移/CRUD 验收单独选择：设置 `FRAME_BUSINESS_TEST_POSTGRES_DSN`，运行
-`./scripts/integration.ps1 -Business` 或 `sh scripts/integration.sh --business`。
-这个模式只要求该业务 PG 连接，不要求 MySQL/Redis；单连接临时表与实际边界见
-[分类服务说明](../examples/business/RUNNING.md)。脚本缺少连接时明确失败，不静默 SKIP。
+| 验证对象 | Windows 命令 | Unix 命令 | 执行内容 |
+|---|---|---|---|
+| 当前框架工作区 | `./scripts/verify-service.ps1` | `sh scripts/verify-service.sh` | 在临时模板副本中设置本地 replace，实际运行行为测试、vet 并构建服务 |
+| 模板 go.mod 固定版本 | `./scripts/verify-service.ps1 -PinnedBuild` | `sh scripts/verify-service.sh --pinned-build` | 核对解析出的版本，编译测试、执行 vet 并构建服务；行为断言在工作区模式运行 |
+
+两个模式都从第一条 Go 命令起关闭工作区，先按当前代理配置预热依赖，再离线执行 tidy 和后续验证。模板源文件保持原样。开发监督器的 Windows 进程级测试见[开发指南](development.md#工具取舍及验证)。
+
+## 独立消费工程验收
+
+在框架仓库运行以下工程工具。它会在自有临时目录复制服务模板为独立业务 module，
+并检查模板副本、独立 Ent fixture 和完整分类业务工程的 tidy、测试、vet 与构建，最后清理临时目录。
+
+```powershell
+go run ./scripts/consumer --repo . --mode workspace
+```
+
+默认工作区模式离线运行，依赖需已缓存；仅临时业务工程使用本地 replace。
+不会连接数据库或监听端口，也不会修改系统 Go 配置、Git 和模板源文件。
+JSON 验收报告写入 stdout，步骤进度写入 stderr；模式、解析版本和各项状态分别记录。
+原始子进程输出不直接透传，避免配置或实库诊断中夹带秘密。
+首次运行若报告 `dependency_not_cached`，可显式加 `--network` 获取所选版本的缺失依赖，
+再重跑离线模式。Ent fixture 复用所选源码的依赖版本、校验文件及模块图，避免自动选择最新工具依赖。
+工作区报告中的 `workspace_dirty` 标识未提交改动；`source_commit` 只是该工作区的 HEAD，
+不能把带改动的验收结果当作该提交原始源码的结果。
+
+检查真实进程需要显式开启，仅监听回环地址：
+
+```powershell
+go run ./scripts/consumer --repo . --mode workspace --process --budget 10m
+```
+
+进程检查验证健康、就绪与请求输入输出。通过业务 bootstrap 的 context 取消进行关闭检查；
+这种证据与操作系统信号关闭、Windows 强制终止分别记录，不能相互替代。
+
+远程消费要求具体已推送版本或提交，并显式允许网络下载：
+
+```powershell
+go run ./scripts/consumer --repo . --mode remote --version (Get-Content VERSION -Raw).Trim() --network --budget 10m
+```
+
+远程模式使用独立模块缓存，不添加 replace，禁用 GOWORK；凭据仍由本机管理。
+发布验收使用已推送的版本标签。也可以指定已推送的完整提交 SHA 做预发布验证，Go 会将 SHA 解析为对应版本并记录解析结果。Ent fixture 取自解析后的模块目录，工作区模式取当前源码。
+旧提交的验收不代表未提交的新接口已远程可用。
+
+可选 `--race` 要求平台具备 cgo 和 C 编译器，不具备条件不能记为通过。
+实库检查通过 `--engine mysql` 或 `--engine postgres` 明确选择，要求相应的
+`FRAME_TEST_MYSQL_DSN` 或 `FRAME_TEST_POSTGRES_DSN`；未选择时屏蔽这些实库变量。
+工具只运行既有会话临时表测试，不执行持久化业务迁移，也不自动寻找生产连接。
+请不要在命令参数中填写 DSN；实库、mock 与未执行项分别记录。
+所选远程版本若尚无综合认证测试，会以 `selected_version_test_unavailable` 单独列出，
+不借用工作区的新测试冒充该版本的能力。清理失败会保留所有权标记并报告 `retained_temp`，
+整体验收仍失败；外部强制终止进程后，工具无法保证执行临时目录清理。
+
+检查消费验收 JSON 中的通过、跳过和平台字段。
+业务使用 AI 修改代码时，按[接入与验证指南](ai-coding.md)选择对应版本和示例，
+在业务仓库运行自身测试；框架消费验收工具用于框架改动验证，两者不能相互替代。
 
 ## 连接恢复与 HTTP 过载
 
-显式提供已指定的测试连接后，执行 `./scripts/resilience.ps1` 或
-`sh scripts/resilience.sh`。入口要求 MySQL/PostgreSQL/Redis 三类配置齐全，
-恢复失败会返回非零状态；不自动读取其他工程配置。沿用集成测试的 FRAME_TEST_*
-变量，Redis 用户、密码与 DB 同样由环境传入，不放进命令行。
-
-恢复测试仅在 `FRAME_TEST_RECOVERY=1` 时启用；直接选择时缺少配置会失败。
-SQL 使用真实驱动与共享数据库池，通过测试 DialFunc 把本轮拨号经过 loopback relay，
-保留原认证与 SQL TLS 目标。SQL 与 Redis 均验证连接池耗尽的 deadline、切断连接后的失败预算、
-恢复转发后同一池/客户端再次 Ping 成功；MySQL 要求 TCP，PostgreSQL 不支持多主机配置。
-Redis 入口当前验证明文 TCP 测试连接，不覆盖 TLS。所有检查仅读取/Ping，
-不重启远程服务，不执行持久化写入；切断只影响 relay 新建的本轮连接。
-
-`go test ./http/middleware -run '^TestAdmissionSustainedHTTPOverload$' -count=1 -v`
-可独立执行回环 HTTP 验收，记录成功/503 数量、执行峰值与准入 p99，并检查停止负载后恢复。
-固定客户端与请求数量的结果用于功能回归，不能当作生产吞吐、端到端 p99 或内存上界。
-后端进程重启、网络黑洞和真实部署持续负载仍需另行验收。
+常规测试只在回环地址启动临时 HTTP/TLS 服务。需要验证真实连接、断连恢复或持续过载时，按[集成与部署验收](integration-testing.md)选择后端、配置和命令，核对实际执行的测试与跳过项。
 
 ## 基准测量什么
 
@@ -154,9 +177,6 @@ GOMAXPROCS 和文件系统，多次采样。需要评估日志对请求尾延迟
 
 Linux 上运行脚本才是 Linux 执行验证。在 Windows 上设置 GOOS=linux 后成功 build 或
 `go test -c`，只能证明交叉编译通过。Git Bash 执行 Windows Go 也仍属于 Windows 验证。
-
-日志后台归档使用单 worker 和 16 项有界队列，队列满时背压，Close 等待维护完成。
-目标环境仍需验证归档错误可见性、退出耗时和重启后的临时文件恢复。
 
 发布版本以根目录 VERSION 为准，workspace 消费验收读取该文件。版本一致性测试检查 README、本文及服务模板依赖；升级时须同步更新这些声明。
 

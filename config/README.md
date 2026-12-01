@@ -33,7 +33,9 @@ composes with descendant declarations. Duplicate paths or environment names fail
 之后执行校验，来源仍记录为 `defaults`，值为实际采用的默认值。秘密字段只能约束其他秘密字段。
 
 Supported leaves are strings, booleans, finite signed/unsigned numbers, durations,
-`encoding.TextUnmarshaler` values, and slices of these scalar types. Lists use JSON
+`encoding.TextUnmarshaler` values, and slices of these scalar types. Durations match
+the `time.Duration` type exactly; a named type such as `type Timeout time.Duration`
+is an int64 and takes whole nanoseconds. Lists use JSON
 array syntax (`[]`, `[1,2]`, `["a,b","c"]`). Null, nested lists, maps, pointers and
 interfaces are unsupported. Limits are 4096 schema paths, depth 32 and 64 KiB per
 source value. Field/path segments and source labels use letters, digits, `_` and

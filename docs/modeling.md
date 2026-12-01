@@ -44,7 +44,7 @@ internal/category/
   *_test.go         # 主要验证业务规则和数据一致性
 ```
 
-模板与业务契约示例按功能聚合，用 http 子包隔离协议依赖；很小的业务也可在同 package 内按文件分工，见[架构指南](architecture.md#业务侧如何分层)。业务实体通常使用 time.Time、数值 ID 和领域值，HTTP DTO 才选择字符串 ID、respond.MillisTime 和 JSON 标签。简单只读结果仅用于输出时，可直接定义响应 DTO；不强制每张表经过 Entity → VO → DTO 的复制链。
+模板与业务契约示例按功能聚合，用 http 子包隔离协议依赖；很小的业务也可在同 package 内按文件分工，见[业务装配指南](business-integration.md)。业务实体通常使用 time.Time、数值 ID 和领域值，HTTP DTO 才选择字符串 ID、respond.MillisTime 和 JSON 标签。简单只读结果仅用于输出时，可直接定义响应 DTO；不强制每张表经过 Entity → VO → DTO 的复制链。
 
 业务不变量应保护非 HTTP 调用。比如交易金额的精度和范围，除了请求格式检查，Service 从同步、AI 或后台任务接收值时也必须得到相同保护。可复用纯值规则或值对象，但不能只依赖 HTTP 的 v 标签；构造函数也需要明确 Go 零值的有效性。交易正金额、余额、统计汇总和预算阈值未必共享同一个范围，不宜合并为万能 Money。
 

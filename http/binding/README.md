@@ -2,6 +2,8 @@
 
 新增入口：`Form` 处理 URL-encoded 表单；`PrepareMultipart[T]` 返回可复用解码器，每请求传入文件接收回调；`PrepareXML[T]` / `XML` 组合原生 XML 解码和值校验。详见 [表单上传](../request/FORM.md) 与 [XML](../request/XML.md)。XML 成功响应不套 JSON 包络。
 
+`PrepareXML`/`XML` 在原生 XML 解码之外还编译值校验，所以自定义 `UnmarshalXML` 类型同样只能包含导出字段，否则启动时返回 ErrSchema；含未导出字段的自定义解码类型请用 `request.DecodeXML`，它把这类类型当作不透明值。
+
 binding 在注册时组合 request.Prepare、tags.Prepare 与 respond.Adapter。业务处理函数使用 `func(context.Context, *Req) (*Res, error)`，无须接收 ResponseWriter，也不用逐请求编译声明。
 
 ```go

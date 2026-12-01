@@ -54,4 +54,4 @@ HTTP 边界统一使用 `httperror.Error`。
 同时归入 `validation.ErrSchema`，诊断文字与原有 `errors.Is` 匹配保持有效。
 请求取消、deadline 和显式公开错误的优先级仍按上面的契约执行。
 
-完整字段、序列化和时间示例见[根文档](../../README.md#响应与错误)。
+响应映射与序列化失败的处理见[输入输出与失败契约](../../docs/architecture.md#输入输出与失败契约)。

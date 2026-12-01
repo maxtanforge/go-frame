@@ -10,36 +10,9 @@ AI 编写代码时，以所选框架版本的源码、能力文档和可执行�
 没有版本标签也可以使用已推送提交，依赖解析后将伪版本与 go.sum 提交到业务仓库。
 本地 replace 只证明本地消费，不证明远程版本具备同样能力。
 
-按任务读取最小相关资料，不要求 AI 一次加载整个仓库：
+先选一个与本次用例最接近的[可执行示例](../examples/README.md)，再从[能力目录](packages.md)进入所用包的 README。新建服务从独立模板起步，认证与公开路由由业务显式声明。
 
-| 任务 | 入口与可执行参考 |
-|---|---|
-| 初始化、配置、资源和启动 | [CLI](../cmd/frame/README.md)、[服务模板](../templates/service/README.md)、[开发指南](development.md) |
-| HTTP 输入、默认值及校验 | [binding](../http/binding/README.md)、[request](../http/request/README.md)、[建模](modeling.md) |
-| Ent CRUD、PATCH、事务与审计 | [Ent 综合示例](../examples/ent/README.md)；重点阅读 model.go、service.go、composition.go 与 service_test.go、composition_test.go |
-| 默认认证、公开接口及操作日志 | [认证接入](../auth/http/README.md)、[authenticated 示例](../examples/authenticated/README.md) |
-| XML 回调、表单与上传 | [protocols 示例](../examples/protocols/README.md) |
-| 定时任务与业务 worker | [background 示例](../examples/background/README.md) |
-| 目标用户授权、强类型下游及嵌套 PATCH | [profile 示例](../examples/business/internal/profile/README.md)；区分授权拒绝与依赖故障 |
-| 设备回调去重、失败恢复及任务准入 | [devicesync 示例](../examples/business/internal/devicesync/README.md)；已接收不等于已完成，重放需要远端幂等契约 |
-| 能力选择与分层 | [能力目录](packages.md)、[架构](architecture.md)、[业务装配顺序](business-integration.md) |
-
-Ent 示例可验证认证→DTO→事务→身份审计→操作日志→指标的接线，不需要复制另一套全量示例。
-模板提供轻量起点，默认没有认证；受保护业务必须显式装配认证，不能将模板默认设置误认为安全策略。
-
-## 代码放在哪里
-
-业务入口沿用 `cmd/api → internal/bootstrap → internal/<feature>`。
-已有模板将协议代码放在 `internal/<feature>/http`；internal 表示 Go 导入范围，不是业务层级。优先遵循业务工程已有组织方式，
-不用为很小的用例强制增加仅透传的 service/store/interface。
-
-- bootstrap 拥有配置、依赖构造、路由和生命周期；SQL、Redis、日志由创建它们的所有者关闭。
-- HTTP 层持有输入/输出 DTO，执行绑定并映射公开错误；业务用例接收 context 和明确的业务值。
-- 持久化层使用所选 MySQL 或 PostgreSQL；采用 Ent 时由业务维护 Schema、生成代码与版本化迁移。
-- 共享字段值规则放在业务的纯值包，供 DTO 和 Ent Schema 调用。请求实体、数据库实体和响应实体不强行合并。
-
-不要增加全局 DI、BaseService/BaseRepository、运行时反射注册或全字段 DTO→Ent 复制。
-跨实体写入由用例显式拥有事务；数据库连接、认证身份与资源所有权不藏在全局变量中。
+代码沿用业务工程的 feature 目录。依赖构造与资源关闭归 bootstrap，HTTP 和持久化适配各自映射 DTO 与存储实体。具体文件归属见[建模指南](modeling.md)，完整接线见[业务装配](business-integration.md)。
 
 ## 接口必须写清的行为
 
@@ -71,20 +44,7 @@ go build -buildvcs=false ./...
 只对改动涉及的行为扩展测试；没有数据库的业务不需要虚构数据库验收。
 框架根目录测试不会覆盖独立模板 module，业务测试通过也不会证明框架所有适配都可用。
 
-修改框架、模板或公共接口时，在 Frame 仓库运行 `./scripts/verify.ps1` 或 `sh scripts/verify.sh`
-（包含格式、测试、vet、固定版本 lint 和构建；首次获取 lint 工具需要网络），
-并根据改动运行独立消费验收：
-
-```sh
-go run ./scripts/consumer --repo . --mode workspace
-# 修改 HTTP 装配或生命周期时，显式开启回环进程验收
-go run ./scripts/consumer --repo . --mode workspace --process --budget 10m
-```
-
-上述工具属于框架源码，不是业务项目需要安装的运行时依赖。
-默认离线，需要已缓存依赖；首次缺失时显式加 --network 后再验证离线运行。
-远程模式必须选定已推送提交，它不能证明尚未提交的工作区接口可从远程获取。
-实际命令、实库选择及报告字段见[开发指南](development.md#独立消费工程验收)。
+修改框架或模板时，另按[验证指南](verification.md)选择工作区、固定版本编译或独立消费验收。
 
 最终说明需区分单元/mock、实库、平台运行及跳过；race 需要支持 cgo 的工具链。
 数据库/Redis 只使用明确提供的测试连接，不从其他工程自动寻找生产配置。

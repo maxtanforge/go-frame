@@ -50,7 +50,7 @@ frame 是被业务服务导入的库,公共 API 变更即破坏使用方。
 - 类型命名:配置数据用 `Config`/`Settings`,构造策略用 `Options`,边界策略用 `Limits`;缩写统一 `ID`/`HTTP`/`URL`/`SQL`/`JSON`/`API`/`DSN`,不写 `RequestId`
 - API 收敛期发现命名或语义不清:直接改名,并同步调用方、测试、文档、示例;不留别名、Deprecated 转发或第二套实现
 - 根包只保留 doc.go 模块说明;公开 API 由能力包拥有,业务入口显式注入消费者需要的依赖,不增加根门面或资源查询容器
-- 字段映射显式声明:JSON/配置路径/SQL 列用 `snake_case` tag,不自动推导;对外毫秒时间用 `respond.MillisTime`,裸数时长字段必须带单位名(`timeout_ms`);分页固定五字段 `current/size/total/pages/records`,无总数用 Slice(`current/size/has_more/records`),不伪造 total
+- 字段映射显式声明:JSON/配置路径/SQL 列用 `snake_case` tag,不自动推导(既定对外协议的字段名保持不变,如响应信封的 `traceId`;`config` 解码器对未标注字段按小写字段名推导,框架自身的导出结构体仍显式标注);对外毫秒时间用 `respond.MillisTime`,裸数时长字段必须带单位名(`timeout_ms`);分页固定五字段 `current/size/total/pages/records`,无总数用 Slice(`current/size/has_more/records`),不伪造 total
 - 错误:哨兵用 `ErrXxx`,结构化错误类型用 `XxxError`(如 `FieldError`/`PanicError`);判断一律 `errors.Is/As`,不匹配错误文本;规则码用固定常量,不用用户输入当错误码或回显进消息
 
 ## Go 编码规范
