@@ -582,7 +582,10 @@ func (p *Prepared) walk(n *valuePlan, v reflect.Value, key string, states map[st
 			label = s.Label
 		}
 		if f.node.optional && s.Present && s.Null && !f.nullable && !s.Invalid {
-			c.Add(name, "required", label+"不能为 null")
+			// Record the rejection and stop here: the remaining rules, including
+			// present, must not report the same null a second time.
+			c.Add(name, "required", p.message(name, label, rule{name: "nullable"}, fv))
+			s.Invalid = true
 		}
 		p.apply(f.rules, fv, name, s, label, states, c)
 		if s.Decoded && !s.Null {
@@ -725,6 +728,8 @@ func (p *Prepared) message(key, label string, r rule, v reflect.Value) string {
 			return label + " must be provided"
 		case "required":
 			return label + " is required"
+		case "nullable":
+			return label + " must not be null"
 		}
 		return label + " must satisfy " + r.name + " " + r.param
 	}
@@ -733,6 +738,8 @@ func (p *Prepared) message(key, label string, r rule, v reflect.Value) string {
 		return label + "必须传入"
 	case "required":
 		return label + "不能为空"
+	case "nullable":
+		return label + "不能为 null"
 	case "email":
 		return label + "必须是有效邮箱"
 	case "uuid":
