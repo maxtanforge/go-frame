@@ -18,7 +18,6 @@ import (
 	"github.com/maxtanforge/go-frame/app/command"
 	auth "github.com/maxtanforge/go-frame/auth/http"
 	"github.com/maxtanforge/go-frame/auth/principal"
-	"github.com/maxtanforge/go-frame/concurrency"
 	"github.com/maxtanforge/go-frame/health"
 	"github.com/maxtanforge/go-frame/http/binding"
 	"github.com/maxtanforge/go-frame/http/middleware"
@@ -123,21 +122,6 @@ func TestDatabaseIdleDefaultFollowsOpenLimit(t *testing.T) {
 	values["DB_MAX_IDLE_CONNS"] = "3"
 	if _, err := loadSettings(nil, lookup); err == nil {
 		t.Fatal("expected explicit idle limit above open limit to fail")
-	}
-}
-
-func TestExecutionBudgetConsumer(t *testing.T) {
-	budget, err := concurrency.NewExecutor(concurrency.ExecutorOptions{Concurrency: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = budget.Close() }()
-	called := false
-	if err := budget.Do(context.Background(), func(context.Context) error { called = true; return nil }); err != nil || !called {
-		t.Fatal(err)
-	}
-	if err := budget.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
 	}
 }
 

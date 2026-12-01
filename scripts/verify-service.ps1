@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$PinnedBuild)
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
@@ -16,8 +16,15 @@ try {
     $pushed = $true
     $env:GOWORK = 'off'
     # Verification only: the source template never receives a local replace.
-    go mod edit "-replace=github.com/maxtanforge/go-frame=$repoRoot"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not apply verification-only replacement.' }
+    if ($PinnedBuild) {
+        $module = 'github.com/maxtanforge/go-frame'
+        $manifest = go mod edit -json | ConvertFrom-Json
+        $expected = ($manifest.Require | Where-Object Path -eq $module).Version
+        if (-not $expected) { throw 'Template has no framework version.' }
+    } else {
+        go mod edit "-replace=github.com/maxtanforge/go-frame=$repoRoot"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply verification-only replacement.' }
+    }
     # Warm the dependency graph (test deps of dependencies included) with the
     # default environment; every verification step below still runs offline.
     go mod tidy
@@ -31,13 +38,24 @@ try {
     $env:GOTOOLCHAIN = 'local'
     go mod tidy
     if ($LASTEXITCODE -ne 0) { throw 'Service dependency resolution failed.' }
-    go test ./... -count=1 -timeout=2m
-    if ($LASTEXITCODE -ne 0) { throw 'Service tests failed.' }
+    if ($PinnedBuild) {
+        $actual = go list -m -f '{{if not .Replace}}{{.Version}}{{end}}' $module
+        if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Expected $module $expected, resolved $actual." }
+        go test ./... -run '^$' -count=1
+        if ($LASTEXITCODE -ne 0) { throw 'Pinned template test compilation failed.' }
+    } else {
+        go test ./... -count=1 -timeout=2m
+        if ($LASTEXITCODE -ne 0) { throw 'Service tests failed.' }
+    }
     go vet ./...
     if ($LASTEXITCODE -ne 0) { throw 'Service vet failed.' }
     go build -buildvcs=false -o service.exe ./cmd/api
     if ($LASTEXITCODE -ne 0) { throw 'Service build failed.' }
-    Write-Host 'Service verification passed using a temporary local replacement; remote module download was not verified.'
+    if ($PinnedBuild) {
+        Write-Host "Template, tests and service binary compiled against $module $expected. Runtime assertions run in workspace mode."
+    } else {
+        Write-Host 'Service verification passed using the local framework source.'
+    }
 } finally {
     if ($pushed) { Pop-Location }
     $env:GOFLAGS, $env:GOMAXPROCS, $env:GOCACHE = $oldFlags, $oldProcs, $oldCache
