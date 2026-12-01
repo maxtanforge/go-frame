@@ -106,7 +106,7 @@ func serve(ctx context.Context, c settings, in *settingsInputs) (runErr error) {
 	s := server.New(net.JoinHostPort(c.Host, c.Framework.HTTP.Port), r)
 	var service app.Service = s
 	if in.watch {
-		task, err := app.NewTask(func(ctx context.Context) error { return watchSettings(ctx, in, manager, lg) })
+		task, err := app.NewTask(func(ctx context.Context) error { return watchSettings(ctx, in, manager, logs, lg) })
 		if err != nil {
 			return err
 		}
@@ -121,5 +121,11 @@ func serve(ctx context.Context, c settings, in *settingsInputs) (runErr error) {
 	if err != nil {
 		return err
 	}
-	return a.Run(ctx)
+	runErr = a.Run(ctx)
+	// Failures were reported as they happened; the count is the last chance to
+	// notice them before the runtime closes and stops accepting output.
+	if count := logs.ErrorCount(); count > 0 {
+		lg.Warn("logger reported output failures", "count", count)
+	}
+	return runErr
 }

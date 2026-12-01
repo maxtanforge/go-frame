@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/maxtanforge/go-frame/config/reload"
+	"github.com/maxtanforge/go-frame/telemetry/logger"
 )
 
 func cloneSettings(c settings) settings {
@@ -59,7 +60,7 @@ func reloadSettings(ctx context.Context, in *settingsInputs, m *reload.Manager[s
 	return paths, err
 }
 
-func watchSettings(ctx context.Context, in *settingsInputs, m *reload.Manager[settings], lg *slog.Logger) error {
+func watchSettings(ctx context.Context, in *settingsInputs, m *reload.Manager[settings], logs *logger.Runtime, lg *slog.Logger) error {
 	return reload.Watch(ctx, reload.WatchOptions{Paths: in.Paths(), OnChange: func(ctx context.Context) error {
 		paths, err := reloadSettings(ctx, in, m)
 		if err != nil {
@@ -72,6 +73,13 @@ func watchSettings(ctx context.Context, in *settingsInputs, m *reload.Manager[se
 		}
 		if len(paths) > 0 {
 			lg.InfoContext(ctx, "configuration reloaded", "config_version", m.Snapshot().Version, "paths", strings.Join(paths, ","))
+			// Each configuration version starts a new log file, so archived
+			// segments line up with the version that produced them. Rotation
+			// is a no-op for a runtime without a file sink.
+			if rotateErr := logs.Rotate(); rotateErr != nil {
+				attrs := append([]slog.Attr{slog.Uint64("config_version", m.Snapshot().Version)}, logger.ErrAttrs(rotateErr)...)
+				lg.LogAttrs(ctx, slog.LevelWarn, "log rotation failed", attrs...)
+			}
 		}
 		return nil
 	}, OnError: func(error) {
