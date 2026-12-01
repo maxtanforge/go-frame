@@ -1,6 +1,7 @@
 package trace
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -87,7 +88,11 @@ func TestInvalidIncomingIDIsReplaced(t *testing.T) {
 
 type failingGenerator struct{ err error }
 
-func (f failingGenerator) Next() (int64, error) { return 0, f.err }
+func (f failingGenerator) NextContext(context.Context) (int64, error) { return 0, f.err }
+
+type generatorFunc func(context.Context) (int64, error)
+
+func (f generatorFunc) NextContext(ctx context.Context) (int64, error) { return f(ctx) }
 
 func TestGeneratorFailureRejectsAndReports(t *testing.T) {
 	sentinel := errors.New("clock backwards")
@@ -112,16 +117,46 @@ func TestGeneratorFailureWithoutObserver(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
+// A host may render the rejection itself, for example through the shared JSON
+// envelope; the handler still never runs and no trace header is written.
+func TestGeneratorFailureUsesConfiguredWriter(t *testing.T) {
+	sentinel := errors.New("clock backwards")
+	var seen error
+	h := Middleware(
+		WithGenerator(failingGenerator{err: sentinel}),
+		WithErrorWriter(func(w http.ResponseWriter, _ *http.Request, err error) {
+			seen = err
+			w.WriteHeader(http.StatusTeapot)
+		}),
+	)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("handler ran without an ID") }))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, sentinel, seen)
+	require.Equal(t, http.StatusTeapot, rec.Code)
+	require.Empty(t, rec.Header().Get(HeaderTraceID))
+}
+
+// Generation runs on the request path: a generator that has to wait for a
+// sequence must see request cancellation.
+func TestGeneratorReceivesRequestContext(t *testing.T) {
+	type key struct{}
+	var seen context.Context
+	generator := generatorFunc(func(ctx context.Context) (int64, error) { seen = ctx; return 1, nil })
+	h := Middleware(WithGenerator(generator))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	h.ServeHTTP(httptest.NewRecorder(), req.WithContext(context.WithValue(req.Context(), key{}, "request")))
+	require.Equal(t, "request", seen.Value(key{}))
+}
+
 func TestNilGeneratorsFallBack(t *testing.T) {
-	var sf *id.Snowflake
-	for name, option := range map[string]Option{
-		"nil snowflake":       WithSnowflake(nil),
-		"typed nil generator": WithGenerator(sf),
-		"nil interface":       WithGenerator(nil),
+	var typedNil *id.Snowflake
+	for name, generator := range map[string]IDGenerator{
+		"nil interface":       nil,
+		"typed nil generator": typedNil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got string
-			h := Middleware(option, WithGenerateError(func(error) { t.Error("absent generator reported failure") }))(
+			h := Middleware(WithGenerator(generator), WithGenerateError(func(error) { t.Error("absent generator reported failure") }))(
 				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = FromContext(r.Context()); w.WriteHeader(200) }))
 			w := httptest.NewRecorder()
 			require.NotPanics(t, func() { h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil)) })

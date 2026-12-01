@@ -2,6 +2,7 @@ package router_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -18,7 +19,9 @@ import (
 
 type failedTraceGenerator struct{}
 
-func (failedTraceGenerator) Next() (int64, error) { return 0, errors.New("generator failed") }
+func (failedTraceGenerator) NextContext(context.Context) (int64, error) {
+	return 0, errors.New("generator failed")
+}
 
 func TestTraceObserverPanicUsesErrorEnvelope(t *testing.T) {
 	var logs bytes.Buffer
@@ -45,6 +48,25 @@ func TestTraceObserverPanicUsesErrorEnvelope(t *testing.T) {
 	require.Contains(t, logs.String(), `"stack":`)
 }
 
+// Without an observer a generation failure must still be visible: the router
+// renders the shared error envelope and logs the cause.
+func TestTraceGenerationFailureUsesEnvelopeAndLogs(t *testing.T) {
+	var logs bytes.Buffer
+	lg := slog.New(slog.NewJSONHandler(&logs, nil))
+	r := router.New(lg, router.Options{Trace: []trace.Option{trace.WithGenerator(failedTraceGenerator{})}})
+	reached := false
+	r.Get("/test", func(w http.ResponseWriter, _ *http.Request) { reached = true; w.WriteHeader(200) })
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/test", nil))
+	require.False(t, reached)
+	require.Equal(t, 500, w.Code)
+	var envelope respond.Envelope
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope))
+	require.Equal(t, 500, envelope.Code)
+	require.NotContains(t, w.Body.String(), "generator failed")
+	require.Contains(t, logs.String(), "generator failed")
+}
+
 // Both recovery layers must propagate protocol aborts without appending JSON.
 func TestOuterRecoveryPreservesCommittedAbort(t *testing.T) {
 	var logs bytes.Buffer
@@ -66,12 +88,12 @@ func TestOuterRecoveryPreservesCommittedAbort(t *testing.T) {
 
 type panickingTraceGenerator struct{ payload any }
 
-func (g panickingTraceGenerator) Next() (int64, error) { panic(g.payload) }
+func (g panickingTraceGenerator) NextContext(context.Context) (int64, error) { panic(g.payload) }
 
 func TestTraceGeneratorPanicUsesConfiguredLogger(t *testing.T) {
 	var logs bytes.Buffer
-	l := slog.New(slog.NewJSONHandler(&logs, nil))
-	r := router.New(l, router.Options{Trace: []trace.Option{trace.WithGenerator(panickingTraceGenerator{"generator panic"})}})
+	lg := slog.New(slog.NewJSONHandler(&logs, nil))
+	r := router.New(lg, router.Options{Trace: []trace.Option{trace.WithGenerator(panickingTraceGenerator{"generator panic"})}})
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	require.Equal(t, http.StatusInternalServerError, w.Code)
@@ -80,7 +102,7 @@ func TestTraceGeneratorPanicUsesConfiguredLogger(t *testing.T) {
 	require.NotContains(t, w.Body.String(), "generator panic")
 
 	logs.Reset()
-	r = router.New(l, router.Options{Trace: []trace.Option{trace.WithGenerator(panickingTraceGenerator{http.ErrAbortHandler})}})
+	r = router.New(lg, router.Options{Trace: []trace.Option{trace.WithGenerator(panickingTraceGenerator{http.ErrAbortHandler})}})
 	require.PanicsWithValue(t, http.ErrAbortHandler, func() {
 		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 	})

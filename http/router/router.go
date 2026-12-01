@@ -25,8 +25,10 @@ import (
 type Options struct {
 	// Timeout defaults to 30s. Negative disables it (e.g. streaming servers).
 	// Cancellation is cooperative: handlers must honor their context.
-	Timeout    time.Duration
-	Health     *health.Checker
+	Timeout time.Duration
+	Health  *health.Checker
+	// Trace configures correlation IDs. A failed generation is rendered with
+	// the shared error envelope unless WithErrorWriter is set explicitly.
 	Trace      []trace.Option
 	Middleware []func(http.Handler) http.Handler
 	// DisableHealthMount skips mounting /healthz and /readyz when external
@@ -57,7 +59,12 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(req.Context(), lg)))
 		})
 	})
-	r.Use(trace.Middleware(opts.Trace...))
+	writeTraceError := func(w http.ResponseWriter, req *http.Request, err error) {
+		lg.LogAttrs(req.Context(), slog.LevelError, "trace ID generation failed", logger.ErrAttrs(err)...)
+		respond.WriteError(w, req, nil)
+	}
+	traceOptions := append([]trace.Option{trace.WithErrorWriter(writeTraceError)}, opts.Trace...)
+	r.Use(trace.Middleware(traceOptions...))
 	r.Use(middleware.AccessLog(lg, middleware.AccessOptions{OnRequest: opts.OnRequest, QuietHealth: opts.QuietHealth}))
 	if opts.Timeout == 0 {
 		opts.Timeout = 30 * time.Second

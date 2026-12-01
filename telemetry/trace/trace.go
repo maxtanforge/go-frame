@@ -22,56 +22,71 @@ const HeaderTraceID = "x-trace-id"
 // keeps independent middleware instances in this process on one sequence.
 var defaultSnowflake, _ = id.NewSnowflake(0)
 
-type idGenerator interface{ Next() (int64, error) }
-
-type config struct {
-	sf      idGenerator
-	onError func(error)
+// IDGenerator issues correlation IDs and must be safe for concurrent use.
+// It receives the request context and must honor cancellation while waiting,
+// as *id.Snowflake does when a millisecond sequence is exhausted.
+type IDGenerator interface {
+	NextContext(context.Context) (int64, error)
 }
 
-// Option Trace 中间件配置。
-type Option func(*config)
-
-// WithGenerator selects an explicit ID generator (for example *id.Snowflake).
-// Nil (including typed nil) selects the shared default Snowflake. Generation
-// failures are reported to WithGenerateError and reject the request with 500.
-func WithGenerator(g idGenerator) Option {
-	if isnil.Check(g) {
-		g = nil
-	}
-	return func(c *config) { c.sf = g }
+type settings struct {
+	generator  IDGenerator
+	onError    func(error)
+	writeError func(http.ResponseWriter, *http.Request, error)
 }
 
-// WithSnowflake selects an explicitly coordinated Snowflake generator.
-// nil selects the shared default Snowflake.
-func WithSnowflake(sf *id.Snowflake) Option {
-	return WithGenerator(sf)
+// Option configures correlation middleware at construction.
+type Option func(*settings)
+
+// WithGenerator selects a concurrent, context-aware generator. Nil uses the shared Snowflake.
+func WithGenerator(g IDGenerator) Option {
+	return func(s *settings) { s.generator = g }
 }
 
-// WithGenerateError registers an observer invoked when the configured
-// generator fails. Observers run on the request
-// path; keep them cheap. A panicking observer is recovered by the router's
-// outer Recoverer like any handler panic, producing a generic 500 before
-// business handling. Standalone Middleware users must supply their own recovery.
+// WithSnowflake uses the service's coordinated Snowflake generator.
+func WithSnowflake(sf *id.Snowflake) Option { return WithGenerator(sf) }
+
+// WithGenerateError observes ID generation failures on the request path.
 func WithGenerateError(fn func(error)) Option {
-	return func(c *config) { c.onError = fn }
+	return func(s *settings) { s.onError = fn }
+}
+
+// WithErrorWriter renders generation failures. Standalone middleware defaults
+// to a plain-text 500. A nil writer leaves the current default in place.
+func WithErrorWriter(fn func(http.ResponseWriter, *http.Request, error)) Option {
+	return func(s *settings) {
+		if fn != nil {
+			s.writeError = fn
+		}
+	}
 }
 
 // Middleware accepts upstream IDs of 1–128 ASCII letters, digits, '.', '_' or '-';
 // absent or invalid IDs are replaced with a generated ID.
-// 回写响应头并注入 ctx。
-func Middleware(opts ...Option) func(http.Handler) http.Handler {
-	var c config
-	for _, opt := range opts {
-		opt(&c)
+// 回写响应头并注入 ctx。A generation failure is reported to the configured observer,
+// rejects the request without running the handler and never switches node or
+// algorithm.
+func Middleware(options ...Option) func(http.Handler) http.Handler {
+	var o settings
+	for _, opt := range options {
+		if opt != nil {
+			opt(&o)
+		}
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tid := r.Header.Get(HeaderTraceID)
 			if !ValidID(tid) {
 				var err error
-				tid, err = generate(c.sf, c.onError)
+				tid, err = generate(r.Context(), o.generator)
 				if err != nil {
+					if o.onError != nil {
+						o.onError(err)
+					}
+					if o.writeError != nil {
+						o.writeError(w, r, err)
+						return
+					}
 					http.Error(w, "internal server error", http.StatusInternalServerError)
 					return
 				}
@@ -83,16 +98,12 @@ func Middleware(opts ...Option) func(http.Handler) http.Handler {
 }
 
 // generate uses the configured generator or the shared default Snowflake.
-// Generator failures are reported without switching nodes or ID algorithms.
-func generate(g idGenerator, onError func(error)) (string, error) {
-	if g == nil {
+func generate(ctx context.Context, g IDGenerator) (string, error) {
+	if isnil.Check(g) {
 		g = defaultSnowflake
 	}
-	n, err := g.Next()
+	n, err := g.NextContext(ctx)
 	if err != nil {
-		if onError != nil {
-			onError(err)
-		}
 		return "", err
 	}
 	return strconv.FormatInt(n, 10), nil
