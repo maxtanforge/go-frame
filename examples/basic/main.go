@@ -76,12 +76,14 @@ func runApplication(ctx context.Context, cfg appconfig.Config, lg *slog.Logger) 
 	if cfg.Redis.Addr != "" {
 		cache, err := resource.New(resource.Options[*redis.Pool]{
 			Name: "redis",
-			Open: func(context.Context) (*redis.Pool, error) {
+			// OpenReady prewarms the pool and rejects startup when Redis is
+			// unreachable, instead of surfacing the failure on first use.
+			Open: func(ctx context.Context) (*redis.Pool, error) {
 				opts, err := redisconfig.Options(cfg.Redis)
 				if err != nil {
 					return nil, err
 				}
-				return redis.Open(opts)
+				return redis.OpenReady(ctx, opts)
 			},
 			Probe: func(ctx context.Context, cache *redis.Pool) error { return cache.Ping(ctx) },
 			Close: func(_ context.Context, cache *redis.Pool) error { return cache.Close() },
