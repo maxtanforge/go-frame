@@ -51,11 +51,14 @@ type Event struct {
 	Err        error
 }
 
-// Options supplies an optional execution observer. OnEvent can run concurrently
-// even for the same task and must return promptly. It must not call Shutdown
-// synchronously. Nil uses slog.Default (failures at ERROR, other events DEBUG).
+// Options supplies an optional execution observer and logger. OnEvent can run
+// concurrently even for the same task and must return promptly. It must not
+// call Shutdown synchronously. Without OnEvent, events go to Logger: failures
+// at ERROR, other events DEBUG. A nil Logger uses slog.Default, which bypasses
+// the managed logger runtime; inject the service logger to keep them together.
 type Options struct {
 	OnEvent func(Event)
+	Logger  *slog.Logger
 }
 
 type registration struct {
@@ -277,10 +280,14 @@ func invoke(ctx context.Context, fn func(context.Context) error) (err error) {
 }
 
 func (s *Scheduler) emit(event Event) {
+	lg := s.opts.Logger
+	if lg == nil {
+		lg = slog.Default()
+	}
 	if s.opts.OnEvent != nil {
 		defer func() {
 			if value := recover(); value != nil {
-				slog.Error("schedule observer panic", "task", event.Name, "panic", value)
+				lg.Error("schedule observer panic", "task", event.Name, "panic", value)
 			}
 		}()
 		s.opts.OnEvent(event)
@@ -290,7 +297,7 @@ func (s *Scheduler) emit(event Event) {
 	if event.State == Failed {
 		level = slog.LevelError
 	}
-	slog.Log(context.Background(), level, "scheduled task", "task", event.Name, "state", event.State, "duration_ms", event.DurationMS, "error", event.Err)
+	lg.Log(context.Background(), level, "scheduled task", "task", event.Name, "state", event.State, "duration_ms", event.DurationMS, "error", event.Err)
 }
 
 // closeDrained must be called with mu held. No waiter goroutine is created.
