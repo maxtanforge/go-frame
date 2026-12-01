@@ -77,6 +77,8 @@ empty.
 
 `ErrInvalid`, `ErrExpired`, and `ErrNotYetValid` support `errors.Is` and each wraps
 `principal.ErrUnauthenticated`. They expose no credential or JOSE diagnostic.
-Cancellation and internal issuance failures remain operational errors. No replay
+Cancellation and internal issuance failures remain operational errors, and so does
+an invalid principal passed to `Issue`: it is a caller bug, never a rejected
+credential, and does not map to 401. No replay
 cache, revocation, refresh protocol, authorization policy, or account lookup is
 implicit; add explicit session validation when your application needs it.

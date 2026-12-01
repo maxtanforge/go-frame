@@ -251,7 +251,10 @@ func (i *Issuer) Issue(ctx context.Context, p principal.Principal) (Result, erro
 	p.Issuer = i.issuer
 	p.TokenID = ""
 	if p.Validate() != nil {
-		return Result{}, ErrInvalid
+		// The caller supplied an identity that cannot be issued. That is an
+		// operational error, not ErrInvalid, which marks a rejected credential
+		// and would answer the client with 401.
+		return Result{}, errors.New("token: invalid principal for issuance")
 	}
 	now := i.clock().Unix()
 	exp := now + int64(i.ttl/time.Second)
