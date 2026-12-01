@@ -126,6 +126,9 @@ func TestInterfaceRequestCaptureDefaultsAndOverrides(t *testing.T) {
 			source := &watchedBody{Reader: strings.NewReader(`{"password":"hidden"}`)}
 			req := httptest.NewRequest("GET", "/search?page=1", nil)
 			req.Body = source
+			// A body that exists arrives with a known or unknown (-1) length;
+			// a server request with length 0 has no body at all.
+			req.ContentLength = -1
 			req.Header.Set("Content-Type", "application/json")
 			h := rec.Middleware(operationhttp.With(operationhttp.Metadata{Request: tc.outer})(operationhttp.With(operationhttp.Metadata{Request: tc.inner})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))))
 			h.ServeHTTP(httptest.NewRecorder(), req)

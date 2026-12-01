@@ -61,8 +61,10 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 				route := "<unmatched>"
 				quietPath := r.URL.Path
 				if rc := chi.RouteContext(r.Context()); rc != nil {
-					if rc.RoutePattern() != "" {
-						route = rc.RoutePattern()
+					if matched, ok := requestmeta.UndispatchedRoute(r.Context(), len(rc.RoutePatterns)); ok {
+						route = matched
+					} else if dispatched := rc.RoutePattern(); dispatched != "" {
+						route = dispatched
 					}
 					// 挂载在子路由前缀下时按路由相对路径匹配，QuietHealth 不因挂载而失效。
 					if rc.RoutePath != "" {
@@ -80,7 +82,8 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 					l = l.With("actor_id", actor.ID, "actor_name", actor.Name, "actor_issuer", actor.Issuer)
 					completionCtx = principal.IntoContext(completionCtx, actor)
 				}
-				if !(opts.QuietHealth && status >= 200 && status < 400 && (quietPath == "/healthz" || quietPath == "/readyz")) {
+				successful := status >= 200 && status < 400 && failure == nil && r.Context().Err() == nil && !rw.Hijacked()
+				if !(opts.QuietHealth && successful && requestmeta.IsHealthProbe(r.Method, quietPath)) {
 					level := slog.LevelInfo
 					if status >= 500 || event.Aborted {
 						level = slog.LevelError

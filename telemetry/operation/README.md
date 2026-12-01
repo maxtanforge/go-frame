@@ -84,6 +84,9 @@ Outcome 区分 completed/denied/failed/canceled/aborted/hijacked，不代表事�
 Sink 同步执行，默认使用独立 100ms 协作式超时，脱离请求取消但保留 context 值。
 Sink 必须并发安全、遵守超时；框架不会用逃逸 goroutine 强制中止不配合的 Sink。
 失败／panic 产生独立诊断，不改写业务响应；可用 OnError 观察失败，回调需快速返回。
+事件无法表示时（例如状态码超出 0–599）不会交给 Sink，诊断记为事件被拒绝而不是 Sink 失败。
+`QuietHealth` 为 true 时，`/healthz`、`/readyz` 的 GET 和 HEAD 请求在状态为 2xx/3xx 且结果为 `completed` 时省略操作记录。同路径的其他方法照常记录。
+探针在提交 200 后发生中止、取消或超时，仍会记录对应结果和已提交的状态码。
 slog 本身的输出错误报告遵循所用 handler 的能力，不承诺持久化成功。
 
 响应观察不缓冲 body，保留 ResponseController、Flush、Hijack 和 ReadFrom 行为。

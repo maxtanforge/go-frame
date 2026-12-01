@@ -58,6 +58,11 @@ panics. A 405 response includes allowed methods for the effective routing path,
 including path normalization and mounted chi subrouters. Normalization middleware
 must itself support its placement in the route tree; the router does not replay
 middleware when computing allowed methods.
+Methods are matched literally: a route declared with GET answers HEAD with 405
+and `Allow: GET`, so declare GET and HEAD separately when both are needed, as the
+built-in health endpoints do. `NewAuthenticated` rejects some matched requests
+before routing, for lack of a credential; access logs and metrics still attribute
+them to the matched route instead of `<unmatched>`.
 After a response has been committed, a panic aborts the transport rather
 than appending an error envelope to a partial stream.
 
@@ -86,6 +91,7 @@ Applications using another router can depend on `http/server` directly without
 importing chi or framework response middleware.
 
 Trace generator typed-nil values are treated as absent and use the default Snowflake generator.
+默认情况下，trace ID 生成失败会记录原始错误，并向仍可响应的请求返回通用 JSON 500。使用 `trace.WithErrorWriter` 可自行处理原始错误。
 The outer recovery boundary covers trace generator/error-observer panics before
 business handling and returns a generic 500; no internal panic text is exposed.
 A failure before trace initialization may have no trace ID or access-log event.

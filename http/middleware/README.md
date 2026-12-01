@@ -18,6 +18,7 @@ r.Group(func(g chi.Router) {
 接入 operation recorder 时，Duration 复用 handler 结束时间，不包含操作日志参数整理与输出耗时。
 
 - `Route` 是路由模板(如 `/users/{id}`),不是原始路径;未匹配时为 `<unmatched>`。
+  认证入口在分发前拒绝的请求（如缺少凭据）仍记为完整模板。例如挂载在 `/api` 后，认证拒绝和成功的请求均记为 `/api/items/{id}`。
 - `Path` 是实际请求路径，保留 URL 编码，不含 query；超过 2048 字节时为 `<path>`。
   访问日志同时输出 path 和 route，Path 不用作指标标签。
 - `MetricMethod` 是九个标准方法之一或 `_OTHER`;原始方法保留在 `Method` 与日志里,不进指标标签。
@@ -29,7 +30,7 @@ r.Group(func(g chi.Router) {
 标签纪律:指标标签只允许 `Route` 与 `MetricMethod`;禁止 trace_id、用户 ID、完整 URL 或原始
 自定义方法。访问日志不记录 query、body、认证头;日志字段由请求上下文 logger 承接。
 
-`QuietHealth` 静默 `/healthz`、`/readyz` 的 2xx/3xx 完成日志,但 `OnRequest` 观测仍然执行;
+`QuietHealth` 静默 `/healthz`、`/readyz` 上正常完成并返回 2xx/3xx 的 GET 和 HEAD 访问日志。同路径的其他方法和已提交响应后取消或中止的探针照常记录，`OnRequest` 始终执行。
 挂载在子路由前缀下按路由相对路径匹配,不因挂载而失效。
 
 ## Deadline

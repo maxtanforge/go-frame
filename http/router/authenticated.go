@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 
 	"github.com/go-chi/chi/v5"
@@ -245,8 +246,16 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 				routePath = rc.RoutePath
 			}
 			if routes.Match(probe, r.Method, routePath) {
-				requestmeta.PublishParams(r.Context(), probe.URLParams.Keys, probe.URLParams.Values)
 				endpoint := auth.Endpoint{Method: r.Method, Path: probe.RoutePattern()}
+				// Keep the local template for policy lookup. Completion observers use
+				// chi's joined mount and endpoint templates, even before dispatch.
+				depth := 0
+				if rc := chi.RouteContext(r.Context()); rc != nil && len(rc.RoutePatterns) > 0 {
+					depth = len(rc.RoutePatterns)
+					probe.RoutePatterns = append(slices.Clone(rc.RoutePatterns), probe.RoutePatterns...)
+				}
+				requestmeta.PublishRoute(r.Context(), probe.RoutePattern(), depth)
+				requestmeta.PublishParams(r.Context(), probe.URLParams.Keys, probe.URLParams.Values)
 				if h, ok := prepared[endpoint]; ok {
 					h.ServeHTTP(w, r)
 					return

@@ -93,6 +93,9 @@ type Options struct {
 	// OnError observes sink failures. It must be fast, concurrency-safe and must
 	// not panic; a panic is isolated. Nil logs a generic diagnostic without cause.
 	OnError func(context.Context, error)
+	// QuietHealth suppresses events for successful GET and HEAD requests to /healthz and /readyz,
+	// the routine traffic of platform probes. Failing probes are still recorded.
+	QuietHealth bool
 }
 
 // Recorder fans structured events out to one sink within the configured bounds.
@@ -343,6 +346,9 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 			case e.Status == 0:
 				e.Status = 200
 			}
+			if rec.options.QuietHealth && e.Outcome == operation.Completed && e.Status >= 200 && e.Status < 400 && healthProbe(ctx, r) {
+				return
+			}
 			if actor, ok := requestmeta.Actor(ctx); ok {
 				e.ActorID, e.ActorName, e.ActorIssuer = actor.ID, actor.Name, actor.Issuer
 			} else if actor, ok := principal.FromContext(ctx); ok {
@@ -380,5 +386,20 @@ func (rec *Recorder) report(ctx context.Context, err error) {
 		rec.options.OnError(ctx, err)
 		return
 	}
-	logger.FromContext(ctx).ErrorContext(ctx, "operation sink failed", "kind", "diagnostic")
+	// An event the recorder cannot represent never reaches the sink.
+	message := "operation sink failed"
+	if errors.Is(err, operation.ErrInvalid) {
+		message = "operation event rejected"
+	}
+	logger.FromContext(ctx).ErrorContext(ctx, message, "kind", "diagnostic")
+}
+
+// healthProbe reports the built-in liveness and readiness endpoints, using the
+// routing-relative path when the router is mounted under a prefix.
+func healthProbe(ctx context.Context, r *http.Request) bool {
+	path := r.URL.Path
+	if rc := chi.RouteContext(ctx); rc != nil && rc.RoutePath != "" {
+		path = rc.RoutePath
+	}
+	return requestmeta.IsHealthProbe(r.Method, path)
 }

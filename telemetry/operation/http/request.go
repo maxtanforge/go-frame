@@ -59,7 +59,9 @@ func captureRequest(r *http.Request, s *state) {
 	if s.metadata.Request.Body != Enabled || s.body != nil {
 		return
 	}
-	if r.Body == nil || r.Body == http.NoBody {
+	// HTTP/2 always supplies a body reader, even for a request without a body;
+	// a declared length of zero means there is nothing to capture or omit.
+	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
 		return
 	}
 	s.bodyPresent = true

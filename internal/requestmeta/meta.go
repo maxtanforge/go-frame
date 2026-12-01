@@ -16,8 +16,36 @@ type State struct {
 	actor          principal.Principal
 	set            bool
 	finished       time.Time
+	route          string
+	routeDepth     int
 	params         map[string]string
 	paramsTooLarge bool
+}
+
+// PublishRoute records the route a gate matched before chi dispatch, so
+// completion observers can attribute requests that are rejected before
+// routing. depth is the number of patterns already dispatched by chi.
+func PublishRoute(ctx context.Context, route string, depth int) {
+	s, ok := ctx.Value(key{}).(*State)
+	if !ok || route == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.route == "" || depth > s.routeDepth {
+		s.route = route
+		s.routeDepth = depth
+	}
+}
+
+// UndispatchedRoute returns the gate match while chi is still at the gate's depth.
+func UndispatchedRoute(ctx context.Context, depth int) (string, bool) {
+	if s, ok := ctx.Value(key{}).(*State); ok {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.route, s.route != "" && depth == s.routeDepth
+	}
+	return "", false
 }
 
 // PublishParams merges named route parameters before/after routing. Internal
