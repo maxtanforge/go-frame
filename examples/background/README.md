@@ -10,10 +10,7 @@ if err != nil { return err }
 scheduler, err := schedule.New([]schedule.Task{
     {Name: "cleanup", IntervalMS: 60_000, TimeoutMS: 5_000, Run: cleanup},
     {Name: "daily", Cron: "0 3 * * *", Timezone: "Asia/Shanghai", Run: daily},
-}, schedule.Options{OnEvent: func(e schedule.Event) {
-    lg.Info("scheduled task", "task", e.Name, "state", e.State,
-        "duration_ms", e.DurationMS, "error", e.Err)
-}})
+}, schedule.Options{Logger: lg})
 if err != nil { return err }
 services, err := app.NewGroup(
     app.NamedService{Name: "worker", Service: worker},

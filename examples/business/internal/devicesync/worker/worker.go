@@ -53,7 +53,7 @@ func New(capacity int, budget *concurrency.Executor, deliver func(context.Contex
 				if !ok {
 					return nil
 				}
-				err := budget.Do(ctx, func(ctx context.Context) error { return deliver(ctx, id) })
+				err := budget.Execute(ctx, func(ctx context.Context) error { return deliver(ctx, id) })
 				if report != nil {
 					report(Result{ID: id, Err: err})
 				}

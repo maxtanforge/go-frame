@@ -54,9 +54,9 @@ func NewExecutor(opts ExecutorOptions) (*Executor, error) {
 	return &Executor{limiter: limiter, opts: opts, done: make(chan struct{}), admission: admission, stopAdmission: stopAdmission, running: running, stopRunning: stopRunning}, nil
 }
 
-// Do waits within budget then calls fn synchronously. Panics propagate after
-// releasing capacity. Nested Do on the same budget can overload or time out.
-func (e *Executor) Do(ctx context.Context, fn func(context.Context) error) error {
+// Execute waits within budget then calls fn synchronously. Panics propagate after
+// releasing capacity. Nested Execute on the same budget can overload or time out.
+func (e *Executor) Execute(ctx context.Context, fn func(context.Context) error) error {
 	if ctx == nil || fn == nil {
 		return errors.New("concurrency: context and callback are required")
 	}

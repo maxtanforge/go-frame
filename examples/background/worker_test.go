@@ -1,14 +1,18 @@
 package background
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/maxtanforge/go-frame/app"
 	"github.com/maxtanforge/go-frame/concurrency"
 )
 
@@ -172,5 +176,56 @@ func TestWorkerRetainsProcessingFailureOnStop(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// A crashing worker ends as *app.PanicError; the owner reads the captured
+// stack through LogStopFailure instead of recovering here.
+func TestLogStopFailureReportsPanicStack(t *testing.T) {
+	worker, err := NewWorker(&fakeQueue{}, workerBudget(t), func(context.Context, Message) error { panic("broker exploded") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopErr := worker.Run()
+	var diagnostic *app.PanicError
+	if !errors.As(stopErr, &diagnostic) {
+		t.Fatalf("want a PanicError, got %v", stopErr)
+	}
+	var logs bytes.Buffer
+	LogStopFailure(slog.New(slog.NewTextHandler(&logs, nil)), stopErr)
+	for _, want := range []string{"worker crashed", "broker exploded", "panic stack", "TestLogStopFailureReportsPanicStack"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Fatalf("missing %q in %s", want, logs.String())
+		}
+	}
+
+	logs.Reset()
+	LogStopFailure(slog.New(slog.NewTextHandler(&logs, nil)), nil)
+	if logs.Len() != 0 {
+		t.Fatalf("a clean stop must not log: %s", logs.String())
+	}
+	failure := errors.New("drain failed")
+	LogStopFailure(slog.New(slog.NewTextHandler(&logs, nil)), failure)
+	if !strings.Contains(logs.String(), "drain failed") || strings.Contains(logs.String(), "panic stack") {
+		t.Fatalf("ordinary failures log without a stack: %s", logs.String())
+	}
+}
+
+func TestExecutionBudgetConsumer(t *testing.T) {
+	budget, err := concurrency.NewExecutor(concurrency.ExecutorOptions{Concurrency: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := budget.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	called := false
+	if err := budget.Execute(context.Background(), func(context.Context) error { called = true; return nil }); err != nil || !called {
+		t.Fatal(err)
+	}
+	if err := budget.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

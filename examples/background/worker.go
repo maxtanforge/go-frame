@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"time"
 
@@ -52,7 +53,7 @@ func NewWorker(queue Queue, budget *concurrency.Executor, process func(context.C
 			if err != nil {
 				return err
 			}
-			err = budget.Do(ctx, func(ctx context.Context) error { return process(ctx, message) })
+			err = budget.Execute(ctx, func(ctx context.Context) error { return process(ctx, message) })
 			// Settlement must still work after processing was canceled, but its cleanup
 			// budget is finite. Fit this budget inside App's shutdown/cleanup reserve.
 			settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
@@ -72,8 +73,33 @@ func NewWorker(queue Queue, budget *concurrency.Executor, process func(context.C
 				return err
 			}
 			if err != nil {
-				logger.FromContext(ctx).ErrorContext(ctx, "message processing failed", "message_id", message.ID, "error", err)
+				logFailure(ctx, budget, message, err)
 			}
 		}
 	})
+}
+
+// logFailure records one failed delivery together with the budget occupancy
+// at that moment, so operators can tell one slow consumer from saturation.
+func logFailure(ctx context.Context, budget *concurrency.Executor, message Message, err error) {
+	lg := logger.FromContext(ctx)
+	attrs := append([]slog.Attr{slog.Int("in_flight", budget.Stats().InUse)}, logger.ErrAttrs(err)...)
+	lg.LogAttrs(ctx, slog.LevelError, "message processing failed", append([]slog.Attr{slog.String("message_id", message.ID)}, attrs...)...)
+}
+
+// LogStopFailure reports why a worker task ended. A panicking callback reaches
+// the owner as *app.PanicError; Stack() returns the captured stack for the
+// error sink, so the crash site is diagnosable without a recover in this file.
+func LogStopFailure(lg *slog.Logger, err error) {
+	if err == nil {
+		return
+	}
+	var panicErr *app.PanicError
+	if errors.As(err, &panicErr) {
+		attrs := append([]slog.Attr{slog.String("panic", fmt.Sprint(panicErr.Value()))}, logger.ErrAttrs(err)...)
+		lg.LogAttrs(context.Background(), slog.LevelError, "worker crashed", attrs...)
+		lg.Error("panic stack", "stack", string(panicErr.Stack()))
+		return
+	}
+	lg.LogAttrs(context.Background(), slog.LevelError, "worker stopped", logger.ErrAttrs(err)...)
 }

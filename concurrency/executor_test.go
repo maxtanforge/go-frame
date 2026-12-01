@@ -21,7 +21,7 @@ func TestExecutorBudgetAndGracefulDrain(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	active := make(chan error, 1)
 	go func() {
-		active <- e.Do(ctx, func(ctx context.Context) error {
+		active <- e.Execute(ctx, func(ctx context.Context) error {
 			close(entered)
 			select {
 			case <-release:
@@ -38,7 +38,7 @@ func TestExecutorBudgetAndGracefulDrain(t *testing.T) {
 	}
 	waiter := make(chan error, 1)
 	go func() {
-		waiter <- e.Do(ctx, func(context.Context) error { t.Error("waiting callback ran during shutdown"); return nil })
+		waiter <- e.Execute(ctx, func(context.Context) error { t.Error("waiting callback ran during shutdown"); return nil })
 	}()
 	for e.Stats().Waiting != 1 {
 		if ctx.Err() != nil {
@@ -46,7 +46,7 @@ func TestExecutorBudgetAndGracefulDrain(t *testing.T) {
 		}
 		runtime.Gosched()
 	}
-	if err := e.Do(ctx, func(context.Context) error { t.Fatal("overload executed"); return nil }); !errors.Is(err, concurrency.ErrOverloaded) {
+	if err := e.Execute(ctx, func(context.Context) error { t.Fatal("overload executed"); return nil }); !errors.Is(err, concurrency.ErrOverloaded) {
 		t.Fatal(err)
 	}
 	shutdown := make(chan error, 1)
@@ -71,7 +71,7 @@ func TestExecutorBudgetAndGracefulDrain(t *testing.T) {
 	if err := <-shutdown; err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Do(ctx, func(context.Context) error { return nil }); !errors.Is(err, concurrency.ErrClosed) {
+	if err := e.Execute(ctx, func(context.Context) error { return nil }); !errors.Is(err, concurrency.ErrClosed) {
 		t.Fatal(err)
 	}
 	if stats := e.Stats(); stats.InUse != 0 || stats.Waiting != 0 || stats.Rejected != 1 {
@@ -85,7 +85,7 @@ func TestExecutorTimeoutAndPanicRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = e.Close() }()
-	if err := e.Do(context.Background(), func(ctx context.Context) error { <-ctx.Done(); return nil }); !errors.Is(err, context.DeadlineExceeded) {
+	if err := e.Execute(context.Background(), func(ctx context.Context) error { <-ctx.Done(); return nil }); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 	func() {
@@ -94,14 +94,14 @@ func TestExecutorTimeoutAndPanicRelease(t *testing.T) {
 				t.Error("panic swallowed")
 			}
 		}()
-		_ = e.Do(context.Background(), func(context.Context) error { panic("business panic") })
+		_ = e.Execute(context.Background(), func(context.Context) error { panic("business panic") })
 	}()
-	if err := e.Do(context.Background(), func(context.Context) error { return nil }); err != nil {
+	if err := e.Execute(context.Background(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := e.Do(ctx, func(context.Context) error { t.Fatal("canceled executed"); return nil }); !errors.Is(err, context.Canceled) {
+	if err := e.Execute(ctx, func(context.Context) error { t.Fatal("canceled executed"); return nil }); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -113,7 +113,7 @@ func TestExecutorShutdownDeadlineCancelsActiveWork(t *testing.T) {
 	}
 	entered, finished := make(chan struct{}), make(chan error, 1)
 	go func() {
-		finished <- e.Do(context.Background(), func(ctx context.Context) error { close(entered); <-ctx.Done(); return ctx.Err() })
+		finished <- e.Execute(context.Background(), func(ctx context.Context) error { close(entered); <-ctx.Done(); return ctx.Err() })
 	}()
 	<-entered
 	ctx, cancel := context.WithCancel(context.Background())

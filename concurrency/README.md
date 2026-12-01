@@ -9,13 +9,13 @@ budget, err := concurrency.NewExecutor(concurrency.ExecutorOptions{
     RunTimeout: 5*time.Second,
 })
 if err != nil { return err }
-err = budget.Do(ctx, func(ctx context.Context) error { return process(ctx) })
+err = budget.Execute(ctx, func(ctx context.Context) error { return process(ctx) })
 ```
 
-`Do` 在调用方 goroutine 执行，不另起后台 worker，也不调整全局 GOMAXPROCS。
+`Execute` 在调用方 goroutine 执行，不另起后台 worker，也不调整全局 GOMAXPROCS。
 I/O 任务应显式声明适合连接池的 Concurrency。等待数默认 0，过载返回 ErrOverloaded；
 开启等待必须声明正的 WaitTimeout，RunTimeout 从准入后开始，0 表示沿用调用方预算。
-回调必须响应 context；超时不能强杀 goroutine。禁止在同一个已占用预算中无限嵌套 Do。
+回调必须响应 context；超时不能强杀 goroutine。禁止在同一个已占用预算中无限嵌套 Execute。
 Stats 暴露运行、等待和累计拒绝情况，不能作为容量预留。
 
 在资源 Hook 中注册 Stop：`Shutdown(ctx)` 关闭准入、取消等待者并排空已运行工作，
