@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	httpclient "github.com/maxtanforge/go-frame/http/client"
 	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/schedule"
 	"github.com/stretchr/testify/require"
@@ -140,11 +141,12 @@ func TestGetJSONMapsUpstreamStatus(t *testing.T) {
 func TestNewHTTPWiresCorrelationAndEnvelope(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	var observed atomic.Int32
-	handler := NewHTTP(quiet, func(_ context.Context, event middleware.RequestEvent) {
+	handler, err := NewHTTP(quiet, func(_ context.Context, event middleware.RequestEvent) {
 		if event.Route == "/status" {
 			observed.Add(1)
 		}
 	})
+	require.NoError(t, err)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/status", nil)
 	req.Header.Set("x-trace-id", "order-42")
@@ -152,14 +154,55 @@ func TestNewHTTPWiresCorrelationAndEnvelope(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "order-42", rec.Header().Get("x-trace-id"), "响应头必须回写上游 traceId")
 	var envelope struct {
-		Code    int  `json:"code"`
-		Success bool `json:"success"`
+		Code    int    `json:"code"`
+		Success bool   `json:"success"`
+		Message string `json:"message"`
 		Data    struct {
 			Trace string `json:"trace"`
 		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &envelope))
 	require.True(t, envelope.Success)
+	require.Equal(t, "toolkit is running", envelope.Message, "WithMessage 自定义成功文案")
 	require.Equal(t, "order-42", envelope.Data.Trace, "业务数据与日志共用同一 traceId")
 	require.Equal(t, int32(1), observed.Load(), "完成事件必须恰好观测一次")
+
+	// The report group runs under bounded admission and still uses the envelope.
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/report", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"occupancy":1`)
+}
+
+func TestFetchRawResponseSize(t *testing.T) {
+	payload := strings.Repeat("x", maxRawResponseBytes)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, payload)
+		if r.URL.Path == "/overflow" {
+			_, _ = io.WriteString(w, "x")
+		}
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewFetcher(nil)
+	require.NoError(t, err)
+	t.Cleanup(client.CloseIdleConnections)
+
+	got, err := Fetch(context.Background(), client, server.URL)
+	require.NoError(t, err)
+	require.Equal(t, payload, string(got))
+	got, err = Fetch(context.Background(), client, server.URL+"/overflow")
+	require.ErrorIs(t, err, httpclient.ErrResponseTooLarge)
+	require.Nil(t, got)
+}
+
+func TestFetchRequestErrorOmitsURL(t *testing.T) {
+	client, err := NewFetcher(nil)
+	require.NoError(t, err)
+	t.Cleanup(client.CloseIdleConnections)
+	_, err = Fetch(t.Context(), client, "http://example.invalid/%zz?token=test-value")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "test-value")
+	var failure *httpclient.OperationError
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, httpclient.StageRequest, failure.Stage)
 }

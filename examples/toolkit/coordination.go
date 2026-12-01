@@ -15,6 +15,7 @@ import (
 	rediscache "github.com/maxtanforge/go-frame/cache/redis"
 	"github.com/maxtanforge/go-frame/concurrency"
 	lockredis "github.com/maxtanforge/go-frame/lock/redis"
+	"github.com/maxtanforge/go-frame/redis"
 )
 
 // NewMemoryCache builds the process-local bounded store. Capacity is entries.
@@ -78,4 +79,30 @@ func WithLease(ctx context.Context, locker *lockredis.Locker, key string, work f
 // Exhausting both limits rejects immediately; callers bound wait time with context.
 func NewLimiter(capacity int) (*concurrency.Limiter, error) {
 	return concurrency.NewBoundedLimiter(capacity, capacity)
+}
+
+// GetCachedJSON reads a JSON value through any Store. The hit flag stays true
+// when a present value cannot be decoded, so a corrupt entry is told apart
+// from a miss.
+func GetCachedJSON[T any](ctx context.Context, store cache.Store, key string) (T, bool, error) {
+	return cache.GetJSON[T](ctx, store, key)
+}
+
+// SetCachedJSON stores a JSON value. Output above the store's byte bound is
+// rejected before it reaches the Store.
+func SetCachedJSON[T any](ctx context.Context, store cache.Store, key string, value T, ttl time.Duration) error {
+	return cache.SetJSON(ctx, store, key, value, ttl)
+}
+
+// NewRateLimiter borrows the client of an open pool for fixed-window counters
+// under the given namespace. It neither dials nor takes ownership; the pool's
+// owner closes the connection.
+func NewRateLimiter(pool *redis.Pool, namespace string) (*redis.WindowCounter, error) {
+	return redis.NewWindowCounter(pool.Client, redis.CounterOptions{Namespace: namespace})
+}
+
+// Hit increments a fixed window once and returns the exact count and the time
+// left in that window. An error leaves the outcome unknown: do not retry blindly.
+func Hit(ctx context.Context, counter *redis.WindowCounter, key string, window time.Duration) (redis.WindowCount, error) {
+	return counter.Increment(ctx, key, window)
 }
