@@ -16,6 +16,7 @@ type Store struct {
 	db                  *database.DB
 	dialect             query.Dialect
 	insert, audit, find string
+	update              string
 }
 
 func New(db *database.DB, dialect string) (*Store, error) {
@@ -29,11 +30,13 @@ func New(db *database.DB, dialect string) (*Store, error) {
 		s.insert = "INSERT INTO frame_records (id, title, created_at, updated_at, created_by_kind, created_by_id, updated_by_kind, updated_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
 		s.audit = "INSERT INTO frame_record_audit (record_id, action, actor_kind, actor_id, occurred_at) VALUES (?, ?, ?, ?, ?)"
 		s.find = "SELECT id, title, created_at, updated_at, created_by_kind, created_by_id, updated_by_kind, updated_by_id FROM frame_records WHERE id = ?"
+		s.update = "UPDATE frame_records SET title = ?, updated_at = ?, updated_by_kind = ?, updated_by_id = ? WHERE id = ?"
 	case "postgres":
 		s.dialect = query.Postgres
 		s.insert = "INSERT INTO frame_records (id, title, created_at, updated_at, created_by_kind, created_by_id, updated_by_kind, updated_by_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
 		s.audit = "INSERT INTO frame_record_audit (record_id, action, actor_kind, actor_id, occurred_at) VALUES ($1, $2, $3, $4, $5)"
 		s.find = "SELECT id, title, created_at, updated_at, created_by_kind, created_by_id, updated_by_kind, updated_by_id FROM frame_records WHERE id = $1"
+		s.update = "UPDATE frame_records SET title = $1, updated_at = $2, updated_by_kind = $3, updated_by_id = $4 WHERE id = $5"
 	default:
 		return nil, errors.New("records: unsupported SQL dialect")
 	}
@@ -77,8 +80,12 @@ func (s *Store) List(ctx context.Context, w pagination.Window, sorts []paginatio
 }
 
 func (s *Store) Find(ctx context.Context, id int64) (record.Record, error) {
+	return readRecord(s.db.SQLDB().QueryRowContext(ctx, s.find, id))
+}
+
+func readRecord(row *sql.Row) (record.Record, error) {
 	var result record.Record
-	err := scanRecord(s.db.SQLDB().QueryRowContext(ctx, s.find, id), &result)
+	err := scanRecord(row, &result)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record.Record{}, record.ErrNotFound
 	}
@@ -97,12 +104,24 @@ type writer struct {
 	store *Store
 }
 
+func (w writer) FindForUpdate(ctx context.Context, id int64) (record.Record, error) {
+	return readRecord(w.tx.QueryRowContext(ctx, w.store.find+" FOR UPDATE", id))
+}
+
 func (w writer) Insert(ctx context.Context, r record.Record) error {
 	_, err := w.tx.ExecContext(ctx, w.store.insert, r.ID, r.Title, r.CreatedAt, r.UpdatedAt, r.CreatedBy.Kind, r.CreatedBy.ID, r.UpdatedBy.Kind, r.UpdatedBy.ID)
 	return err
 }
 func (w writer) AuditCreated(ctx context.Context, r record.Record) error {
 	_, err := w.tx.ExecContext(ctx, w.store.audit, r.ID, "created", r.CreatedBy.Kind, r.CreatedBy.ID, r.CreatedAt)
+	return err
+}
+func (w writer) Update(ctx context.Context, r record.Record) error {
+	_, err := w.tx.ExecContext(ctx, w.store.update, r.Title, r.UpdatedAt, r.UpdatedBy.Kind, r.UpdatedBy.ID, r.ID)
+	return err
+}
+func (w writer) AuditUpdated(ctx context.Context, r record.Record) error {
+	_, err := w.tx.ExecContext(ctx, w.store.audit, r.ID, "updated", r.UpdatedBy.Kind, r.UpdatedBy.ID, r.UpdatedAt)
 	return err
 }
 

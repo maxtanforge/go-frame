@@ -11,10 +11,14 @@ mysql -h 127.0.0.1 -u example -p example < examples/records/schema/mysql.sql
 psql -v ON_ERROR_STOP=1 -f examples/records/schema/postgres.sql
 ```
 
-The schema scripts create only example tables; there are no automatic migrations
-or destructive cleanup scripts. Production schema changes belong in your own
-reviewed deployment process. The application account needs SELECT/INSERT on the
-two tables, not schema-management privileges.
+已有专用示例库如果使用旧版审计表（`record_id` 是主键），在部署支持改名的版本前执行对应迁移一次。迁移为已有事件分配 `event_id` 并保留外键、记录 ID 和审计字段。首次按上方脚本建库时已包含新版结构。
+
+```sh
+mysql -h 127.0.0.1 -u example -p example < examples/records/schema/migrate_mysql_audit_events.sql
+psql -v ON_ERROR_STOP=1 -f examples/records/schema/migrate_postgres_audit_events.sql
+```
+
+建表和迁移由运维账号执行。应用账号对 `frame_records` 需要 SELECT、INSERT、UPDATE，对 `frame_record_audit` 需要 INSERT。
 
 For MySQL (shell syntax; inject credentials through your environment manager):
 
@@ -70,6 +74,8 @@ see `examples/configured` for an application that implements hot reload.
 curl -H 'Content-Type: application/json' -d '{"title":"first record"}' http://127.0.0.1:3000/records
 # Copy data.id from the response envelope:
 curl http://127.0.0.1:3000/records/REPLACE_WITH_ID
+# Rename keeps creation metadata and stamps the updating actor:
+curl -X PATCH -H 'Content-Type: application/json' -d '{"title":"renamed"}' http://127.0.0.1:3000/records/REPLACE_WITH_ID
 # List with a bounded page and stable sorting:
 curl 'http://127.0.0.1:3000/records?current=1&size=20&sort=title,-id'
 ```
@@ -140,10 +146,11 @@ The schemas use MySQL `DATETIME(3)` and PostgreSQL `TIMESTAMPTZ(3)`.
 `Register` receives the fixed example actor `system/records-example`. Request
 headers such as `X-User-ID` never supply identity, and extra JSON fields such as
 `actor` are rejected. Applications should obtain actors from their own trusted
-entry points and pass them to `Service.Create`; this example provides no
-authentication or authorization. The audit table records creation only, with one
-row per record; it is not a complete change history. Existing deployments must
-apply an explicit migration before using these added non-null columns.
+entry points and pass them to `Service.Create` and `Service.Rename`.
+
+改名事务用 `SELECT ... FOR UPDATE` 读取并锁定记录，再更新时间、操作者和标题，并追加一条 `updated` 事件。创建事件和历次改名事件各有独立的数据库自增主键。缺失的记录返回 404，审计写入失败时标题更新一并回滚。
+
+可选的 `TestAuditHistoryIntegration` 用专用测试库验证新建和旧库迁移两种场景，覆盖创建后连续两次改名。设置 `FRAME_TEST_MYSQL_DSN` 或 `FRAME_TEST_POSTGRES_DSN`，运行 `go test ./examples/records/internal/sqlstore -run TestAuditHistoryIntegration -v -count=1`。测试创建带随机前缀的表并在结束后清理，因此测试账号需要建表、改表、建索引和删表权限。
 
 ID generation is injected and one generator is shared within an application. The default
 node is 0 for local development; the sample YAML uses the same default.

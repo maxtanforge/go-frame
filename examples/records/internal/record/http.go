@@ -55,6 +55,26 @@ func Register(r chi.Router, s Service, actor audit.Actor) {
 		}
 		return toRecordResponse(result), nil
 	}))
+	r.Patch("/records/{id}", respond.Adapter(func(w http.ResponseWriter, r *http.Request) (any, error) {
+		// Path and body decode separately; the use case shares one transaction.
+		path, err := request.DecodePath[struct {
+			ID int64 `path:"id"`
+		}](map[string]string{"id": chi.URLParam(r, "id")})
+		if err != nil {
+			return nil, err
+		}
+		input, err := request.DecodeJSON[struct {
+			Title string `json:"title"`
+		}](w, r)
+		if err != nil {
+			return nil, err
+		}
+		result, err := s.Rename(r.Context(), path.ID, input.Title, actor)
+		if err != nil {
+			return nil, httpError(err)
+		}
+		return toRecordResponse(result), nil
+	}))
 }
 
 // recordResponse owns the HTTP encoding; domain and SQL timestamps remain time.Time.

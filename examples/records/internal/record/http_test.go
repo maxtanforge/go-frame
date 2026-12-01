@@ -1,9 +1,12 @@
 package record
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -135,4 +138,25 @@ func TestHTTPDecimalIDBoundaries(t *testing.T) {
 			require.Zero(t, f.findID)
 		}
 	}
+}
+
+func TestRenameEndpointUpdatesOneRecord(t *testing.T) {
+	f := &fakeStore{}
+	s := Service{IDs: testIDs, Repository: f, Transactions: f}
+	created, err := s.Create(context.Background(), "before", testActor)
+	require.NoError(t, err)
+	f.saved = created
+
+	r := chi.NewRouter()
+	Register(r, s, testActor)
+	req := httptest.NewRequest(http.MethodPatch, "/records/"+strconv.FormatInt(created.ID, 10), strings.NewReader(`{"title":"after"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"title":"after"`)
+	require.Equal(t, "after", f.saved.Title)
+	// Creation fields stay; only the update actor moved.
+	require.Equal(t, created.CreatedBy, f.saved.CreatedBy)
+	require.Equal(t, testActor, f.saved.UpdatedBy)
 }

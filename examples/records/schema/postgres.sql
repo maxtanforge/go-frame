@@ -11,9 +11,11 @@ CREATE TABLE frame_records (
 );
 
 CREATE TABLE frame_record_audit (
-    record_id BIGINT PRIMARY KEY REFERENCES frame_records(id),
+    event_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    record_id BIGINT NOT NULL REFERENCES frame_records(id),
     action VARCHAR(16) NOT NULL,
     actor_kind VARCHAR(16) NOT NULL,
     actor_id VARCHAR(128) NOT NULL,
     occurred_at TIMESTAMPTZ(3) NOT NULL
 );
+CREATE INDEX frame_record_audit_record_idx ON frame_record_audit (record_id);

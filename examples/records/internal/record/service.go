@@ -50,8 +50,11 @@ func (s Service) List(ctx context.Context, current, size int64, sorts []paginati
 }
 
 type Writer interface {
+	FindForUpdate(context.Context, int64) (Record, error)
 	Insert(context.Context, Record) error
 	AuditCreated(context.Context, Record) error
+	Update(context.Context, Record) error
+	AuditUpdated(context.Context, Record) error
 }
 type Transactions interface {
 	WithinTransaction(context.Context, func(Writer) error) error
@@ -118,4 +121,49 @@ func (s Service) Find(ctx context.Context, id int64) (Record, error) {
 		return Record{}, ErrInvalid
 	}
 	return s.Repository.Find(ctx, id)
+}
+
+// Rename moves one record's title under the acting user's identity. The audit
+// fields carry creation metadata; WithUpdate stamps the update without touching
+// created_at/created_by, and both writes share the caller's transaction.
+func (s Service) Rename(ctx context.Context, id int64, title string, actor audit.Actor) (Record, error) {
+	if err := ctx.Err(); err != nil {
+		return Record{}, err
+	}
+	if id <= 0 {
+		return Record{}, ErrInvalid
+	}
+	if err := actor.Validate(); err != nil {
+		return Record{}, err
+	}
+	title = strings.TrimSpace(title)
+	if title == "" || strings.ContainsRune(title, '\x00') || !utf8.ValidString(title) || utf8.RuneCountInString(title) > 200 {
+		return Record{}, ErrInvalid
+	}
+	var updated Record
+	err := s.Transactions.WithinTransaction(ctx, func(w Writer) error {
+		current, err := w.FindForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		now := s.Now
+		if now == nil {
+			now = time.Now
+		}
+		fields, err := current.WithUpdate(actor, now())
+		if err != nil {
+			return err
+		}
+		updated = current
+		updated.Title = title
+		updated.Fields = fields
+		if err := w.Update(ctx, updated); err != nil {
+			return err
+		}
+		return w.AuditUpdated(ctx, updated)
+	})
+	if err != nil {
+		return Record{}, err
+	}
+	return updated, nil
 }

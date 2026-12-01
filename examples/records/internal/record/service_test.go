@@ -25,16 +25,21 @@ func (f *fakeStore) List(context.Context, pagination.Window, []pagination.Sort) 
 
 func (f *fakeStore) Find(_ context.Context, id int64) (Record, error) {
 	f.findID = id
-	if f.saved.ID == 0 {
+	if f.saved.ID == 0 || f.saved.ID != id {
 		return Record{}, ErrNotFound
 	}
 	return f.saved, nil
 }
+func (f *fakeStore) FindForUpdate(ctx context.Context, id int64) (Record, error) {
+	f.events = append(f.events, "lock")
+	return f.Find(ctx, id)
+}
 func (f *fakeStore) WithinTransaction(_ context.Context, fn func(Writer) error) error {
 	f.events = append(f.events, "begin")
+	before := f.saved
 	err := fn(f)
 	if err != nil {
-		f.saved = Record{}
+		f.saved = before
 		f.events = append(f.events, "rollback")
 		return err
 	}
@@ -47,6 +52,16 @@ func (f *fakeStore) Insert(_ context.Context, r Record) error {
 	return nil
 }
 func (f *fakeStore) AuditCreated(_ context.Context, r Record) error {
+	f.audited = r
+	f.events = append(f.events, "audit")
+	return f.auditErr
+}
+func (f *fakeStore) Update(_ context.Context, r Record) error {
+	f.events = append(f.events, "update")
+	f.saved = r
+	return nil
+}
+func (f *fakeStore) AuditUpdated(_ context.Context, r Record) error {
 	f.audited = r
 	f.events = append(f.events, "audit")
 	return f.auditErr
@@ -124,4 +139,60 @@ func TestInvalidClockRollsBackWithoutRecord(t *testing.T) {
 	require.ErrorIs(t, err, audit.ErrInvalid)
 	require.Equal(t, Record{}, got)
 	require.Equal(t, []string{"begin", "rollback"}, f.events)
+}
+
+func TestRenameStampsUpdateAndKeepsCreation(t *testing.T) {
+	f := &fakeStore{}
+	// A fixed clock makes the created/updated stamps deterministic.
+	at := time.Date(2026, 9, 28, 1, 2, 3, 0, time.UTC)
+	s := Service{IDs: testIDs, Repository: f, Transactions: f, Now: func() time.Time { return at }}
+	created, err := s.Create(context.Background(), "hello", testActor)
+	require.NoError(t, err)
+	require.Equal(t, []string{"begin", "insert", "audit", "commit"}, f.events)
+
+	f.audited = Record{}
+	f.events = nil
+	later := at.Add(time.Hour)
+	s.Now = func() time.Time { return later }
+	updater := audit.Actor{Kind: audit.Subject, ID: "editor-1"}
+	renamed, err := s.Rename(context.Background(), created.ID, "  renamed  ", updater)
+	require.NoError(t, err)
+	require.Equal(t, []string{"begin", "lock", "update", "audit", "commit"}, f.events)
+	require.Equal(t, created.ID, renamed.ID)
+	require.Equal(t, "renamed", renamed.Title)
+	// Creation metadata stays; update metadata carries the renaming actor.
+	require.Equal(t, created.CreatedAt, renamed.CreatedAt)
+	require.Equal(t, created.CreatedBy, renamed.CreatedBy)
+	require.Equal(t, updater, renamed.UpdatedBy)
+	require.Equal(t, later.UTC().Truncate(time.Millisecond), renamed.UpdatedAt, "update 必须带上新的时间戳")
+	require.Equal(t, renamed, f.saved)
+	require.Equal(t, renamed, f.audited)
+
+	// A failed audit still rolls the title back.
+	f.events = nil
+	f.auditErr = errors.New("audit unavailable")
+	_, err = s.Rename(context.Background(), created.ID, "lost", testActor)
+	require.ErrorIs(t, err, f.auditErr)
+	require.Equal(t, []string{"begin", "lock", "update", "audit", "rollback"}, f.events)
+	require.Equal(t, renamed, f.saved)
+	f.auditErr = nil
+
+	// Validation and audit-actor problems never reach the database.
+	f.events = nil
+	for _, tc := range []struct {
+		title string
+		actor audit.Actor
+	}{{" ", testActor}, {"hello\x000", testActor}, {"ok", audit.Actor{}}} {
+		_, err = s.Rename(context.Background(), created.ID, tc.title, tc.actor)
+		require.Error(t, err)
+	}
+	for _, id := range []int64{-1, 0} {
+		_, err = s.Rename(context.Background(), id, "ok", testActor)
+		require.ErrorIs(t, err, ErrInvalid)
+	}
+	require.Empty(t, f.events)
+	// An unknown ID surfaces the repository error, not a validation one.
+	_, err = s.Rename(context.Background(), 999999, "ok", testActor)
+	require.ErrorIs(t, err, ErrNotFound)
+	require.Equal(t, []string{"begin", "lock", "rollback"}, f.events)
 }

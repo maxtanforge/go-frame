@@ -217,3 +217,24 @@ func TestReadsRejectInvalidStoredID(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameLocksRecordBeforeWrites(t *testing.T) {
+	for _, dialect := range []string{"mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			st := &state{found: true}
+			db, err := database.Open(connector{st}, database.Options{})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, db.Close()) })
+			store, err := New(db, dialect)
+			require.NoError(t, err)
+			at := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+			svc := record.Service{Transactions: store, Now: func() time.Time { return at }}
+			row, err := svc.Rename(t.Context(), 9007199254740993, "after", audit.Actor{Kind: audit.System, ID: "test"})
+			require.NoError(t, err)
+			require.True(t, st.committed)
+			require.Equal(t, []string{store.find + " FOR UPDATE", store.update, store.audit}, st.queries)
+			require.Equal(t, row.ID, st.args[0][0].Value)
+			require.Equal(t, "updated", st.args[2][1].Value)
+		})
+	}
+}

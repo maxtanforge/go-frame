@@ -11,7 +11,9 @@ CREATE TABLE frame_records (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE frame_record_audit (
-    record_id BIGINT PRIMARY KEY,
+    event_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    record_id BIGINT NOT NULL,
+    INDEX frame_record_audit_record_idx (record_id),
     action VARCHAR(16) NOT NULL,
     actor_kind VARCHAR(16) NOT NULL,
     actor_id VARCHAR(128) NOT NULL,
