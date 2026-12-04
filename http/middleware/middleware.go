@@ -3,6 +3,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -83,8 +84,8 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 				}
 				status := rw.Status()
 				path = requestmeta.LogPath(r.Context(), path, route)
-				canceled := finishErr == context.Canceled
-				timedOut := finishErr == context.DeadlineExceeded
+				canceled := errors.Is(finishErr, context.Canceled)
+				timedOut := errors.Is(finishErr, context.DeadlineExceeded)
 				if status == 0 && finishErr == nil && failure == nil && !rw.Hijacked() {
 					status = http.StatusOK
 				}

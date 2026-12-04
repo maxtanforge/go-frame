@@ -134,7 +134,7 @@ func TestSuccessfulCompletionUsesSelectedTraceID(t *testing.T) {
 	var logs bytes.Buffer
 	var seen string
 	r := router.New(slog.New(slog.NewJSONHandler(&logs, nil)), router.Options{OnRequest: func(ctx context.Context, _ middleware.RequestEvent) { seen = trace.FromContext(ctx) }})
-	r.Get("/ok", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
+	r.Get("/ok", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
 	id := w.Header().Get(trace.HeaderTraceID)

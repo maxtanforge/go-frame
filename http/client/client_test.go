@@ -331,7 +331,7 @@ func TestOnRequestObservesMissingRequestURL(t *testing.T) {
 }
 
 func TestObserverPanicPreservesResponse(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "original") }))
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "original") }))
 	defer s.Close()
 	c, err := New(Options{OnRequest: func(RequestEvent) { panic("observer broke") }})
 	if err != nil {
@@ -343,7 +343,11 @@ func TestObserverPanicPreservesResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("close response body: %v", err)
+		}
+	}()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil || string(data) != "original" {
 		t.Fatalf("body=%q err=%v", data, err)
