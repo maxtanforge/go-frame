@@ -2,7 +2,7 @@
 
 go-frame 是 Go 服务基础库。业务通过构造函数装配 HTTP、生命周期、数据库、Redis 和观测能力，并持有自己的业务规则和部署配置。路由使用 chi，日志使用 slog，数据库层支持按需接入 Ent 等 ORM。
 
-最低 Go 版本以 `go.mod` 为准，当前版本为 `v0.2.6`。GitHub 可下载版本以实际标签为准，见[版本发布](docs/releases.md)。
+最低 Go 版本以 `go.mod` 为准，当前版本为 `v0.2.7`。GitHub 可下载版本以实际标签为准，见[版本发布](docs/releases.md)。
 
 ## 快速开始
 
