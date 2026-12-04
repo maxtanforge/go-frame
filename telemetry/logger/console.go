@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +40,7 @@ func outputHandler(o Options, w io.Writer, level slog.Leveler) slog.Handler {
 }
 
 // JSONHandler resolves and encodes attributes with standard slog semantics.
-// Console presentation preserves field order, groups and numeric precision.
+// Console presentation preserves field order and groups.
 // Children share scratch storage and serialize each complete record write.
 type consoleState struct {
 	mu     sync.Mutex
@@ -50,6 +51,7 @@ type consoleState struct {
 type consoleHandler struct {
 	state       *consoleState
 	attrs       slog.Handler
+	groups      []string
 	level       slog.Leveler
 	source      bool
 	location    *time.Location
@@ -73,7 +75,22 @@ func (h consoleHandler) Handle(ctx context.Context, record slog.Record) error {
 	if h.source && record.PC != 0 {
 		fieldsToEncode = append(fieldsToEncode, consoleSource(record.PC))
 	}
-	record.Attrs(func(a slog.Attr) bool { fieldsToEncode = append(fieldsToEncode, a); return true })
+	var durationPath []string
+	record.Attrs(func(a slog.Attr) bool {
+		fieldsToEncode = append(fieldsToEncode, a)
+		if a.Key == "kind" && a.Value.Kind() == slog.KindString {
+			switch a.Value.String() {
+			case "access":
+				durationPath = []string{"duration_ms"}
+			case "operation":
+				durationPath = []string{"event", "duration_ms"}
+			}
+		}
+		return true
+	})
+	if len(durationPath) > 0 && len(h.groups) > 0 {
+		durationPath = slices.Concat(h.groups, durationPath)
+	}
 	encoded := h.attrs.WithAttrs(fieldsToEncode)
 	h.state.mu.Lock()
 	defer h.state.mu.Unlock()
@@ -86,7 +103,7 @@ func (h consoleHandler) Handle(ctx context.Context, record slog.Record) error {
 	}
 	data := bytes.TrimSuffix(bytes.TrimPrefix(h.state.buffer.Bytes(), []byte(`{"level":"INFO","msg":""`)), []byte("\n"))
 	data = append([]byte{'{'}, bytes.TrimPrefix(data, []byte{','})...)
-	fields, stacks, err := consoleFields(data)
+	fields, stacks, err := consoleFields(data, durationPath)
 	if err != nil {
 		return err
 	}
@@ -152,13 +169,16 @@ func (h consoleHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 }
 
 func (h consoleHandler) WithGroup(name string) slog.Handler {
+	if name != "" {
+		h.groups = append(slices.Clip(h.groups), name)
+	}
 	h.attrs = h.attrs.WithGroup(name)
 	return h
 }
 
 // consoleFields renders the ordered JSON attribute object as an inspect-style
 // object. Only a root string stack is promoted to a continuation block.
-func consoleFields(data []byte) (string, []string, error) {
+func consoleFields(data []byte, durationPath []string) (string, []string, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	if _, err := dec.Token(); err != nil {
@@ -181,7 +201,7 @@ func consoleFields(data []byte) (string, []string, error) {
 			}
 			continue
 		}
-		formatted, err := consoleValue(dec, value)
+		formatted, err := consoleValue(dec, key.(string), value, durationPath)
 		if err != nil {
 			return "", nil, err
 		}
@@ -193,7 +213,20 @@ func consoleFields(data []byte) (string, []string, error) {
 	return consoleContainer(fields, true), stacks, nil
 }
 
-func consoleValue(dec *json.Decoder, token any) (string, error) {
+func consoleValue(dec *json.Decoder, key string, token any, durationPath []string) (string, error) {
+	if len(durationPath) > 0 && key == durationPath[0] {
+		durationPath = durationPath[1:]
+		if n, ok := token.(json.Number); ok && len(durationPath) == 0 {
+			if !strings.ContainsAny(n.String(), ".eE") {
+				return n.String(), nil
+			}
+			if ms, err := n.Float64(); err == nil {
+				return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(ms, 'f', 2, 64), "0"), "."), nil
+			}
+		}
+	} else {
+		durationPath = nil
+	}
 	switch value := token.(type) {
 	case json.Delim:
 		var items []string
@@ -202,15 +235,17 @@ func consoleValue(dec *json.Decoder, token any) (string, error) {
 			if err != nil {
 				return "", err
 			}
+			fieldName := ""
 			key := ""
 			if value == '{' {
-				key = consoleKey(first.(string)) + ": "
+				fieldName = first.(string)
+				key = consoleKey(fieldName) + ": "
 				first, err = dec.Token()
 				if err != nil {
 					return "", err
 				}
 			}
-			item, err := consoleValue(dec, first)
+			item, err := consoleValue(dec, fieldName, first, durationPath)
 			if err != nil {
 				return "", err
 			}

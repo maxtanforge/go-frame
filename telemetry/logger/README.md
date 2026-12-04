@@ -12,6 +12,8 @@ lowercase levels and ordered, inspect-style metadata objects:
 [2026-10-10 12:00:00.015] [info] request complete { method: 'GET', path: '/orders', status: 200 }
 ```
 
+访问与操作日志的 `duration_ms` 在控制台和 SLS 文本中四舍五入到最多两位小数，例如 `4.99863` 显示为 `5`，`0.12687` 显示为 `0.13`。JSON 日志保留原始数值。
+
 Metadata stays on one line, including long nested objects and arrays. Scalar
 newlines are escaped; values are never split or truncated. Console and files use
 the same layout, and SLS puts that text in its `message` while retaining one JSON

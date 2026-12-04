@@ -20,6 +20,48 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestHTTPDurationDisplay(t *testing.T) {
+	for _, format := range []string{"console", "sls", "json"} {
+		t.Run(format, func(t *testing.T) {
+			var out bytes.Buffer
+			log := slog.New(buildHandler(Options{Format: format}, &out))
+			log.Info("request completed", "kind", "access", "duration_ms", 4.99863)
+			log.Info("operation completed", "kind", "operation", "event", slog.GroupValue(
+				slog.Float64("duration_ms", 0.12687),
+				slog.Group("request", slog.Float64("duration_ms", 1.23456)),
+			))
+			if format == "json" {
+				require.Contains(t, out.String(), `"duration_ms":4.99863`)
+				require.Contains(t, out.String(), `"duration_ms":0.12687`)
+				return
+			}
+			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+			require.Len(t, lines, 2)
+			if format == "sls" {
+				for i, line := range lines {
+					var content slsContent
+					require.NoError(t, json.Unmarshal([]byte(line), &content))
+					lines[i] = content.Message
+				}
+			}
+			require.Contains(t, lines[0], "duration_ms: 5 }")
+			require.Contains(t, lines[1], "duration_ms: 0.13, request: { duration_ms: 1.23456 }")
+		})
+	}
+}
+
+func TestGroupedAccessLogDuration(t *testing.T) {
+	var out bytes.Buffer
+	log := slog.New(buildHandler(Options{}, &out)).WithGroup("http")
+	log.Info("request completed", "kind", "access", "duration_ms", 10.102)
+	log.Info("request completed", "kind", "access", "duration_ms", 0.001)
+	log.Info("request completed", "kind", "access", "duration_ms", int64(9007199254740993))
+	log.Info("custom", "duration_ms", 1.23456)
+	for _, value := range []string{"10.1", "0", "9007199254740993", "1.23456"} {
+		require.Contains(t, out.String(), "duration_ms: "+value+" }")
+	}
+}
+
 type reentrantLogValue struct {
 	logger *slog.Logger
 	calls  *atomic.Int32
