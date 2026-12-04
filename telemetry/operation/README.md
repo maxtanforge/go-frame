@@ -12,7 +12,7 @@ recorder, err := operationhttp.New(operation.NewSlogSink(lg), operationhttp.Opti
 ```
 
 没有声明动作时，Action 使用方法与路由模板；匹配不到使用固定占位符。
-实际请求路径记录在 `path`，保留 URL 编码，不含 query；超过 2048 字节时为 `<path>`。
+路由配置 `RedactPath` 并匹配时，操作记录使用路由模板作为 `path`，同时省略 `request.params`。默认情况下，实际请求路径记录在 `path`，保留 URL 编码，不含 query；超过 2048 字节时为 `<path>`。
 认证拒绝和未匹配请求也记录 path，route 保留路由模板。
 `operationhttp.With(Metadata{Action, Description, ResourceType, Mode})` 可覆盖路由信息。
 Mode 为 Inherit/Enabled/Disabled；关闭 operation 不关闭 access 日志。同一请求嵌套
@@ -85,7 +85,7 @@ Sink 同步执行，默认使用独立 100ms 协作式超时，脱离请求取�
 Sink 必须并发安全、遵守超时；框架不会用逃逸 goroutine 强制中止不配合的 Sink。
 失败／panic 产生独立诊断，不改写业务响应；可用 OnError 观察失败，回调需快速返回。
 事件无法表示时（例如状态码超出 0–599）不会交给 Sink，诊断记为事件被拒绝而不是 Sink 失败。
-`QuietHealth` 为 true 时，`/healthz`、`/readyz` 的 GET 和 HEAD 请求在状态为 2xx/3xx 且结果为 `completed` 时省略操作记录。同路径的其他方法照常记录。
+`QuietHealth` 为 true 时，`/healthz`、`/readyz` 的 GET 和 HEAD 请求在状态为 2xx/3xx 且结果为 `completed` 时省略操作记录。同路径的其他方法照常记录。访问日志和操作记录分别读取 `router.Options.QuietHealth` 与 `operationhttp.Options.QuietHealth`。新服务模板静默成功探针访问日志，操作记录只由显式启用的业务路由产生。已有服务采用全量操作记录时，可在支持该字段的版本中为记录器单独开启 `QuietHealth`。
 探针在提交 200 后发生中止、取消或超时，仍会记录对应结果和已提交的状态码。
 slog 本身的输出错误报告遵循所用 handler 的能力，不承诺持久化成功。
 

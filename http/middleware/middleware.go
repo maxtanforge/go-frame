@@ -27,12 +27,15 @@ type RequestEvent struct {
 	Duration     time.Duration
 	Canceled     bool
 	Aborted      bool
+	TimedOut     bool // The request deadline expired before handler completion.
 }
 
 // AccessOptions controls completion logging and an optional metrics hook.
 type AccessOptions struct {
 	OnRequest   func(context.Context, RequestEvent)
 	QuietHealth bool
+	// RedactPath selects requests whose logs use the route template and omit path parameters.
+	RedactPath func(*http.Request) bool
 }
 
 // AccessLog injects the request logger and records one completion event. The
@@ -43,16 +46,20 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r = r.WithContext(requestmeta.Ensure(r.Context()))
+			ctx := requestmeta.Ensure(r.Context())
+			if opts.RedactPath != nil && opts.RedactPath(r) {
+				ctx = requestmeta.WithRedactedPath(ctx)
+			}
+			r = r.WithContext(ctx)
 			l := base.With("trace_id", trace.FromContext(r.Context()))
 			r = r.WithContext(logger.IntoContext(r.Context(), l))
 			start := time.Now()
 			path := requestmeta.Path(r)
 			rw := &accessWriter{ResponseWriter: w}
 			defer func() {
-				finished := time.Now()
-				if at, ok := requestmeta.Finished(r.Context()); ok {
-					finished = at
+				finished, finishErr := requestmeta.Finished(r.Context())
+				if finished.IsZero() {
+					finished = time.Now()
 				}
 				failure := recover()
 				if failure != nil {
@@ -72,21 +79,26 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 					}
 				}
 				status := rw.Status()
-				canceled := r.Context().Err() == context.Canceled
-				if status == 0 && !canceled && failure == nil && !rw.Hijacked() {
+				path = requestmeta.LogPath(r.Context(), path, route)
+				canceled := finishErr == context.Canceled
+				timedOut := finishErr == context.DeadlineExceeded
+				if status == 0 && finishErr == nil && failure == nil && !rw.Hijacked() {
 					status = http.StatusOK
 				}
-				event := RequestEvent{Method: r.Method, MetricMethod: MetricMethod(r.Method), Route: route, Path: path, Status: status, Bytes: rw.BytesWritten(), Duration: finished.Sub(start), Canceled: canceled, Aborted: failure != nil}
+				event := RequestEvent{Method: r.Method, MetricMethod: MetricMethod(r.Method), Route: route, Path: path, Status: status, Bytes: rw.BytesWritten(), Duration: finished.Sub(start), Canceled: canceled, Aborted: failure != nil, TimedOut: timedOut}
 				completionCtx := r.Context()
 				if actor, ok := requestmeta.Actor(completionCtx); ok {
 					l = l.With("actor_id", actor.ID, "actor_name", actor.Name, "actor_issuer", actor.Issuer)
 					completionCtx = principal.IntoContext(completionCtx, actor)
 				}
-				successful := status >= 200 && status < 400 && failure == nil && r.Context().Err() == nil && !rw.Hijacked()
+				successful := status >= 200 && status < 400 && failure == nil && finishErr == nil && !rw.Hijacked()
 				if !(opts.QuietHealth && successful && requestmeta.IsHealthProbe(r.Method, quietPath)) {
 					level := slog.LevelInfo
-					if status >= 500 || event.Aborted {
+					if status >= 500 || event.Aborted || event.TimedOut {
 						level = slog.LevelError
+					}
+					if timedOut {
+						l = l.With("timed_out", true)
 					}
 					l.Log(completionCtx, level, "request completed", "kind", "access", "method", event.Method, "path", event.Path, "route", event.Route, "status", event.Status, "bytes", event.Bytes, "duration_ms", float64(event.Duration)/float64(time.Millisecond), "canceled", event.Canceled, "aborted", event.Aborted)
 				}
@@ -120,6 +132,11 @@ func Deadline(timeout time.Duration) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), timeout)
 			defer cancel()
+			defer func() {
+				if ctx.Err() != nil {
+					requestmeta.Finish(ctx, time.Now())
+				}
+			}()
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

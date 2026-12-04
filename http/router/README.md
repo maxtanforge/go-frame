@@ -52,6 +52,8 @@ concurrent calls; `QuietHealth` suppresses successful health access logs without
 suppressing metrics. `Middleware` appends application middleware, while
 authentication should be attached to the appropriate chi route groups.
 
+`Options.RedactPath` 可在路由分发前按请求选择路径保护，例如 `func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/reset/") }`。包含路径凭证的服务也可以统一返回 `true`，使所有访问记录使用路由模板。
+
 The router does not trust forwarded IP headers. It renders framework error
 envelopes for unmatched routes, unsupported methods and recoverable handler
 panics. A 405 response includes allowed methods for the effective routing path,

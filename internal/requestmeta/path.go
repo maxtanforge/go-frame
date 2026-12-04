@@ -1,6 +1,30 @@
 package requestmeta
 
-import "net/http"
+import (
+	"context"
+	"net/http"
+)
+
+type redactedPathKey struct{}
+
+func WithRedactedPath(ctx context.Context) context.Context {
+	return context.WithValue(ctx, redactedPathKey{}, true)
+}
+
+func PathRedacted(ctx context.Context) bool {
+	return ctx.Value(redactedPathKey{}) == true
+}
+
+// LogPath substitutes a bounded route template even when dispatch was rejected.
+func LogPath(ctx context.Context, actual, route string) string {
+	if !PathRedacted(ctx) {
+		return actual
+	}
+	if route == "" || len(route) > 2048 {
+		return "<route>"
+	}
+	return route
+}
 
 // IsHealthProbe matches the methods and router-relative paths of the built-in probes.
 func IsHealthProbe(method, path string) bool {

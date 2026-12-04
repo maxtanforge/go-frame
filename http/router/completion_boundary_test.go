@@ -7,7 +7,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/http/httperror"
@@ -104,6 +107,76 @@ func TestQuietHealthRetainsInterruptedProbe(t *testing.T) {
 			require.Equal(t, outcome, events[0].Outcome)
 		})
 	}
+}
+
+func TestQuietHealthRetainsRouterTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, withRecorder := range []bool{false, true} {
+			var logs bytes.Buffer
+			var observed middleware.RequestEvent
+			opts := router.Options{QuietHealth: true, DisableHealthMount: true, Timeout: time.Second,
+				OnRequest: func(_ context.Context, e middleware.RequestEvent) { observed = e }}
+			var recorded operation.Event
+			if withRecorder {
+				rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { recorded = e; return nil }), operationhttp.Options{QuietHealth: true})
+				require.NoError(t, err)
+				opts.Middleware = []func(http.Handler) http.Handler{rec.Middleware}
+			}
+			r := router.New(slog.New(slog.NewJSONHandler(&logs, nil)), opts)
+			r.Get("/readyz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200); <-r.Context().Done() })
+			req := httptest.NewRequest("GET", "/readyz", nil)
+			req.Header.Set(trace.HeaderTraceID, "deadline-test")
+			r.ServeHTTP(httptest.NewRecorder(), req)
+			require.Contains(t, logs.String(), `"timed_out":true`)
+			require.Equal(t, 200, observed.Status)
+			require.True(t, observed.TimedOut)
+			if withRecorder {
+				require.Equal(t, operation.Failed, recorded.Outcome)
+			}
+		}
+	})
+}
+
+func TestSensitivePathUsesTemplateInBothLogs(t *testing.T) {
+	var logs bytes.Buffer
+	var recorded operation.Event
+	rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { recorded = e; return nil }), operationhttp.Options{})
+	require.NoError(t, err)
+	r := router.New(slog.New(slog.NewJSONHandler(&logs, nil)), router.Options{
+		RedactPath: func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/reset/") },
+		Middleware: []func(http.Handler) http.Handler{rec.Middleware},
+	})
+	r.Get("/reset/{code}", func(http.ResponseWriter, *http.Request) {})
+	for _, method := range []string{"GET", "DELETE"} {
+		logs.Reset()
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/reset/private-value", nil))
+		require.NotContains(t, logs.String(), "private-value")
+		require.NotContains(t, recorded.Path, "private-value")
+		require.NotContains(t, string(recorded.Request), "private-value")
+		if method == "GET" {
+			require.Equal(t, "/reset/{code}", recorded.Path)
+			require.Contains(t, logs.String(), `"path":"/reset/{code}"`)
+		}
+	}
+}
+
+func TestSensitivePathBeforeAuthentication(t *testing.T) {
+	var logs bytes.Buffer
+	rec, err := operationhttp.New(operation.NewSlogSink(slog.New(slog.NewJSONHandler(&logs, nil))), operationhttp.Options{})
+	require.NoError(t, err)
+	r, err := router.NewAuthenticated(slog.New(slog.NewJSONHandler(&logs, nil)), router.AuthenticatedOptions{
+		Router:   router.Options{DisableHealthMount: true, RedactPath: func(*http.Request) bool { return true }},
+		Verifier: stubVerifier{}, Operations: rec,
+		Routes: []router.Route{{Method: "GET", Path: "/reset/{code}", Handler: http.NotFoundHandler()}},
+	})
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/reset/private-value", nil))
+	require.Equal(t, 401, w.Code)
+	require.Contains(t, logs.String(), `"kind":"access"`)
+	require.Contains(t, logs.String(), `"kind":"operation"`)
+	require.Contains(t, logs.String(), `"path":"/reset/{code}"`)
+	require.NotContains(t, logs.String(), "private-value")
 }
 
 func TestWrappedChildRouteCompletion(t *testing.T) {

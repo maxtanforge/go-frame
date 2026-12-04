@@ -30,6 +30,10 @@ r.Group(func(g chi.Router) {
 标签纪律:指标标签只允许 `Route` 与 `MetricMethod`;禁止 trace_id、用户 ID、完整 URL 或原始
 自定义方法。访问日志不记录 query、body、认证头;日志字段由请求上下文 logger 承接。
 
+`AccessOptions.RedactPath` 在分发前选择敏感请求。匹配时访问日志和 `OnRequest` 的 `Path` 使用路由模板，未匹配路由使用 `<unmatched>` 或已匹配的挂载模板。下游操作记录同时省略路径参数。查询和正文继续使用各自的采集规则。
+
+`RequestEvent.TimedOut` 标记处理器完成前发生的请求超时，已提交的状态码原样保留。
+
 `QuietHealth` 静默 `/healthz`、`/readyz` 上正常完成并返回 2xx/3xx 的 GET 和 HEAD 访问日志。同路径的其他方法和已提交响应后取消或中止的探针照常记录，`OnRequest` 始终执行。
 挂载在子路由前缀下按路由相对路径匹配,不因挂载而失效。
 

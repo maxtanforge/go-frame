@@ -87,6 +87,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 可降级依赖健康 | `health.Check.Optional` | 报告包含每项探测状态；可选失败返回 degraded；独立探测池，启动失败策略仍由应用决定 |
 | 出站 JSON 请求 | `httpclient.Client.DoJSON[T]`、`httpclient.DoJSON`、`DoJSONRequest` | 有限响应读取、统一状态错误、自动关闭响应体；泛型方法返回有类型值，包级入口接受任意 Doer |
 | 原始出站请求／流式消费 | `httpclient.Client.Do` | 调用方负责关闭响应体，仍受客户端超时约束 |
+| HTTP 请求完成与路径保护 | `middleware.RequestEvent.TimedOut`、`router.Options.RedactPath` | 同一请求共享完成时的取消原因，敏感路径在访问与操作记录中使用路由模板 |
 | 指标方法标签 | `middleware.MetricMethod`、`RequestEvent.MetricMethod` | 标准方法或 `_OTHER`；原始 Method 仅用于日志等非指标场景 |
 | 请求关联与日志 | `trace.IntoContext`、`trace.ValidID`、`logger.FromContext` | 出入站共享格式校验；关联 ID 不是标准分布式 span，也不是可信身份 |
 | 标准 HTTP 链路与日志关联 | `telemetry.New`、Adapter.Handler/Transport、`LogHandler` | 显式注入 OpenTelemetry provider，使用 W3C 传播；SDK/exporter 由应用关闭 |

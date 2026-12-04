@@ -278,19 +278,26 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 		defer func() {
 			finished := time.Now()
 			requestmeta.Finish(ctx, finished)
+			finished, finishErr := requestmeta.Finished(ctx)
 			failure := recover()
 			if failure != nil {
 				defer func() { panic(failure) }()
 			}
-			if rc := chi.RouteContext(ctx); rc != nil {
-				requestmeta.PublishParams(ctx, rc.URLParams.Keys, rc.URLParams.Values)
-			}
-			params, paramsTooLarge := requestmeta.Params(ctx)
 			s.mu.Lock()
 			m := s.metadata
 			e := operation.Event{ResourceType: s.resourceType, ResourceID: s.resourceID, Fields: s.fields}
 			var request []byte
 			if m.Mode != Disabled {
+				var params map[string]string
+				var paramsTooLarge bool
+				if requestmeta.PathRedacted(ctx) {
+					m.Request.Params = Disabled
+				} else if m.Request.Params == Enabled {
+					if rc := chi.RouteContext(ctx); rc != nil {
+						requestmeta.PublishParams(ctx, rc.URLParams.Keys, rc.URLParams.Values)
+					}
+					params, paramsTooLarge = requestmeta.Params(ctx)
+				}
 				request = requestSnapshot(s, m.Request, params, paramsTooLarge)
 			}
 			s.mu.Unlock()
@@ -313,7 +320,7 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 				e.Method = "_OTHER"
 			}
 			e.Route = route
-			e.Path = path
+			e.Path = requestmeta.LogPath(ctx, path, route)
 			e.Action = m.Action
 			if e.Action == "" {
 				e.Action = e.Method + " " + route
@@ -335,9 +342,9 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 				e.Outcome = operation.Aborted
 			case rw.Hijacked():
 				e.Outcome = operation.Hijacked
-			case errors.Is(ctx.Err(), context.Canceled):
+			case errors.Is(finishErr, context.Canceled):
 				e.Outcome = operation.Canceled
-			case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			case errors.Is(finishErr, context.DeadlineExceeded):
 				e.Outcome = operation.Failed
 			case e.Status == 401 || e.Status == 403:
 				e.Outcome = operation.Denied

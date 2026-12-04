@@ -9,7 +9,7 @@
 | 应用与启动 | [app](../app/README.md)、[app/resource](../app/resource/README.md)、[app/command](../app/command/README.md)、[app/startup](../app/startup/README.md) |
 | 配置与来源 | [app/config](../app/config/README.md)、[app/config/redis](../app/config/redis)、[config](../config/README.md)、[config/loader](../config/loader/README.md)、[config/dotenv](../config/dotenv)、[config/yaml](../config/yaml)、[config/reload](../config/reload/README.md) |
 | 基础值与校验 | [id](../id/README.md)、[identity](../identity/README.md)、[optional](../optional/README.md)、[pagination](../pagination/README.md)、[validation](../validation/README.md)、[validation/tags](../validation/tags/README.md) |
-| HTTP 服务与中间件 | [http/server](../http/server/README.md)、[http/router](../http/router/README.md)、[http/middleware](../http/middleware/README.md)、[http/health](../http/health/README.md) |
+| HTTP 服务、中间件与请求完成观测 | [http/server](../http/server/README.md)、[http/router](../http/router/README.md)、[http/middleware](../http/middleware/README.md)、[http/health](../http/health/README.md) |
 | 请求与响应 | [http/request](../http/request/README.md)、[http/binding](../http/binding/README.md)、[http/respond](../http/respond/README.md)、[http/httperror](../http/httperror/README.md)、[http/client](../http/client/README.md) |
 | SQL 与审计 | [database](../database/README.md)、[database/mysql](../database/mysql)、[database/postgres](../database/postgres)、[database/ent](../database/ent/README.md)、[database/query](../database/query/README.md)、[database/audit](../database/audit/README.md)、[database/audit/principal](../database/audit/principal) |
 | Redis、缓存与租约 | [redis](../redis/README.md)、[cache](../cache/README.md)、[cache/memory](../cache/memory)、[cache/redis](../cache/redis)、[lock/redis](../lock/redis/README.md) |

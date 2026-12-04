@@ -68,6 +68,6 @@
 
 ## 日志、指标与追踪边界
 
-访问日志记录实际路径，指标使用有界的 `RequestEvent.Route` 和 `MetricMethod`；`OnRequest` 同步执行。操作事件另行配置参数采集，recorder 默认采集，服务模板显式关闭，由各接口按白名单开启。正常完成的健康探针可通过 `QuietHealth` 静默，中止或取消仍保留已提交的状态。[访问日志](../http/middleware/README.md) · [操作事件](../telemetry/operation/README.md)
+`RedactPath` 选中的请求在访问与操作记录中使用路由模板，并省略路径参数。指标使用有界的 `RequestEvent.Route` 和 `MetricMethod`；`OnRequest` 同步执行。操作事件另行配置参数采集，recorder 默认采集，服务模板只对显式启用的业务路由记录操作，参数采集由各接口按白名单开启。正常完成的健康探针可通过 `QuietHealth` 静默，中止、取消或超时仍保留已提交的状态。[访问日志](../http/middleware/README.md) · [操作事件](../telemetry/operation/README.md)
 
 请求关联 ID 通过 context 和响应头传播。默认生成器使用进程共享的节点 0，服务模板按 `ID_NODE` 创建生成器，多副本须分配不同节点。业务可用 `trace.WithSnowflake` 共用已有生成器。生成失败时 router 记录原因，默认返回通用 JSON 500。W3C 追踪另由 OTel 适配器包裹 router，并通过路由中间件补全模板。应用拥有 provider 和 exporter，须在关闭日志前完成 flush 和 shutdown。[请求关联](../telemetry/trace/README.md) · [标准追踪](../telemetry/otel/README.md)

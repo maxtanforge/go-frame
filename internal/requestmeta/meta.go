@@ -16,6 +16,7 @@ type State struct {
 	actor          principal.Principal
 	set            bool
 	finished       time.Time
+	finishErr      error
 	route          string
 	routeDepth     int
 	params         map[string]string
@@ -99,18 +100,21 @@ func Finish(ctx context.Context, at time.Time) {
 		defer s.mu.Unlock()
 		if s.finished.IsZero() {
 			s.finished = at
+			s.finishErr = ctx.Err()
 		}
 	}
 }
 
 // Finished supplies the completion shared by operation and access observations.
-func Finished(ctx context.Context) (time.Time, bool) {
+func Finished(ctx context.Context) (time.Time, error) {
 	if s, ok := ctx.Value(key{}).(*State); ok {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.finished, !s.finished.IsZero()
+		if !s.finished.IsZero() {
+			return s.finished, s.finishErr
+		}
 	}
-	return time.Time{}, false
+	return time.Time{}, ctx.Err()
 }
 
 func Ensure(ctx context.Context) context.Context {

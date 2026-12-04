@@ -82,6 +82,7 @@ func run(ctx context.Context) (runErr error) {
 		return err
 	}
 	routes := router.New(lg, router.Options{
+		RedactPath: func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/orders/") },
 		Middleware: []func(http.Handler) http.Handler{telemetry.Route},
 		// 双写:本地定桶直方图 + otel 导出;网关从 /metrics 抓取文本格式。
 		OnRequest: func(ctx context.Context, e middleware.RequestEvent) {

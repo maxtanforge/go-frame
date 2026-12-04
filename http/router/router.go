@@ -39,6 +39,8 @@ type Options struct {
 	OnRequest func(context.Context, middleware.RequestEvent)
 	// QuietHealth suppresses successful health endpoint access logs, not metrics.
 	QuietHealth bool
+	// RedactPath selects requests whose access and operation logs use route templates.
+	RedactPath func(*http.Request) bool
 }
 
 // New provides trace, access logging, recovery, deadlines and health routes.
@@ -65,7 +67,7 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 	}
 	traceOptions := append([]trace.Option{trace.WithErrorWriter(writeTraceError)}, opts.Trace...)
 	r.Use(trace.Middleware(traceOptions...))
-	r.Use(middleware.AccessLog(lg, middleware.AccessOptions{OnRequest: opts.OnRequest, QuietHealth: opts.QuietHealth}))
+	r.Use(middleware.AccessLog(lg, middleware.AccessOptions{OnRequest: opts.OnRequest, QuietHealth: opts.QuietHealth, RedactPath: opts.RedactPath}))
 	if opts.Timeout == 0 {
 		opts.Timeout = 30 * time.Second
 	}
