@@ -52,7 +52,11 @@ func NewGroup(members ...NamedService) (*Group, error) {
 
 func validateGroupMembers(existing, members []NamedService) error {
 	names := make(map[string]bool, len(existing)+len(members))
+	children := make(map[*Group]string)
 	for _, m := range existing {
+		if child, ok := m.Service.(*Group); ok {
+			children[child] = m.Name
+		}
 		names[m.Name] = true
 	}
 	for _, m := range members {
@@ -61,6 +65,12 @@ func validateGroupMembers(existing, members []NamedService) error {
 		}
 		if isnil.Check(m.Service) {
 			return fmt.Errorf("app: service %q is required", m.Name)
+		}
+		if child, ok := m.Service.(*Group); ok {
+			if previous, exists := children[child]; exists {
+				return fmt.Errorf("app: child group %q already registered as %q", m.Name, previous)
+			}
+			children[child] = m.Name
 		}
 		names[m.Name] = true
 	}

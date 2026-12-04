@@ -41,6 +41,8 @@ response. The callback must be fast and concurrency-safe; `Err` is this
 package's sanitized error. Keep metric labels bounded — Host and Method are
 reasonable, full URLs and query strings are not.
 
+观测回调发生 panic 时，客户端记录诊断，调用方仍会收到原始响应或传输错误。成功响应体由调用方读取和关闭。
+
 `Do` clones the request and headers and propagates an existing valid framework
 `x-trace-id` from its context. Explicit headers, including empty headers, win.
 Correlation IDs must contain 1–128 ASCII letters, digits, dots, underscores, or

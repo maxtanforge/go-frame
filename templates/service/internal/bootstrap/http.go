@@ -50,8 +50,15 @@ func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowf
 		if err != nil {
 			return nil, err
 		}
+		// The independently published v0.2.6 recorder exposes latency only.
+		observe := func(ctx context.Context, o metric.Observation, _ int) error { return requests.Observe(ctx, o) }
+		if current, ok := any(requests).(interface {
+			ObserveHTTP(context.Context, metric.Observation, int) error
+		}); ok {
+			observe = current.ObserveHTTP
+		}
 		opts.OnRequest = func(ctx context.Context, e middleware.RequestEvent) {
-			if err := requests.Observe(ctx, metric.Observation{Route: e.Route, Method: e.MetricMethod, DurationMS: float64(e.Duration) / float64(time.Millisecond)}); err != nil {
+			if err := observe(ctx, metric.Observation{Route: e.Route, Method: e.MetricMethod, DurationMS: float64(e.Duration) / float64(time.Millisecond)}, e.Status); err != nil {
 				lg.ErrorContext(ctx, "record request metric", "error", err)
 			}
 		}

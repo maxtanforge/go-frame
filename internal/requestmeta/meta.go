@@ -13,6 +13,7 @@ import (
 type key struct{}
 type State struct {
 	mu             sync.Mutex
+	traceID        string
 	actor          principal.Principal
 	set            bool
 	finished       time.Time
@@ -21,6 +22,24 @@ type State struct {
 	routeDepth     int
 	params         map[string]string
 	paramsTooLarge bool
+}
+
+// PublishTraceID makes the router's selected ID available to its outer completion observer.
+func PublishTraceID(ctx context.Context, id string) {
+	if s, ok := ctx.Value(key{}).(*State); ok {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.traceID = id
+	}
+}
+
+func TraceID(ctx context.Context) string {
+	if s, ok := ctx.Value(key{}).(*State); ok {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.traceID
+	}
+	return ""
 }
 
 // PublishRoute records the route a gate matched before chi dispatch, so

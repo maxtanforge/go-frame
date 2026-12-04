@@ -20,11 +20,7 @@ access logging, panic recovery, cooperative request deadlines, and `/healthz`
 and `/readyz` endpoints. Register routes before starting the server and keep
 the route tree immutable while serving.
 
-Recovery logs use the supplied logger even if trace generation or its error
-observer panics before access logging starts. These early failures have no
-generated trace ID, access completion event, or `OnRequest` callback. The panic
-cause and stack are recorded once; `http.ErrAbortHandler` remains a transport
-abort and is rethrown without a second panic log.
+追踪 ID 生成和错误回调都在请求超时与访问统计范围内。生成失败时按实际响应状态触发一次 `OnRequest`。初始化期间的 panic 使用路由日志器记录原因和堆栈；`http.ErrAbortHandler` 保留传输中止语义，完成事件标记为 aborted。
 
 ```go
 import (
@@ -96,7 +92,7 @@ Trace generator typed-nil values are treated as absent and use the default Snowf
 默认情况下，trace ID 生成失败会记录原始错误，并向仍可响应的请求返回通用 JSON 500。使用 `trace.WithErrorWriter` 可自行处理原始错误。
 The outer recovery boundary covers trace generator/error-observer panics before
 business handling and returns a generic 500; no internal panic text is exposed.
-A failure before trace initialization may have no trace ID or access-log event.
+追踪初始化失败时，完成事件允许没有关联 ID。
 Inner recovery remains inside the deadline middleware so handler timeouts and
 already-committed response aborts retain their existing behavior. Standalone
 `trace.Middleware` consumers must provide their own recovery boundary.

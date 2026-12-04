@@ -16,7 +16,7 @@
 | 运行支撑 | [concurrency](../concurrency/README.md)、[schedule](../schedule/README.md)、[health](../health/README.md) |
 | 身份认证 | [auth/principal](../auth/principal/README.md)、[auth/token](../auth/token/README.md)、[auth/http](../auth/http/README.md) |
 | 日志与链路 | [telemetry/logger](../telemetry/logger/README.md)、[telemetry/trace](../telemetry/trace/README.md)、[telemetry/otel](../telemetry/otel/README.md) |
-| 指标与操作事件 | [telemetry/metric](../telemetry/metric/README.md)、[telemetry/metric/otel](../telemetry/metric/otel)、[telemetry/metric/redis](../telemetry/metric/redis)、[telemetry/operation](../telemetry/operation/README.md)、[telemetry/operation/http](../telemetry/operation/http) |
+| 请求延迟、HTTP 状态计数与操作事件 | [telemetry/metric](../telemetry/metric/README.md)、[telemetry/metric/otel](../telemetry/metric/otel)、[telemetry/metric/redis](../telemetry/metric/redis)、[telemetry/operation](../telemetry/operation/README.md)、[telemetry/operation/http](../telemetry/operation/http) |
 
 ## 导入路径与包名
 

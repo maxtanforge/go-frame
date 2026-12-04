@@ -125,3 +125,16 @@ func TestRegisteredServicesCloseOnStartupRollback(t *testing.T) {
 	default:
 	}
 }
+
+func TestGroupRejectsDuplicateChildOwnership(t *testing.T) {
+	child, err := app.NewGroup()
+	require.NoError(t, err)
+	first := app.NamedService{Name: "primary", Service: child}
+	second := app.NamedService{Name: "alias", Service: child}
+	_, err = app.NewGroup(first, second)
+	require.ErrorContains(t, err, "primary")
+	require.ErrorContains(t, err, "alias")
+	parent, err := app.NewGroup(first)
+	require.NoError(t, err)
+	require.Error(t, parent.Add(second))
+}

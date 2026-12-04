@@ -31,7 +31,7 @@ func newRoutes(lg *slog.Logger, opts router.Options, verifier auth.Verifier, sin
 		return nil, err
 	}
 	opts.OnRequest = func(ctx context.Context, event middleware.RequestEvent) {
-		if err := metrics.Observe(ctx, metric.Observation{Route: event.Route, Method: event.MetricMethod, DurationMS: float64(event.Duration) / float64(time.Millisecond)}); err != nil {
+		if err := metrics.ObserveHTTP(ctx, metric.Observation{Route: event.Route, Method: event.MetricMethod, DurationMS: float64(event.Duration) / float64(time.Millisecond)}, event.Status); err != nil {
 			lg.ErrorContext(ctx, "request metric failed", "error", err)
 		}
 	}

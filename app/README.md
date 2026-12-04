@@ -92,6 +92,8 @@ Add them before returning. Run on a still-empty group fails immediately and
 leaves Shutdown/Close safe to call. This removes the need for a custom lazy
 service wrapper or a preconstructed outer HTTP router.
 
+同一父组重复注册同一个子组时，`NewGroup` 和 `Add` 返回包含两个成员名称的错误，整批注册保持原子性。
+
 A zero `Group` or `Task` carries no lifecycle state: `Run`, `Shutdown` and
 `Close` return an error instead of panicking, so construct them with `NewGroup`
 and `NewTask`. Membership may form a cycle, for example a group added to itself;

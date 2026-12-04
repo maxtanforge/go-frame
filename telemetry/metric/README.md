@@ -1,18 +1,18 @@
 # 请求延迟指标
 
 `telemetry/metric` 提供定桶累计直方图与请求维度记录器,纯标准库、无新依赖。与 http 解耦:
-调用方在 `middleware.AccessOptions.OnRequest` 里把 `(e.Route, e.MetricMethod, e.Duration)` 喂给
-`RequestRecorder.Observe`,telemetry 不反向依赖传输层。
+调用方在 `middleware.AccessOptions.OnRequest` 里把 `(e.Route, e.MetricMethod, e.Duration, e.Status)` 喂给
+`RequestRecorder.ObserveHTTP`,telemetry 不反向依赖传输层。
 
 ```go
 recorder, err := metric.NewRequestRecorder(metric.Options{})
 if err != nil { return err }
 routes := router.New(lg, router.Options{
     OnRequest: func(ctx context.Context, e middleware.RequestEvent) {
-        if err := recorder.Observe(ctx, metric.Observation{
+        if err := recorder.ObserveHTTP(ctx, metric.Observation{
             Route: e.Route, Method: e.MetricMethod,
             DurationMS: float64(e.Duration.Microseconds())/1000,
-        }); err != nil { lg.ErrorContext(ctx, "record request metric", "error", err) }
+        }, e.Status); err != nil { lg.ErrorContext(ctx, "record request metric", "error", err) }
     },
 })
 routes.Get("/metrics", func(w http.ResponseWriter, _ *http.Request) {
@@ -25,7 +25,8 @@ routes.Get("/metrics", func(w http.ResponseWriter, _ *http.Request) {
   独立拷贝),单个直方图快照保持桶、count、sum 一致；不同路由不承诺全局同一时刻快照
 - `RequestRecorder`:按 `(Route, Method)` 键控独立直方图;总键上限 512,预留一个共享溢出键,超限路由与方法均折叠为
   `_OTHER`;`Options.Buckets` 默认毫秒延迟桶(1..5000),`Options.OnObserve` 供导出适配订阅
-- `Prometheus()`:文本格式导出,固定指标名 `http_request_duration_milliseconds`,键按
+- `ObserveHTTP` 同时累计服务级 `http_requests_total{status_class}`。状态码 100–599 按 1xx–5xx 分组，0 计入 `uncommitted`。首次记录后导出全部六组，含零值。普通 `Observe` 只记录延迟。
+- `Prometheus()`:文本格式导出,延迟指标名 `http_request_duration_milliseconds`,键按
   (route, method) 排序,标签值转义。框架不监听端口、不自动挂载 /metrics——端点与抓取策略
   归业务与网关
 - 标签纪律:只传路由模板与标准方法(`MetricMethod`),不传完整 URL、用户 ID 或 trace_id

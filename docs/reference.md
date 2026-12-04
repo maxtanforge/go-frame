@@ -33,7 +33,7 @@
 | [`cache`](../cache/README.md)、[`cache/memory`](../cache/README.md)、[`cache/redis`](../cache/README.md) | 缓存契约、对象读写、本地 LRU＋TTL 和 Redis 适配 |
 | [`http/client`](../http/client/README.md) | 复用连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用 |
 | [`telemetry/otel`](../telemetry/otel/README.md) | 显式 OpenTelemetry HTTP 观测适配、W3C 传播、slog 链路关联 |
-| [`telemetry/metric`](../telemetry/metric/README.md)、[`telemetry/metric/otel`](../telemetry/metric/README.md)、[`telemetry/metric/redis`](../telemetry/metric/README.md) | 请求延迟直方图、进程及连接池指标和 Prometheus 文本导出，按需接入 OTel 或 Redis |
+| [`telemetry/metric`](../telemetry/metric/README.md)、[`telemetry/metric/otel`](../telemetry/metric/README.md)、[`telemetry/metric/redis`](../telemetry/metric/README.md) | 请求延迟直方图、HTTP 状态分类计数、进程及连接池指标和 Prometheus 文本导出，按需接入 OTel 或 Redis |
 | [`config`](../config/README.md) | 业务配置解码、Prepare 结构预检、来源合并后应用 `default_cap` 并校验，脱敏诊断 |
 | [`config/loader`](../config/loader/README.md) | 显式 YAML/dotenv、环境变量快照和 CLI 来源组合 |
 | [`config/reload`](../config/reload/README.md) | 配置热重载：快照管理、变更 Diff 与文件 Watch 触发更新 |

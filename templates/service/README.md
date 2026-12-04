@@ -67,10 +67,12 @@ go mod tidy
 路径替换成自己的框架目录；发布业务前删除本地 replace 并固定所选版本。
 在框架仓库运行 `./scripts/verify-service.ps1 -PinnedBuild` 或 `sh scripts/verify-service.sh --pinned-build` 可按本模板声明的版本编译测试、执行 vet 并构建服务。
 工作区验收只在临时副本内添加 replace。远程模式验证 GitHub 上实际可读取的版本。
-使用固定版本部署时，从对应发布标签复制模板。当前 dev 模板与 v0.2.6 的编译验收和运行契约有两处差异。
+使用固定版本部署时，从对应发布标签复制模板。当前 dev 模板与 v0.2.6 的编译验收和运行契约有以下差异。
 
 - dev 在只配置较小的 DB_MAX_OPEN_CONNS 时自动约束省略的空闲连接数。v0.2.6 使用原默认值，需同时设置满足约束的 DB_MAX_IDLE_CONNS。
 - dev 的 App 在启动回滚时先关闭 Group 已接纳的服务，正常排空后按成员状态决定是否强制关闭。v0.2.6 的 App 在组合失败时依赖模板 Hook 回收服务，成员 Run 失败也可能触发额外的 Close。
+- 指标开启后，dev 额外导出按状态类别汇总的 `http_requests_total`；使用 v0.2.6 时导出原有延迟和资源指标。
+
 从开发分支复制模板时，按上面的本地 replace 步骤与同一工作区的框架联调，直至对应版本发布。
 
 ## 开发、检查和构建

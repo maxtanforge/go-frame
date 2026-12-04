@@ -51,7 +51,10 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 				ctx = requestmeta.WithRedactedPath(ctx)
 			}
 			r = r.WithContext(ctx)
-			l := base.With("trace_id", trace.FromContext(r.Context()))
+			l := base
+			if id := trace.FromContext(ctx); id != "" {
+				l = l.With("trace_id", id)
+			}
 			r = r.WithContext(logger.IntoContext(r.Context(), l))
 			start := time.Now()
 			path := requestmeta.Path(r)
@@ -87,6 +90,10 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 				}
 				event := RequestEvent{Method: r.Method, MetricMethod: MetricMethod(r.Method), Route: route, Path: path, Status: status, Bytes: rw.BytesWritten(), Duration: finished.Sub(start), Canceled: canceled, Aborted: failure != nil, TimedOut: timedOut}
 				completionCtx := r.Context()
+				if id := requestmeta.TraceID(completionCtx); id != "" {
+					l = base.With("trace_id", id)
+					completionCtx = logger.IntoContext(trace.IntoContext(completionCtx, id), l)
+				}
 				if actor, ok := requestmeta.Actor(completionCtx); ok {
 					l = l.With("actor_id", actor.ID, "actor_name", actor.Name, "actor_issuer", actor.Issuer)
 					completionCtx = principal.IntoContext(completionCtx, actor)

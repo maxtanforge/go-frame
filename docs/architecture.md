@@ -16,7 +16,7 @@
 | HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配；出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
-| 身份与观测 | auth、telemetry | 值模型与适配隔离，关联 ID 生成遵守请求取消；日志不依赖 OTel，HTTP 认证不选择 token 实现 |
+| 身份与观测 | auth、telemetry | 值模型与适配隔离，关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证不选择 token 实现 |
 | 工程工具 | cmd/frame、internal/dev、internal/consumer、scripts | 不进入公开运行能力的依赖链 |
 
 根包只提供库说明，不提供资源查询容器或符号别名。业务入口持有具体资源，分别注入
@@ -91,7 +91,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 指标方法标签 | `middleware.MetricMethod`、`RequestEvent.MetricMethod` | 标准方法或 `_OTHER`；原始 Method 仅用于日志等非指标场景 |
 | 请求关联与日志 | `trace.IntoContext`、`trace.ValidID`、`logger.FromContext` | 出入站共享格式校验；关联 ID 不是标准分布式 span，也不是可信身份 |
 | 标准 HTTP 链路与日志关联 | `telemetry.New`、Adapter.Handler/Transport、`LogHandler` | 显式注入 OpenTelemetry provider，使用 W3C 传播；SDK/exporter 由应用关闭 |
-| 请求延迟指标 | `metric.NewRequestRecorder`、`RequestRecorder.Observe/Prometheus`、`metricotel.NewRequestRecorder` | 零依赖定桶直方图,键控 (路由模板, 标准方法) 上限 512;文本导出由业务自挂端点;OTLP 双写为可选绑定 |
+| 请求延迟指标 | `metric.NewRequestRecorder`、`RequestRecorder.Observe/ObserveHTTP/Prometheus`、`metricotel.NewRequestRecorder` | 零依赖定桶直方图,键控 (路由模板, 标准方法) 上限 512；HTTP 状态计数按服务分六类；文本导出由业务自挂端点;OTLP 双写为可选绑定 |
 | 资源占用指标 | `metric.NewResourceRecorder`、`Snapshot/Prometheus`、`metric.SQLPool`、`metricredis.Pool` | 按抓取采样 Go 堆/GC/goroutine、Windows/Linux 进程 CPU/RSS 和固定名称连接池，不启动采样协程；Redis 驱动在可选子包 |
 | 规范 ID 传输 | `id.ID`、`id.Parse`、`ID.Int64` | JSON 字符串保留 int64 精度；request/binding 统一 JSON/query/params/form 的规范十进制转换，业务定义是否必须正数 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |

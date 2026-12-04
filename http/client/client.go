@@ -2,6 +2,7 @@
 package httpclient
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/maxtanforge/go-frame/internal/isnil"
+	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
@@ -138,9 +140,19 @@ func (c *Client) Do(r *http.Request) (*http.Response, error) {
 		} else {
 			event.Status = resp.StatusCode
 		}
-		c.onRequest(event)
+		c.observe(r.Context(), event)
 	}
 	return resp, err
+}
+
+// An instrumentation failure must not take ownership of the transport result.
+func (c *Client) observe(ctx context.Context, event RequestEvent) {
+	defer func() {
+		if recover() != nil {
+			logger.FromContext(ctx).ErrorContext(ctx, "outbound request observer panicked")
+		}
+	}()
+	c.onRequest(event)
 }
 
 // CloseIdleConnections closes unused connections without interrupting active calls.

@@ -142,3 +142,24 @@ func TestPrometheusExposition(t *testing.T) {
 	require.Contains(t, full, `route="/a\"b"`)
 	require.Less(t, strings.Index(full, `route="/a\"b"`), strings.Index(full, `route="/orders"`), "键必须有序")
 }
+
+func TestHTTPStatusCountersTrackOnlyAcceptedHTTPObservations(t *testing.T) {
+	r, err := NewRequestRecorder(Options{})
+	require.NoError(t, err)
+	ctx := context.Background()
+	o := Observation{Route: "/", Method: "GET"}
+	require.NoError(t, r.Observe(ctx, o))
+	require.NotContains(t, r.Prometheus(), "http_requests_total")
+	for _, s := range []int{0, 101, 200, 204, 304, 404, 503} {
+		require.NoError(t, r.ObserveHTTP(ctx, o, s))
+	}
+	require.Error(t, r.ObserveHTTP(ctx, o, 600))
+	invalid := o
+	invalid.DurationMS = math.Inf(1)
+	require.Error(t, r.ObserveHTTP(ctx, invalid, 200))
+	out := r.Prometheus()
+	for class, n := range map[string]int{"uncommitted": 1, "1xx": 1, "2xx": 2, "3xx": 1, "4xx": 1, "5xx": 1} {
+		require.Contains(t, out, `http_requests_total{status_class="`+class+`"} `+strconv.Itoa(n)+"\n")
+	}
+	require.EqualValues(t, 8, r.Snapshot()[RequestKey{Route: "/", Method: "GET"}].Count)
+}

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 )
@@ -117,10 +118,11 @@ func (h *Histogram) Snapshot() HistogramSnapshot {
 
 // RequestRecorder keeps bounded route/method histograms; it must not be copied.
 type RequestRecorder struct {
-	mu        sync.RWMutex
-	onObserve func(context.Context, Observation)
-	bounds    []float64
-	byKey     map[RequestKey]*Histogram
+	mu           sync.RWMutex
+	onObserve    func(context.Context, Observation)
+	bounds       []float64
+	byKey        map[RequestKey]*Histogram
+	statusCounts [6]atomic.Uint64 // No committed response, then 1xx through 5xx.
 }
 
 // NewRequestRecorder validates and copies configuration.
@@ -154,6 +156,19 @@ func normalizeKey(o Observation) RequestKey {
 // Canceled contexts are accepted so completed/canceled requests remain observable.
 // One slot is reserved for the shared overflow key; total cardinality never exceeds MaxKeys.
 func (r *RequestRecorder) Observe(ctx context.Context, o Observation) error {
+	return r.observe(ctx, o, -1)
+}
+
+// ObserveHTTP records latency and counts the HTTP response class. Zero means
+// the request finished without a committed response.
+func (r *RequestRecorder) ObserveHTTP(ctx context.Context, o Observation, status int) error {
+	if status != 0 && (status < 100 || status > 599) {
+		return errors.New("metric: invalid HTTP status")
+	}
+	return r.observe(ctx, o, status/100)
+}
+
+func (r *RequestRecorder) observe(ctx context.Context, o Observation, class int) error {
 	if ctx == nil {
 		return errors.New("metric: context must not be nil")
 	}
@@ -177,6 +192,9 @@ func (r *RequestRecorder) Observe(ctx context.Context, o Observation) error {
 	if err := h.Observe(o.DurationMS); err != nil {
 		return err
 	}
+	if class >= 0 {
+		r.statusCounts[class].Add(1)
+	}
 	o.Route, o.Method = key.Route, key.Method
 	if r.onObserve != nil {
 		r.onObserve(ctx, o)
@@ -196,7 +214,7 @@ func (r *RequestRecorder) Snapshot() map[RequestKey]HistogramSnapshot {
 }
 
 // Prometheus renders the recorder as Prometheus text-format exposition: one
-// histogram family named http_request_duration_milliseconds, keys sorted by
+// latency histogram and an optional HTTP status-class counter, histogram keys sorted by
 // (route, method), label values escaped. The caller serves it on its own
 // endpoint; this package never listens.
 func (r *RequestRecorder) Prometheus() string {
@@ -223,6 +241,16 @@ func (r *RequestRecorder) Prometheus() string {
 		b.WriteString("http_request_duration_milliseconds_bucket{" + labels + ",le=\"+Inf\"} " + strconv.FormatUint(s.Count, 10) + "\n")
 		b.WriteString("http_request_duration_milliseconds_sum{" + labels + "} " + formatValue(s.Sum) + "\n")
 		b.WriteString("http_request_duration_milliseconds_count{" + labels + "} " + strconv.FormatUint(s.Count, 10) + "\n")
+	}
+	var counts [6]uint64
+	for i := range counts {
+		counts[i] = r.statusCounts[i].Load()
+	}
+	if counts != ([6]uint64{}) {
+		b.WriteString("# HELP http_requests_total Completed requests by HTTP response class.\n# TYPE http_requests_total counter\n")
+		for i, label := range [...]string{"uncommitted", "1xx", "2xx", "3xx", "4xx", "5xx"} {
+			b.WriteString("http_requests_total{status_class=\"" + label + "\"} " + strconv.FormatUint(counts[i], 10) + "\n")
+		}
 	}
 	return b.String()
 }

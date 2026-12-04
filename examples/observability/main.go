@@ -86,7 +86,7 @@ func run(ctx context.Context) (runErr error) {
 		Middleware: []func(http.Handler) http.Handler{telemetry.Route},
 		// 双写:本地定桶直方图 + otel 导出;网关从 /metrics 抓取文本格式。
 		OnRequest: func(ctx context.Context, e middleware.RequestEvent) {
-			if err := recorder.Observe(ctx, metric.Observation{Route: e.Route, Method: e.MetricMethod, DurationMS: float64(e.Duration.Microseconds()) / 1000}); err != nil {
+			if err := recorder.ObserveHTTP(ctx, metric.Observation{Route: e.Route, Method: e.MetricMethod, DurationMS: float64(e.Duration.Microseconds()) / 1000}, e.Status); err != nil {
 				lg.ErrorContext(ctx, "record request metric", "error", err)
 			}
 		},

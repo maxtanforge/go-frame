@@ -172,20 +172,7 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 	var routes chi.Router
 	gate := func(next http.Handler) http.Handler {
 		next = protectDispatch(next)
-		fallback := next
-		for _, phase := range []Phase{BeforeHandler, AuthenticatedPhase} {
-			fallback, err = wrapMiddleware(fallback, application[phase])
-			if err != nil {
-				panic(err)
-			}
-		}
-		fallback = guard.Require(fallback)
-		fallback, err = wrapMiddleware(fallback, application[Matched])
-		if err != nil {
-			panic(err)
-		}
-		fallback = respond.Recoverer(fallback)
-		fallback, err = wrapMiddleware(fallback, application[Response])
+		fallback, err := wrapGate(next, application, application[BeforeHandler], guard.Require)
 		if err != nil {
 			panic(err)
 		}
@@ -196,24 +183,12 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 			if !declared {
 				plan = application
 			}
-			handler := next
-			if !declared {
-				handler, err = wrapMiddleware(handler, plan[BeforeHandler])
-				if err != nil {
-					return nil, err
-				}
+			// Declared routes install BeforeHandler at the actual route handler.
+			before := plan[BeforeHandler]
+			if declared {
+				before = nil
 			}
-			handler, err = wrapMiddleware(handler, plan[AuthenticatedPhase])
-			if err != nil {
-				return nil, err
-			}
-			handler = guard.EndpointMiddleware(endpoint)(handler)
-			handler, err = wrapMiddleware(handler, plan[Matched])
-			if err != nil {
-				return nil, err
-			}
-			handler = respond.Recoverer(handler)
-			handler, err = wrapMiddleware(handler, plan[Response])
+			handler, err := wrapGate(next, plan, before, guard.EndpointMiddleware(endpoint))
 			if err != nil {
 				return nil, err
 			}
@@ -313,4 +288,20 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 		}
 	}
 	return &Authenticated{Router: routes, policies: policies}, nil
+}
+
+func wrapGate(next http.Handler, plan map[Phase][]Middleware, before []Middleware, authorize func(http.Handler) http.Handler) (http.Handler, error) {
+	handler, err := wrapMiddleware(next, before)
+	if err != nil {
+		return nil, err
+	}
+	handler, err = wrapMiddleware(handler, plan[AuthenticatedPhase])
+	if err != nil {
+		return nil, err
+	}
+	handler, err = wrapMiddleware(authorize(handler), plan[Matched])
+	if err != nil {
+		return nil, err
+	}
+	return wrapMiddleware(respond.Recoverer(handler), plan[Response])
 }

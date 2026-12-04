@@ -329,3 +329,23 @@ func TestOnRequestObservesMissingRequestURL(t *testing.T) {
 		t.Fatal("caller URL changed")
 	}
 }
+
+func TestObserverPanicPreservesResponse(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "original") }))
+	defer s.Close()
+	c, err := New(Options{OnRequest: func(RequestEvent) { panic("observer broke") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseIdleConnections()
+	req, _ := http.NewRequest(http.MethodGet, s.URL, nil)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || string(data) != "original" {
+		t.Fatalf("body=%q err=%v", data, err)
+	}
+}

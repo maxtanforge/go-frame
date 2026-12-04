@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
@@ -106,5 +107,38 @@ func TestTraceGeneratorPanicUsesConfiguredLogger(t *testing.T) {
 	require.PanicsWithValue(t, http.ErrAbortHandler, func() {
 		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 	})
-	require.Empty(t, logs.String(), "protocol abort must not be logged as an application panic")
+	require.NotContains(t, logs.String(), "panic recovered", "protocol abort must not be logged as an application panic")
+	require.Contains(t, logs.String(), `"aborted":true`)
+}
+
+type deadlineTraceProbe struct{ bounded bool }
+
+func (p *deadlineTraceProbe) NextContext(ctx context.Context) (int64, error) {
+	_, p.bounded = ctx.Deadline()
+	return 0, errors.New("generation failed")
+}
+func TestTraceFailureCompletesWithinRequestBoundary(t *testing.T) {
+	probe := &deadlineTraceProbe{}
+	var events []middleware.RequestEvent
+	r := router.New(nil, router.Options{Trace: []trace.Option{trace.WithGenerator(probe)}, OnRequest: func(_ context.Context, e middleware.RequestEvent) { events = append(events, e) }})
+	r.Get("/test", func(http.ResponseWriter, *http.Request) { t.Fatal("handler unexpectedly called") })
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/test", nil))
+	require.Equal(t, 500, w.Code)
+	require.True(t, probe.bounded)
+	require.Len(t, events, 1)
+	require.Equal(t, w.Code, events[0].Status)
+}
+
+func TestSuccessfulCompletionUsesSelectedTraceID(t *testing.T) {
+	var logs bytes.Buffer
+	var seen string
+	r := router.New(slog.New(slog.NewJSONHandler(&logs, nil)), router.Options{OnRequest: func(ctx context.Context, _ middleware.RequestEvent) { seen = trace.FromContext(ctx) }})
+	r.Get("/ok", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
+	id := w.Header().Get(trace.HeaderTraceID)
+	require.NotEmpty(t, id)
+	require.Equal(t, id, seen)
+	require.Contains(t, logs.String(), `"trace_id":"`+id+`"`)
 }

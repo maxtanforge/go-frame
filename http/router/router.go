@@ -16,6 +16,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/respond"
+	"github.com/maxtanforge/go-frame/internal/requestmeta"
 	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
@@ -66,7 +67,6 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 		respond.WriteError(w, req, nil)
 	}
 	traceOptions := append([]trace.Option{trace.WithErrorWriter(writeTraceError)}, opts.Trace...)
-	r.Use(trace.Middleware(traceOptions...))
 	r.Use(middleware.AccessLog(lg, middleware.AccessOptions{OnRequest: opts.OnRequest, QuietHealth: opts.QuietHealth, RedactPath: opts.RedactPath}))
 	if opts.Timeout == 0 {
 		opts.Timeout = 30 * time.Second
@@ -74,8 +74,19 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 	if opts.Timeout > 0 {
 		r.Use(middleware.Deadline(opts.Timeout))
 	}
-	// Recovery must see the deadline-bearing request, including native handlers.
+	// Recover initialization failures inside completion accounting. Business recovery
+	// also needs the derived context carrying the selected trace ID.
 	r.Use(respond.Recoverer)
+	r.Use(trace.Middleware(traceOptions...))
+	r.Use(func(next http.Handler) http.Handler {
+		recovered := respond.Recoverer(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			ctx := req.Context()
+			id := trace.FromContext(ctx)
+			requestmeta.PublishTraceID(ctx, id)
+			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(ctx, lg.With("trace_id", id))))
+		})
+	})
 	for _, m := range opts.Middleware {
 		if m != nil {
 			r.Use(m)

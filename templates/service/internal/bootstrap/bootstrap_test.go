@@ -222,6 +222,9 @@ func TestMetricsEndpointExplicitOptIn(t *testing.T) {
 		w := httptest.NewRecorder()
 		routes.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
 		if enabled {
+			if !strings.Contains(w.Body.String(), `http_requests_total{status_class="2xx"} 1`) {
+				t.Fatalf("missing HTTP outcome counter: %s", w.Body.String())
+			}
 			if w.Code != 200 || !strings.Contains(w.Body.String(), "go_goroutines") || !strings.Contains(w.Body.String(), `http_request_duration_milliseconds_count{method="GET",route="/readyz"} 1`) {
 				t.Fatalf("%d %s", w.Code, w.Body.String())
 			}
