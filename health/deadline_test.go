@@ -59,6 +59,19 @@ func TestProbeRejectsSuccessAfterCancellation(t *testing.T) {
 	}
 }
 
+func TestReadinessRetainsParentCancellation(t *testing.T) {
+	c, err := New(Options{Checks: []Check{{Name: "db", Probe: func(context.Context) error { return nil }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	report := c.Readiness(ctx)
+	if len(report.Failures) != 1 || !errors.Is(report.Failures[0].Err, context.Canceled) {
+		t.Fatalf("unexpected failures: %+v", report.Failures)
+	}
+}
+
 func TestCollectResultsRetainsBufferedRequiredAtDeadline(t *testing.T) {
 	// All required probes finished before collection resumes at the deadline.
 	// Only the optional probe has no result. Repetitions expose the old random

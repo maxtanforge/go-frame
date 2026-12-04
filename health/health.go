@@ -142,14 +142,13 @@ func (c *Checker) Readiness(parent context.Context) Report {
 
 func collectResults(ctx context.Context, results <-chan result, count int) []error {
 	states := make([]error, count)
-	for i := range states {
-		states[i] = context.DeadlineExceeded
-	}
+	received := make([]bool, count)
 	remaining := count
 	for remaining > 0 {
 		select {
 		case res := <-results:
 			states[res.index] = res.err
+			received[res.index] = true
 			remaining--
 		case <-ctx.Done():
 			// Each probe sends exactly one result. Preserve results already
@@ -157,6 +156,12 @@ func collectResults(ctx context.Context, results <-chan result, count int) []err
 			for range min(remaining, len(results)) {
 				res := <-results
 				states[res.index] = res.err
+				received[res.index] = true
+			}
+			for i, ok := range received {
+				if !ok {
+					states[i] = ctx.Err()
+				}
 			}
 			return states
 		}
