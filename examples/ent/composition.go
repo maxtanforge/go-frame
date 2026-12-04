@@ -26,7 +26,7 @@ func newRoutes(lg *slog.Logger, opts router.Options, verifier auth.Verifier, sin
 	if metrics == nil {
 		return nil, errors.New("ent example: metrics recorder is required")
 	}
-	recorder, err := operationhttp.New(sink, operationhttp.Options{})
+	recorder, err := operationhttp.New(sink, operationhttp.Options{QuietHealth: opts.QuietHealth})
 	if err != nil {
 		return nil, err
 	}

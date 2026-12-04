@@ -1,14 +1,17 @@
 package bootstrap
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"example.com/service/internal/greeting"
 	greetinghttp "example.com/service/internal/greeting/http"
 	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/health"
+	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/id"
@@ -19,22 +22,42 @@ import (
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
-func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowflake) (chi.Router, error) {
+func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowflake, deps dependencies) (chi.Router, error) {
 	resolver, err := request.NewClientIPResolver(s.TrustedProxies)
 	if err != nil {
 		return nil, err
 	}
-	recorder, err := operationhttp.New(operation.NewSlogSink(lg), operationhttp.Options{Request: operationhttp.RequestOptions{
-		Query: operationhttp.Disabled, Params: operationhttp.Disabled, Body: operationhttp.Disabled,
-	}})
+	recorder, err := operationhttp.New(operation.NewSlogSink(lg), operationhttp.Options{
+		Request: operationhttp.RequestOptions{
+			Query: operationhttp.Disabled, Params: operationhttp.Disabled, Body: operationhttp.Disabled,
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
-	return router.New(lg, router.Options{Timeout: s.Framework.HTTP.Timeout, Health: checker, QuietHealth: true, Trace: []trace.Option{trace.WithSnowflake(ids)}, Middleware: []func(http.Handler) http.Handler{resolver.Middleware, recorder.Middleware}}), nil
-}
-
-func composeFeatures(s settings, routes chi.Router, deps dependencies) error {
+	opts := router.Options{
+		Timeout: s.Framework.HTTP.Timeout, Health: checker, QuietHealth: true,
+		Trace: []trace.Option{trace.WithSnowflake(ids)},
+		Middleware: []func(http.Handler) http.Handler{
+			resolver.Middleware,
+			operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Disabled}),
+			recorder.Middleware,
+		},
+	}
+	var requests *metric.RequestRecorder
 	if s.MetricsEnabled {
+		requests, err = metric.NewRequestRecorder(metric.Options{})
+		if err != nil {
+			return nil, err
+		}
+		opts.OnRequest = func(ctx context.Context, e middleware.RequestEvent) {
+			if err := requests.Observe(ctx, metric.Observation{Route: e.Route, Method: e.MetricMethod, DurationMS: float64(e.Duration) / float64(time.Millisecond)}); err != nil {
+				lg.ErrorContext(ctx, "record request metric", "error", err)
+			}
+		}
+	}
+	routes := router.New(lg, opts)
+	if requests != nil {
 		var pools []metric.PoolSource
 		if deps.Database != nil {
 			pools = append(pools, metric.SQLPool("database", deps.Database.SQLDB()))
@@ -44,13 +67,20 @@ func composeFeatures(s settings, routes chi.Router, deps dependencies) error {
 		}
 		resources, err := metric.NewResourceRecorder(pools...)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		routes.Get("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-			_, _ = io.WriteString(w, resources.Prometheus())
+			_, _ = io.WriteString(w, requests.Prometheus()+resources.Prometheus())
 		})
 	}
+	if err := composeFeatures(s, routes); err != nil {
+		return nil, err
+	}
+	return routes, nil
+}
+
+func composeFeatures(s settings, routes chi.Router) error {
 	// Greeting requires no infrastructure. New features receive their concrete
 	// dependencies here; see README for database/cache injection.
 	service := greeting.Service{Prefix: s.Greeting.Prefix}

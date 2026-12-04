@@ -214,17 +214,15 @@ func TestMetricsEndpointExplicitOptIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		routes, err := handler(s, slog.New(slog.NewTextHandler(io.Discard, nil)), checker, ids)
+		routes, err := handler(s, slog.New(slog.NewTextHandler(io.Discard, nil)), checker, ids, dependencies{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := composeFeatures(s, routes, dependencies{}); err != nil {
-			t.Fatal(err)
-		}
+		routes.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/readyz", nil))
 		w := httptest.NewRecorder()
 		routes.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
 		if enabled {
-			if w.Code != 200 || !strings.Contains(w.Body.String(), "go_goroutines") {
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "go_goroutines") || !strings.Contains(w.Body.String(), `http_request_duration_milliseconds_count{method="GET",route="/readyz"} 1`) {
 				t.Fatalf("%d %s", w.Code, w.Body.String())
 			}
 		} else if w.Code != 404 {
@@ -267,11 +265,9 @@ func TestHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := handler(settings.Value, slog.New(slog.NewTextHandler(io.Discard, nil)), checker, ids)
+	var logs bytes.Buffer
+	h, err := handler(settings.Value, slog.New(slog.NewTextHandler(&logs, nil)), checker, ids, dependencies{})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := composeFeatures(settings.Value, h, dependencies{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -282,13 +278,21 @@ func TestHandler(t *testing.T) {
 		{"POST", "/greetings", `{"name":"Ada"}`, 200, `"message":"Hello, Ada"`},
 		{"POST", "/greetings", `{"name":" "}`, 400, `"success":false`},
 		{"POST", "/greetings", `{"name":"Ada","admin":true}`, 400, `"success":false`},
+		{"GET", "/unknown", "", 404, `"success":false`},
 		{"GET", "/healthz", "", 200, `"status":"ok"`},
 		{"GET", "/readyz", "", 200, `"status":"ready"`},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", "application/json")
 		out := httptest.NewRecorder()
+		logs.Reset()
 		h.ServeHTTP(out, req)
+		if tc.path == "/unknown" && (!strings.Contains(logs.String(), "request completed") || strings.Contains(logs.String(), "operation completed")) {
+			t.Errorf("unexpected ordinary request logs: %s", logs.String())
+		}
+		if (tc.path == "/healthz" || tc.path == "/readyz") && logs.Len() != 0 {
+			t.Errorf("successful probe %s produced logs: %s", tc.path, logs.String())
+		}
 		traceID, err := strconv.ParseInt(out.Header().Get("x-trace-id"), 10, 64)
 		if err != nil || (traceID>>12)&1023 != 42 {
 			t.Fatalf("configured trace node: %q %v", out.Header().Get("x-trace-id"), err)
@@ -318,16 +322,13 @@ func TestHandlerParameterCaptureRequiresExplicitPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			var logs bytes.Buffer
-			routes, err := handler(settings.Value, slog.New(slog.NewJSONHandler(&logs, nil)), checker, ids)
+			routes, err := handler(settings.Value, slog.New(slog.NewJSONHandler(&logs, nil)), checker, ids, dependencies{})
 			if err != nil {
-				t.Fatal(err)
-			}
-			if err := composeFeatures(settings.Value, routes, dependencies{}); err != nil {
 				t.Fatal(err)
 			}
 			path := "/greetings?tag=one&tag=two&password=private"
 			if tc.enabled {
-				routes.With(operationhttp.With(operationhttp.Metadata{Request: operationhttp.RequestOptions{
+				routes.With(operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Enabled, Request: operationhttp.RequestOptions{
 					Query: operationhttp.Enabled, Params: operationhttp.Enabled, Body: operationhttp.Enabled,
 					QueryFields: []string{"tag"}, ParamsFields: []string{"id"}, BodyFields: []string{"name"},
 				}})).Post("/capture/{id}", func(_ http.ResponseWriter, r *http.Request) {

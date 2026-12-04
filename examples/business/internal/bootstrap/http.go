@@ -20,7 +20,7 @@ func newRouter(catalog *category.Catalog, verifier auth.Verifier, sink operation
 	if err != nil {
 		return nil, err
 	}
-	recorder, err := operationhttp.New(sink, operationhttp.Options{})
+	recorder, err := operationhttp.New(sink, operationhttp.Options{QuietHealth: true})
 	if err != nil {
 		return nil, err
 	}

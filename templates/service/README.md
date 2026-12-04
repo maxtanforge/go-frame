@@ -20,7 +20,7 @@ Dockerfile、编排清单和发布流程由业务工程按实际环境维护；�
 
 请求关联 ID 使用雪花生成器，`ID_NODE` / `framework.id.node` 默认 0；多实例须分配不同节点。
 生成器在启动时创建并复用，日志、响应头和响应包络使用同一个十进制字符串 traceId。
-模板挂载操作日志记录器，默认关闭 query / params / JSON body 参数采集，仍记录请求结果。
+普通请求写访问日志。需要操作记录的路由显式声明 `Operation.Mode: operationhttp.Enabled` 和业务 `Action`，如 `greeting.create`。query、路径参数和 JSON body 默认关闭。沿用旧模板的服务升级框架后仍使用原有审计策略；采用新模板策略前，应逐条确认需要保留的操作。
 需要留痕的接口显式开启对应来源并选择字段白名单。
 自定义脱敏名单与内置、上层名单累加。模板固定 v0.2.6，与当前包布局和启动 API 一致。
 字段选择、内置脱敏和大小限制见 [操作日志](../../telemetry/operation/README.md)。
@@ -164,7 +164,7 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 greeting 的 HTTP 适配通过 `binding.Options{MapError: httpError}` 配置业务错误转换，回调只返回用例错误。mapper 不处理解码和字段校验错误，也不能吞掉原始原因或改变取消语义。
 组装错误与资源启动错误一样触发逆序回滚，不会开始接收请求。
 
-新增需要数据库的业务时，在 `composeFeatures` 中命名依赖参数 `deps`，先检查
+新增需要数据库的业务时，从 `handler` 向 `composeFeatures` 传入所需依赖，先检查
 `deps.Database != nil`，再显式调用例如 `orders.NewService(deps.Database)`；缓存同理
 通过 `deps.Cache` 传给确实需要它的构造函数。依赖缺失或构造失败时返回错误。
 构造函数也可接收由具体数据库适配器实现的业务接口，避免领域包导入框架。
@@ -205,6 +205,6 @@ greeting 的 HTTP 适配通过 `binding.Options{MapError: httpError}` 配置业�
 对外到期时间通过 `ExpiresAt.UnixMilli()` 输出毫秒。多副本必须使用一致且受管理的
 issuer、audience、key ID 和密钥集合，密钥与令牌不能提交到仓库。
 
-v0.1.3 提供资源指标：设置 `METRICS_ENABLED=true` 或 `metrics_enabled: true` 后，模板挂载 `/metrics`，输出 Go 运行时、进程 CPU/RSS 和已配置的 SQL/Redis 连接池统计。默认关闭；启用后由监听网络/网关限制抓取访问，模板不额外添加身份策略。此端点当前输出资源指标，HTTP 延迟指标装配见 observability 示例。
+设置 `METRICS_ENABLED=true` 或 `metrics_enabled: true` 后，`/metrics` 输出 HTTP 请求耗时直方图（按路由模板和方法分组，`_count` 为请求次数）、Go 运行时、进程 CPU/RSS 和已配置的 SQL/Redis 连接池统计。探针静默时仍计入请求指标。默认关闭，启用后应限制抓取网络。
 
 接口 ID DTO 使用 `id.ID`（如 `ID id.ID`），由 binding/Prepared 统一解析 JSON 字符串、query 和 params，无需业务再次规范化或检查整数精度。
