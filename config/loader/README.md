@@ -47,3 +47,7 @@ The adapter itself starts no watcher, resources or goroutines. Consumers own
 watching, dynamic-field allowlists, immutable snapshots and rejection policy;
 `examples/configured` demonstrates these with `config/reload`. Recreating inputs
 is necessary to capture changed environment or command-line values.
+
+## 输入错误与升级
+
+`--help` 返回可用选项和可由 errors.Is 识别的 flag.ErrHelp。显式 dotenv 文件中的未知键在 Load 时失败，错误中保留合法键名，不包含配置值。进程环境可包含其他程序的键。YAML 中的单个数值标量如 00123、1.10、1e3、0x1f 保留原始拼写，最终由目标字段解析。需要字符串数组时为每个数值形式的标识符加引号。

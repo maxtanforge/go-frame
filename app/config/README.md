@@ -39,7 +39,7 @@ only required component types and validate optional providers when enabled; see
 | `LifecycleConfig` / `Lifecycle` | Startup, shutdown, withdrawal and cleanup reserve | `STARTUP_TIMEOUT`, `SHUTDOWN_TIMEOUT`, `SHUTDOWN_DELAY`, `SHUTDOWN_CLEANUP_RESERVE` |
 | `DatabaseConfig` / `Database` | Driver, URL, pool limits and connection lifetimes | `DATABASE_DRIVER`, `DATABASE_URL`, `DB_MAX_*`, `DB_CONN_MAX_*` (full names below and in config.go) |
 | `RedisConfig` / `Redis` | Address, ACL, database, pool, retry, timeouts and TLS | `REDIS_*` (full names below and in config.go) |
-| `LogConfig` / `Log` | `Format`, `Level`, `Output`, `Dir`, `MaxSizeMB`, `MaxBackups`, `MaxAgeDays`, `Compress`, `Timezone` | `LOG_FORMAT`, `LOG_LEVEL`, `LOG_OUTPUT`, `LOG_DIR`, `LOG_MAX_SIZE_MB`, `LOG_MAX_BACKUPS`, `LOG_MAX_AGE_DAYS`, `LOG_COMPRESS`, `LOG_TIMEZONE` |
+| `LogConfig` / `Log` | `Split`, `Interval`, `Format`, `Level`, `Output`, `Dir`, `MaxSizeMB`, `MaxBackups`, `MaxAgeDays`, `Compress`, `Timezone` | `LOG_SPLIT`, `LOG_INTERVAL`, `LOG_FORMAT`, `LOG_LEVEL`, `LOG_OUTPUT`, `LOG_DIR`, `LOG_MAX_SIZE_MB`, `LOG_MAX_BACKUPS`, `LOG_MAX_AGE_DAYS`, `LOG_COMPRESS`, `LOG_TIMEZONE` |
 
 Defaults and constraints remain documented beside each field. Database pool
 limits must be positive, with idle connections no greater than open connections.
@@ -57,8 +57,7 @@ Configuration does not import a database driver or open a connection.
 `app/startup` package exposes `startup.LoggerOptions(startup.LogSettings{Service: cfg.Service, Log: cfg.Log})`, which validates and maps
 logging settings to runtime logger options without creating files. Call
 `cfg.Validate()` for the full preset or validate the selected components. Importing `app/config` alone
-does not import the logger implementation. Timezone validation embeds Go's
-timezone data so it also works on hosts without a zoneinfo installation.
+does not import the logger implementation. Timezone validation uses host zoneinfo or time/tzdata imported by the service entry point.
 File logging uses `<Log.Dir>/<Service.InstanceID>/service.log`.
 
 `app/startup.Run` also owns loading diagnostics, metadata-enriched logging and
@@ -128,3 +127,9 @@ decoder for the full preset. See [generic decoding and diagnostics](../../config
 ## 按时间轮换
 
 `log.interval` 对应 LOG_INTERVAL，文件输出可选 hourly、daily。留空沿用按大小轮换。
+
+`log.split` 对应 `LOG_SPLIT`，默认关闭。分流或指定时间间隔时需要将 `LOG_OUTPUT` 设置为 file 或 both。
+
+## 部署环境
+
+APP_ENV 是 1 到 64 个 ASCII 字符的标识，首字符为字母或数字，后续允许字母、数字、下划线和短横线。默认 dev。staging、uat 等值可直接使用。开发专用的 dotenv 许可由启动方检查。

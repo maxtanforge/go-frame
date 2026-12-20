@@ -88,3 +88,7 @@ ignores a leading UTF-8 byte order mark, as saved by Windows editors.
 Snapshot independence covers supported exposed fields and slices. Excluded fields and
 internals of custom text-decoded types may retain caller-owned references;
 custom validators must not mutate that shared state.
+
+## 配置来源的严格度
+
+YAML 对照配置路径检查。单个数值标量保留原始拼写，数组按 JSON 元素类型转换。显式 dotenv 文件提供 `Source.EnvKeys`，解码时对照声明的环境变量名检查，未知键报错且不回显值。普通进程环境只按已声明的名称查询。详见 [加载器](loader/README.md)。

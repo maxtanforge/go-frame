@@ -2,14 +2,16 @@ package config
 
 import (
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
-	_ "time/tzdata" // Keep timezone validation independent of host zoneinfo installation.
 
 	"github.com/maxtanforge/go-frame/config"
 	"github.com/maxtanforge/go-frame/identity"
 )
+
+var environmentName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 // Validate checks the optional full service preset without mutation or I/O.
 // Individual components can be composed and validated independently.
@@ -39,10 +41,8 @@ func (c IDConfig) Validate() error {
 
 // Validate checks service identity without opening resources.
 func (c ServiceConfig) Validate() error {
-	switch c.Env {
-	case "dev", "test", "prod":
-	default:
-		return config.Invalid("env", config.RuleChoice)
+	if !environmentName.MatchString(c.Env) {
+		return config.Invalid("env", config.RuleFormat)
 	}
 	if strings.TrimSpace(c.Name) == "" {
 		return config.Invalid("name", config.RuleRequired)
@@ -136,6 +136,14 @@ func (c LogConfig) Validate() error {
 	}
 	if c.Interval != "" && c.Interval != "daily" && c.Interval != "hourly" {
 		return config.Invalid("interval", config.RuleChoice)
+	}
+	if c.Output == "stdout" {
+		if c.Interval != "" {
+			return config.Invalid("interval", config.RuleRelation)
+		}
+		if c.Split {
+			return config.Invalid("split", config.RuleRelation)
+		}
 	}
 	if c.MaxSizeMB < 1 || int64(c.MaxSizeMB) > math.MaxInt64/(1<<20) {
 		return config.Invalid("max_size_mb", config.RuleRange)

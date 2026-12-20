@@ -35,10 +35,10 @@ func TestLoadOverridesAndOptionalResources(t *testing.T) {
 func TestInvalidConfig(t *testing.T) {
 	for _, key := range []string{"APP_ENV", "HTTP_PORT", "LOG_LEVEL", "HTTP_TIMEOUT", "SHUTDOWN_TIMEOUT", "DB_MAX_OPEN_CONNS", "DB_MAX_IDLE_CONNS"} {
 		t.Run(key, func(t *testing.T) {
-			_, err := LoadFrom(lookup(map[string]string{key: "secret-invalid-value"}))
+			_, err := LoadFrom(lookup(map[string]string{key: "secret invalid value"}))
 			require.Error(t, err)
 			require.Contains(t, err.Error(), key)
-			require.NotContains(t, err.Error(), "secret-invalid-value")
+			require.NotContains(t, err.Error(), "secret invalid value")
 		})
 	}
 	for _, port := range []string{"0", "65536", "-1", "+80", "80x"} {
@@ -66,7 +66,7 @@ func TestRedisRetryConfig(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, tc.want, c.Redis.MaxRetries)
 	}
-	for _, value := range []string{"", "-1", "secret-invalid-value"} {
+	for _, value := range []string{"", "-1", "secret invalid value"} {
 		_, err := LoadFrom(lookup(map[string]string{"REDIS_MAX_RETRIES": value}))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "REDIS_MAX_RETRIES")

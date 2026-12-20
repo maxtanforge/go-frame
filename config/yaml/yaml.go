@@ -121,6 +121,10 @@ func (p *parser) walk(n *yaml.Node, path string, depth int) error {
 		if err != nil {
 			return err
 		}
+		// Keep the original spelling until Decode knows the destination type.
+		if n.Tag == "!!int" || n.Tag == "!!float" {
+			v = n.Value
+		}
 		switch v := v.(type) {
 		case string:
 			raw = v

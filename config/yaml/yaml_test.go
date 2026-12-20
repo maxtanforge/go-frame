@@ -12,7 +12,7 @@ func TestParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for key, want := range map[string]string{"service.name": "demo", "business.enabled": "false", "business.count": "16", "business.hosts": `["one","two,three"]`, "business.empty": ""} {
+	for key, want := range map[string]string{"service.name": "demo", "business.enabled": "false", "business.count": "0x10", "business.hosts": `["one","two,three"]`, "business.empty": ""} {
 		if source.Values[key] != want {
 			t.Errorf("%s = %q; want %q", key, source.Values[key], want)
 		}
@@ -56,5 +56,14 @@ func TestDepthAndDuplicateFlattenedPaths(t *testing.T) {
 func TestOversizedIntegerDoesNotBecomeRoundedFloat(t *testing.T) {
 	if _, err := configyaml.Parse(strings.NewReader("id: 18446744073709551616")); err == nil {
 		t.Fatal("integer beyond uint64 accepted with lost precision")
+	}
+}
+
+func TestNumberSpelling(t *testing.T) {
+	for _, raw := range []string{"02100", "00123", "1.10", "1e3", "0x1f"} {
+		v, err := configyaml.Parse(strings.NewReader("code: " + raw))
+		if err != nil || v.Values["code"] != raw {
+			t.Errorf("%q: %v, %v", raw, v.Values, err)
+		}
 	}
 }

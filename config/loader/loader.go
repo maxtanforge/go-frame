@@ -74,7 +74,11 @@ func New[T any](defaults T, args []string, opts Options[T]) (*Inputs[T], error) 
 		// flag 的错误文本会回显未识别参数名，违反“错误不含输入”的库约定；
 		// 仅对不含输入的 flag.ErrHelp 保留 cause，调用方可据此特判 help。
 		if errors.Is(err, flag.ErrHelp) {
-			return nil, fmt.Errorf("loader: parse configuration flags: %w", err)
+			usage := "--config PATH  --env-file PATH  --set path=value"
+			if opts.AllowWatch {
+				usage += "  --watch-config"
+			}
+			return nil, fmt.Errorf("loader: %s: %w", usage, err)
 		}
 		return nil, errors.New("loader: invalid configuration flags")
 	}

@@ -32,7 +32,7 @@ func TestProgrammaticValidationMatchesEnvironment(t *testing.T) {
 		key, value string
 		change     func(*Config)
 	}{
-		{"APP_ENV", "secret", func(c *Config) { c.Service.Env = "secret" }},
+		{"APP_ENV", "bad env", func(c *Config) { c.Service.Env = "bad env" }},
 		{"APP_NAME", "   ", func(c *Config) { c.Service.Name = "   " }},
 		{"INSTANCE_ID", "../secret", func(c *Config) { c.Service.InstanceID = "../secret" }},
 		{"HTTP_PORT", "65536", func(c *Config) { c.HTTP.Port = "65536" }},
@@ -94,5 +94,13 @@ func TestProgrammaticEmptyValuesAreNotDefaulted(t *testing.T) {
 		before := c
 		require.Error(t, c.Validate())
 		require.Equal(t, before, c)
+	}
+}
+
+func TestEnvironmentIdentifiers(t *testing.T) {
+	for _, env := range []string{"staging", "uat", "test-2"} {
+		c := Defaults()
+		c.Service.Env = env
+		require.NoError(t, c.Service.Validate())
 	}
 }

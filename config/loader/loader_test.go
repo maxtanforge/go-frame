@@ -23,6 +23,13 @@ func write(t *testing.T, path, data string) {
 		t.Fatal(err)
 	}
 }
+
+func TestHelpShowsAvailableFlags(t *testing.T) {
+	_, err := New(settings{}, []string{"--help"}, Options[settings]{Lookup: noEnv})
+	if !errors.Is(err, flag.ErrHelp) || !strings.Contains(err.Error(), "--config") || strings.Contains(err.Error(), "--watch-config") {
+		t.Fatal(err)
+	}
+}
 func TestSourcesAreCapturedAndFilesReread(t *testing.T) {
 	dir := t.TempDir()
 	y := filepath.Join(dir, "config.yaml")
@@ -185,5 +192,18 @@ func TestParseErrorWrapsCause(t *testing.T) {
 	}
 	if _, err := New(defaults, []string{"positional"}, Options[settings]{Lookup: noEnv}); err == nil || !strings.Contains(err.Error(), "unexpected positional") {
 		t.Fatalf("positional error = %v, want unexpected positional arguments", err)
+	}
+}
+
+func TestExplicitDotenvRejectsUndeclaredKeys(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "local.env")
+	write(t, p, "MESAGE=private-value")
+	in, err := New(settings{}, []string{"--env-file", p}, Options[settings]{Lookup: noEnv, AllowDotenv: func(settings) bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = in.Load()
+	if err == nil || !strings.Contains(err.Error(), "MESAGE") || strings.Contains(err.Error(), "private-value") {
+		t.Fatal(err)
 	}
 }

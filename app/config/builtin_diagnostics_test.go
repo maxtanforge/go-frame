@@ -13,7 +13,7 @@ func TestBuiltinValidationDiagnostics(t *testing.T) {
 		name, path, env, value string
 		rule                   config.Rule
 	}{
-		{"environment", "service.env", "APP_ENV", "invalid", config.RuleChoice},
+		{"environment", "service.env", "APP_ENV", "bad env", config.RuleFormat},
 		{"name", "service.name", "APP_NAME", " ", config.RuleRequired},
 		{"instance", "service.instance_id", "INSTANCE_ID", "invalid/name", config.RuleFormat},
 		{"level", "log.level", "LOG_LEVEL", "invalid", config.RuleChoice},

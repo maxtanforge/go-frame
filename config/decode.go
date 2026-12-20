@@ -13,6 +13,8 @@ type Source struct {
 	Name   string
 	Values map[string]string
 	Lookup func(string) (string, bool)
+	// EnvKeys lists all keys when Lookup reads a closed source such as a dotenv file.
+	EnvKeys []string
 }
 
 // Entry describes the winning source and a safely formatted effective value.
@@ -126,6 +128,25 @@ func (p *Prepared[T]) Decode(sources ...Source) (Result[T], error) {
 		leafPaths[f.path] = true
 	}
 	for _, source := range sources {
+		if source.EnvKeys != nil {
+			if source.Lookup == nil {
+				return zero, errors.New("config: environment keys require lookup")
+			}
+			known := make(map[string]bool, len(fields))
+			for _, f := range fields {
+				if f.env != "" {
+					known[f.env] = true
+				}
+			}
+			for _, key := range source.EnvKeys {
+				if !known[key] {
+					if len(key) > 128 || !segmentPattern.MatchString(key) {
+						return zero, errors.New("config: invalid environment key")
+					}
+					return zero, errors.New("config: undeclared environment key " + key)
+				}
+			}
+		}
 		if !segmentPattern.MatchString(source.Name) || len(source.Name) > 64 {
 			return zero, errors.New("config: invalid source name")
 		}

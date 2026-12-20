@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	config "github.com/maxtanforge/go-frame/config"
@@ -70,7 +72,7 @@ func Parse(r io.Reader) (config.Source, error) {
 	if s.Err() != nil {
 		return config.Source{}, errors.New("config dotenv: line exceeds size limit")
 	}
-	return config.Source{Name: "dotenv", Lookup: func(key string) (string, bool) { v, ok := values[key]; return v, ok }}, nil
+	return config.Source{Name: "dotenv", EnvKeys: slices.Sorted(maps.Keys(values)), Lookup: func(key string) (string, bool) { v, ok := values[key]; return v, ok }}, nil
 }
 
 func validKey(s string) bool {

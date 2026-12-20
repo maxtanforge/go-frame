@@ -24,7 +24,7 @@ type IDConfig struct {
 
 // ServiceConfig carries process identity: environment, name, version and instance ID.
 type ServiceConfig struct {
-	Env        string `config:"env" env:"APP_ENV"`             // APP_ENV: dev (default), test, prod
+	Env        string `config:"env" env:"APP_ENV"`             // APP_ENV: deployment identifier (default dev)
 	Name       string `config:"name" env:"APP_NAME"`           // APP_NAME: basic
 	Version    string `config:"version" env:"APP_VERSION"`     // APP_VERSION: dev
 	InstanceID string `config:"instance_id" env:"INSTANCE_ID"` // INSTANCE_ID: process-scoped random ID by default; explicit empty is invalid
@@ -75,6 +75,7 @@ type RedisConfig struct {
 
 // LogConfig selects level and output sinks for the service logger.
 type LogConfig struct {
+	Split      bool   `config:"split" env:"LOG_SPLIT"`               // Separate access and operation files.
 	Interval   string `config:"interval" env:"LOG_INTERVAL"`         // Optional hourly or daily file rotation.
 	Format     string `config:"format" env:"LOG_FORMAT"`             // LOG_FORMAT: console (default), json, sls (four-field JSON)
 	Level      string `config:"level" env:"LOG_LEVEL"`               // LOG_LEVEL: debug, info (default), warn, error
