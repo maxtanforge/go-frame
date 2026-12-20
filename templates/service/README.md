@@ -11,7 +11,7 @@ SQL/Redis 默认关闭，认证按业务需要显式接入。业务按功能聚�
 与当前模板依赖版本一致。
 其他能力接线见[示例导航](../../examples/README.md)。
 
-把本目录复制到新仓库，使用 Go 1.27.1。它是独立模块；框架仓库根目录的
+把本目录复制到新仓库，使用 Go 1.27.5。它是独立模块；框架仓库根目录的
 `go test ./...` 不会包含这里。
 
 复制模板后先调整模块路径。在框架仓库执行 `go run ./cmd/frame module --dir ../myservice orders`，可选生成 `internal/orders`。实现生成的 Service 接口，在启动处调用 Register，再将根组 Build 的结果交给 NewAuthenticated。已有目录不会被覆盖。
@@ -20,21 +20,25 @@ Dockerfile、编排清单和发布流程由业务工程按实际环境维护；�
 
 请求关联 ID 使用雪花生成器，`ID_NODE` / `framework.id.node` 默认 0；多实例须分配不同节点。
 生成器在启动时创建并复用，日志、响应头和响应包络使用同一个十进制字符串 traceId。
-普通请求写访问日志。需要操作记录的路由显式声明 `Operation.Mode: operationhttp.Enabled` 和业务 `Action`，如 `greeting.create`。query、路径参数和 JSON body 默认关闭。沿用旧模板的服务升级框架后仍使用原有审计策略；采用新模板策略前，应逐条确认需要保留的操作。
-需要留痕的接口显式开启对应来源并选择字段白名单。
+普通请求写访问日志。问候路由组启用操作事件，动作名来自 DTO 的 `operationId`。查询、路径参数和 JSON 正文默认关闭。升级时逐条核对需要留存的字段，显式开启对应来源并设置白名单。
 自定义脱敏名单与内置、上层名单累加。模板固定 v0.3.0，与当前包布局和启动 API 一致。
 字段选择、内置脱敏和大小限制见 [操作日志](../../telemetry/operation/README.md)。
 
-普通 router 使用 With 声明策略；NewAuthenticated 使用 Route.Operation。
-例如在功能 routes.go 中为一个入口选择允许采集的正文键：
+在 [routes.go](internal/greeting/http/routes.go) 中，若确需留存经审核的 `name` 字段，可改用以下声明。启用后字段值会进入日志，生产环境需先确认数据保留策略。
 
 ```go
-router.Route{Method: http.MethodPost, Path: "/greetings", Operation: operationhttp.Metadata{
-    Request: operationhttp.RequestOptions{Body: operationhttp.Enabled, BodyFields: []string{"name"}},
-}}.Bind(New(service))
+g := endpoint.NewGroup("").WithoutVersion().Operation(operationhttp.Metadata{
+    Mode: operationhttp.Enabled,
+    Request: operationhttp.RequestOptions{
+        Body: operationhttp.Enabled, BodyFields: []string{"name"},
+    },
+})
+if err := g.Bind(Handler{service: service}.Greet); err != nil {
+    return nil, err
+}
 ```
 
-bootstrap 的 composeFeatures 已为功能声明挂载 operationhttp.With；声明未开启的来源继续保持关闭。
+`WithoutVersion()` 保持原有路径 `POST /greetings`。新功能默认使用 `/v1` 前缀。
 
 接入认证时，保留 feature 返回的 Route 声明和现有 Service/Handler，在 bootstrap
 集中汇总声明并通过 router.NewAuthenticated 的 Routes/Groups 编译，显式注入 Verifier
@@ -43,7 +47,7 @@ bootstrap 的 composeFeatures 已为功能声明挂载 operationhttp.With；声�
 注入具体依赖，事务范围由用例定义；业务层无需接收整个框架配置或资源集合。
 
 `TRUSTED_PROXIES` / `trusted_proxies` 可配置逗号分隔的代理 IP/CIDR，默认不信任转发头；
-HTTP 使用 `request.ClientIP(r)` 取得已解析的地址，此接入属于v0.1.3。
+HTTP 使用 `request.ClientIP(r)` 取得已解析的地址。
 
 1. 将 `go.mod` 的 `example.com/service` 改为业务仓库模块路径。
 2. 同步修改 `cmd/api` 和 `internal` 下所有 Go 文件中的
@@ -60,7 +64,7 @@ go mod tidy
 将 go.mod 和 go.sum 提交到业务仓库。本地联调可临时替换：
 
 ```powershell
-go mod edit "-replace=github.com/maxtanforge/go-frame=D:/github/go-frame"
+go mod edit "-replace=github.com/maxtanforge/go-frame=../go-frame"
 go mod tidy
 ```
 
@@ -143,7 +147,7 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 资源启动与探测成功后，最后一个 `compose` 启动钩子调用 `resolve`，取得
 `dependencies.Database`（`*database.DB`）和 `dependencies.Cache`（`*redis.Pool`）。
 未配置的依赖为 nil；配置了却尚未启动或已经关闭的依赖会返回错误。
-随后 `composeFeatures` 创建业务服务，调用功能 HTTP 包的 `Routes(service)`，由它使用 `Route.Bind` / `router.Collect` 先收集整批有类型入口，再注册路由；构造失败携带模块、方法、路径和原始原因，所有钩子完成后 HTTP 服务才开始监听。普通 router 不执行 `Public` 认证策略，操作元数据由 bootstrap 显式接入中间件。认证服务应汇总声明后交给 `NewAuthenticated`。
+随后 `composeFeatures` 创建业务服务，调用功能 HTTP 包的 `Routes(service)`，由它通过 `Group.Bind` 绑定 DTO 处理函数，调用 `BuildNamed` 编译整组声明，将 `group.Routes` 交给现有挂载逻辑；构造失败携带模块、方法、路径和原始原因，所有钩子完成后 HTTP 服务才开始监听。普通 router 不执行 `Public` 认证策略，操作元数据由 bootstrap 显式接入中间件。认证服务应汇总声明后交给 `NewAuthenticated`。
 
 `config check` 验证配置加载和静态约束。模板的 bootstrap 测试另外覆盖离线路由装配和资源回滚，可通过框架仓库的 `scripts/verify-service.ps1` 执行。真实连接、探活和端口监听在目标环境启动时验证。
 
@@ -204,3 +208,7 @@ issuer、audience、key ID 和密钥集合，密钥与令牌不能提交到仓�
 设置 `METRICS_ENABLED=true` 或 `metrics_enabled: true` 后，`/metrics` 输出 HTTP 请求耗时直方图（按路由模板和方法分组，`_count` 为请求次数）、Go 运行时、进程 CPU/RSS 和已配置的 SQL/Redis 连接池统计。探针静默时仍计入请求指标。默认关闭，启用后应限制抓取网络。
 
 接口 ID DTO 使用 `id.ID`（如 `ID id.ID`），由 binding/Prepared 统一解析 JSON 字符串、query 和 params，无需业务再次规范化或检查整数精度。
+
+## 文件日志示例
+
+配置 `LOG_OUTPUT=file`、`LOG_DIR=logs`、`LOG_SPLIT=true`、`LOG_INTERVAL=daily` 后，日志写入实例目录下的 service.log、access.log 和 operation.log。可用 hourly 按小时轮换，空间隔仅按大小轮换。终端模式不配置分流和间隔。模板在 [加载配置](internal/bootstrap/config.go) 时编译 customer_reference 规则，只保留末四位。启动日志和操作采集共用策略，应用可在此处增加自己的字段。

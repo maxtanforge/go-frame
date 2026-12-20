@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,27 +10,11 @@ import (
 
 	auth "github.com/maxtanforge/go-frame/auth/http"
 	"github.com/maxtanforge/go-frame/auth/principal"
-	"github.com/maxtanforge/go-frame/http/endpoint"
-	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/respond"
-	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/stretchr/testify/require"
 )
 
-type account struct {
-	ID    string
-	Admin bool
-}
-type sendReq struct {
-	router.Meta `method:"POST" path:"/send" operationId:"message.send"`
-}
-type callbackReq struct {
-	router.Meta `method:"GET" path:"/callback" operationId:"message.callback"`
-}
-
-// The application owns its identity, permission decisions and public error codes.
 func TestMessagePolicies(t *testing.T) {
-	forbidden := errors.New("administrator required")
 	calls := 0
 	verify := func(_ context.Context, token string) (account, error) {
 		calls++
@@ -45,38 +27,9 @@ func TestMessagePolicies(t *testing.T) {
 			return account{}, principal.ErrUnauthenticated
 		}
 	}
-	admin := func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			actor, ok := auth.Identity[account](r.Context())
-			if !ok || !actor.Admin {
-				respond.WriteError(w, r, forbidden)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-	root := endpoint.NewGroup("/messages")
-	require.NoError(t, root.With(admin).RequireAuth().Bind(func(ctx context.Context, _ *sendReq) (string, error) {
-		actor, err := principal.Require(ctx)
-		return actor.ID, err
-	}))
-	require.NoError(t, root.Public().Bind(func(context.Context, *callbackReq) (string, error) { return "received", nil }))
-	group, err := root.Build()
-	require.NoError(t, err)
 	var events []respond.ErrorEvent
-	policy := &respond.ErrorPolicy{
-		MapError: func(err error) error {
-			if errors.Is(err, forbidden) {
-				return &httperror.Error{Status: 403, Code: 40301, Message: "没有发送权限"}
-			}
-			return err
-		},
-		OnError: func(_ context.Context, ev respond.ErrorEvent) { events = append(events, ev) },
-	}
-	api, err := router.NewAuthenticated(slog.New(slog.NewTextHandler(io.Discard, nil)), router.AuthenticatedOptions{
-		Router:       router.Options{Errors: policy, DisableHealthMount: true},
-		Groups:       []router.Group{group},
-		Authenticate: auth.WithIdentity(verify, func(id account) principal.Principal { return principal.Principal{ID: id.ID, Issuer: "accounts"} }),
+	api, err := messageAPI(slog.New(slog.DiscardHandler), verify, func(_ context.Context, ev respond.ErrorEvent) {
+		events = append(events, ev)
 	})
 	require.NoError(t, err)
 	for _, tc := range []struct {
@@ -108,9 +61,9 @@ func TestMessagePolicies(t *testing.T) {
 			require.Equal(t, "message.send", events[0].OperationID)
 			require.NotEmpty(t, events[0].TraceID)
 			if tc.status == 403 {
-				require.ErrorIs(t, events[0].Err, forbidden)
+				require.ErrorIs(t, events[0].Err, errForbidden)
 				require.Equal(t, 40301, events[0].Code)
-				require.NotContains(t, w.Body.String(), forbidden.Error())
+				require.NotContains(t, w.Body.String(), errForbidden.Error())
 			}
 		} else {
 			require.Empty(t, events)
@@ -118,32 +71,16 @@ func TestMessagePolicies(t *testing.T) {
 	}
 }
 
-// The portal permits one legacy header or one standard Bearer token.
-// It never silently chooses among conflicting credentials.
-func portalToken(r *http.Request) (string, error) {
-	legacy := r.Header.Values("Access-Token")
-	if len(legacy) == 0 {
-		return auth.Bearer(r)
-	}
-	if len(legacy) != 1 || len(r.Header.Values("Authorization")) != 0 || strings.Contains(legacy[0], ",") {
-		return "", &httperror.Error{Status: 400, Message: "凭据来源冲突"}
-	}
-	if strings.ContainsAny(legacy[0], " \t\r\n") {
-		return "", principal.ErrUnauthenticated
-	}
-	return legacy[0], nil
-}
 func TestPortalCredentialSources(t *testing.T) {
 	calls := 0
-	a, err := auth.New(auth.VerifyFunc(func(_ context.Context, raw string) (principal.Principal, error) {
+	h, err := optionalPage(auth.VerifyFunc(func(_ context.Context, raw string) (principal.Principal, error) {
 		calls++
 		if raw != "valid" {
 			return principal.Principal{}, principal.ErrUnauthenticated
 		}
 		return principal.Principal{ID: "1", Issuer: "accounts"}, nil
-	}), auth.Options{Extract: portalToken})
+	}), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
 	require.NoError(t, err)
-	h := a.Optional(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
 	for _, tc := range []struct {
 		bearer, legacy []string
 		status, checks int

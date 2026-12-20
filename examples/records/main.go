@@ -86,7 +86,7 @@ func runApplication(ctx context.Context, cfg appconfig.Config, lg *slog.Logger) 
 		record.Register(routes, record.Service{Repository: store, Transactions: store, IDs: ids}, audit.Actor{Kind: audit.System, ID: "records-example"})
 		return nil
 	}}
-	application, err := app.New(server.New(":"+cfg.HTTP.Port, routes), app.Options{
+	application, err := app.New(server.New("127.0.0.1:"+cfg.HTTP.Port, routes), app.Options{
 		Hooks: []app.Hook{db.Hook(), compose}, StartupTimeout: cfg.Lifecycle.StartupTimeout,
 		ShutdownTimeout: cfg.Lifecycle.ShutdownTimeout, ShutdownDelay: cfg.Lifecycle.ShutdownDelay,
 		CleanupReserve: cfg.Lifecycle.CleanupReserve, OnShutdown: func() { checker.SetReady(false) },

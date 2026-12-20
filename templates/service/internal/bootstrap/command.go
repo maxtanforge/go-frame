@@ -35,7 +35,7 @@ func Execute(ctx context.Context, args []string, out io.Writer, lookup func(stri
 			return startup.Run(ctx, startup.RunOptions[settings]{
 				Load: func() (settings, error) { loaded, err := loadSettings(args, lookup); return loaded.Value, err },
 				Logging: func(s settings) startup.LogSettings {
-					return startup.LogSettings{Service: s.Framework.Service, Log: s.Framework.Log}
+					return startup.LogSettings{Service: s.Framework.Service, Log: s.Framework.Log, Redaction: s.redaction}
 				},
 				Run: func(ctx context.Context, s settings, lg *slog.Logger) error {
 					ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)

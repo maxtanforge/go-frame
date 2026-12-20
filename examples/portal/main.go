@@ -68,7 +68,7 @@ func portal(lg *slog.Logger, p *redact.Policy) (http.Handler, []app.Hook, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	group, err := root.Build()
+	group, err := root.BuildNamed("reports")
 	if err != nil {
 		return nil, nil, err
 	}

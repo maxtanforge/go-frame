@@ -16,6 +16,10 @@ server: {
 
 [多入口回归](validation_test.go) 演示分页、即时导出和异步任务共享月份规则。使用指针区分缺失和显式 0，用 tags.Prepare 在任务入口执行同一 DTO 校验。匿名嵌入只复用纯字段组，绑定时检测重名并验证字段没有丢失。
 
-[认证用例](auth_test.go) 的 `portalToken` 演示在业务侧兼容旧 Access-Token。它只接受一种来源，拒绝重复凭据和冲突来源。默认提取器仍仅处理 Bearer。
+[认证装配](auth.go) 展示路由组、类型化账户、权限函数与统一错误映射。示例服务器没有账户后端，未挂载消息接口。[回归测试](auth_test.go) 注入验证器，覆盖公开回调、受保护请求和允许访客的页面。
+
+`portalToken` 演示在业务侧兼容旧 Access-Token。它只接受一种来源，拒绝重复凭据和冲突来源。默认提取器仍仅处理 Bearer。
 
 示例用 `app.RegisterModules` 注册报表路由，再由 app 管理服务器生命周期。访问 [/openapi.json](http://127.0.0.1:8080/openapi.json) 查看选定的预览与下载接口。示例主动公开文档，生产环境自行决定访问限制。
+
+这里使用 `BuildNamed("reports")`，使同一 API 前缀下的独立模块各有注册标识。[真实连接回归](../../http/site/upgrade_test.go) 使用固定测试握手，检查 WebSocket 升级和首帧通过共用端口。业务仍需验证代理、来源策略和连接排空。

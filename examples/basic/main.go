@@ -98,9 +98,16 @@ func runApplication(ctx context.Context, cfg appconfig.Config, lg *slog.Logger) 
 	if err != nil {
 		return err
 	}
-	routes := router.New(lg, router.Options{Timeout: cfg.HTTP.Timeout, Health: checker, QuietHealth: true})
-	greeting.Register(routes, greeting.Service{Prefix: "Hello"})
-	service := server.New(":"+cfg.HTTP.Port, routes)
+	group, err := greeting.Routes(greeting.Service{Prefix: "Hello"})
+	if err != nil {
+		return err
+	}
+	opts := router.Options{Timeout: cfg.HTTP.Timeout, Health: checker, QuietHealth: true}
+	routes, err := router.NewDeclared(lg, router.DeclaredOptions{Router: opts, Groups: []router.Group{group}})
+	if err != nil {
+		return err
+	}
+	service := server.New("127.0.0.1:"+cfg.HTTP.Port, routes)
 	application, err := app.New(service, app.Options{Hooks: hooks, StartupTimeout: cfg.Lifecycle.StartupTimeout, CleanupReserve: cfg.Lifecycle.CleanupReserve, ShutdownTimeout: cfg.Lifecycle.ShutdownTimeout, ShutdownDelay: cfg.Lifecycle.ShutdownDelay, OnShutdown: func() { checker.SetReady(false) }})
 	if err != nil {
 		return err

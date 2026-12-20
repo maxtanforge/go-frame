@@ -2,6 +2,7 @@ package greetinghttp
 
 import (
 	"example.com/service/internal/greeting"
+	"github.com/maxtanforge/go-frame/http/router"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -18,7 +19,11 @@ func TestGreetingModelHasNoTransportTags(t *testing.T) {
 }
 
 func TestHandler(t *testing.T) {
-	h, err := New(greeting.Service{Prefix: "Welcome"})
+	routes, err := Routes(greeting.Service{Prefix: "Welcome"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := router.NewDeclared(nil, router.DeclaredOptions{Routes: routes})
 	if err != nil {
 		t.Fatal(err)
 	}

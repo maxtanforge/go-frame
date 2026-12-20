@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	_ "time/tzdata" // Embed zone data for minimal deployment images.
 
 	"example.com/service/internal/bootstrap"
 	"github.com/maxtanforge/go-frame/app/command"

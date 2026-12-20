@@ -116,7 +116,7 @@ func runApplication(ctx context.Context, cfg applicationSettings, lg *slog.Logge
 		}
 		return Register(routes, service)
 	}}
-	application, err := app.New(server.New(":"+cfg.HTTP.Port, routes), app.Options{
+	application, err := app.New(server.New("127.0.0.1:"+cfg.HTTP.Port, routes), app.Options{
 		Hooks: []app.Hook{pool.Hook(), compose}, StartupTimeout: cfg.Lifecycle.StartupTimeout,
 		ShutdownTimeout: cfg.Lifecycle.ShutdownTimeout, ShutdownDelay: cfg.Lifecycle.ShutdownDelay, CleanupReserve: cfg.Lifecycle.CleanupReserve,
 		OnShutdown: func() { checker.SetReady(false) },

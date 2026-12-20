@@ -9,8 +9,17 @@ import (
 )
 
 func TestFeatureThroughFramework(t *testing.T) {
-	r := router.New(nil, router.Options{})
-	Register(r, Service{Prefix: "Hello"})
+	group, err := Routes(Service{Prefix: "Hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := router.NewDeclared(nil, router.DeclaredOptions{Groups: []router.Group{group}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Policies()) == 0 {
+		t.Fatal("catalog is empty")
+	}
 	for _, tc := range []struct {
 		body     string
 		status   int

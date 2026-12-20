@@ -28,6 +28,7 @@ func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowf
 		return nil, err
 	}
 	recorder, err := operationhttp.New(operation.NewSlogSink(lg), operationhttp.Options{
+		Redaction: s.redaction,
 		Request: operationhttp.RequestOptions{
 			Query: operationhttp.Disabled, Params: operationhttp.Disabled, Body: operationhttp.Disabled,
 		},

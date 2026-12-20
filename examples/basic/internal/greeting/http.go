@@ -1,37 +1,24 @@
 package greeting
 
 import (
-	"errors"
-	"net/http"
-	"strings"
-	"unicode/utf8"
-
-	"github.com/go-chi/chi/v5"
-	"github.com/maxtanforge/go-frame/http/request"
-	"github.com/maxtanforge/go-frame/http/respond"
+	"context"
+	"github.com/maxtanforge/go-frame/http/endpoint"
+	"github.com/maxtanforge/go-frame/http/router"
 )
 
 type createRequest struct {
-	Name string `json:"name"`
+	router.Meta `method:"POST" path:"/greetings" operationId:"greeting.create" summary:"Create a greeting"`
+	Name        string `json:"name" input:"trim" v:"required,max=80" label:"姓名"`
 }
 
-func (r createRequest) Validate() error {
-	if strings.TrimSpace(r.Name) == "" || utf8.RuneCountInString(r.Name) > 80 {
-		return errors.New("name must contain 1–80 characters")
+// Routes compiles this feature's DTO once. The quickstart keeps its existing URL.
+func Routes(service Greeter) (router.Group, error) {
+	root := endpoint.NewGroup("").WithoutVersion()
+	err := root.Bind(func(ctx context.Context, in *createRequest) (Greeting, error) {
+		return service.Greet(ctx, in.Name)
+	})
+	if err != nil {
+		return router.Group{}, err
 	}
-	return nil
-}
-
-// Register wires feature routes. Consumers can call this inside a protected chi
-// group to apply their authentication middleware without changing the feature.
-// This minimal example uses DecodeJSON; see templates/service and
-// examples/business for typed binding, request DTOs and response view objects.
-func Register(r chi.Router, service Greeter) {
-	r.Post("/greetings", respond.Adapter(func(w http.ResponseWriter, r *http.Request) (any, error) {
-		input, err := request.DecodeJSON[createRequest](w, r)
-		if err != nil {
-			return nil, err
-		}
-		return service.Greet(r.Context(), input.Name)
-	}))
+	return root.BuildNamed("greeting")
 }

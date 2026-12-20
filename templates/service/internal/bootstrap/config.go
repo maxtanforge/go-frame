@@ -8,9 +8,11 @@ import (
 	"github.com/maxtanforge/go-frame/config"
 	"github.com/maxtanforge/go-frame/config/loader"
 	"github.com/maxtanforge/go-frame/http/request"
+	"github.com/maxtanforge/go-frame/telemetry/redact"
 )
 
 type settings struct {
+	redaction      *redact.Policy
 	Framework      runtimeSettings  `config:"framework"`
 	Host           string           `config:"host" env:"LISTEN_HOST"`
 	Greeting       greetingSettings `config:"greeting"`
@@ -87,5 +89,11 @@ func loadSettings(args []string, lookup func(string) (string, bool)) (config.Res
 	if err != nil {
 		return config.Result[settings]{}, err
 	}
-	return inputs.Load()
+	loaded, err := inputs.Load()
+	if err != nil {
+		return loaded, err
+	}
+	// Compile once and apply the same application policy before both sinks.
+	loaded.Value.redaction, err = redact.New(redact.Rule{Path: "customer_reference", Suffix: 4})
+	return loaded, err
 }
