@@ -5,6 +5,8 @@
 日常改动通过 PR 合入 `dev`。准备发布时将验证过的 `dev` 合入 `main`。
 普通分支推送不会触发 Release。
 
+当前最低 Go 版本为 1.27.5。PR 检查覆盖 Windows、Linux race、独立消费、fuzz 和公开库 API 对比。发布工作流在标签验证和构建前复用[集成与依赖检查](../.github/workflows/integration.yml)。检查失败时先处理失败项，再继续发布。
+
 以根目录 `VERSION` 为版本声明。调整版本时同步服务模板依赖和文档声明，
 并在[更新日志](../CHANGELOG.md)添加非空的 `## [vMAJOR.MINOR.PATCH]` 条目。
 由[版本一致性检查](verification.md#发布一致性)核对。

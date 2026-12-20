@@ -6,13 +6,14 @@
 
 | 包 | 业务项目可以复用的能力 |
 |---|---|
-| [endpoint](../http/endpoint/README.md) 与 [router](../http/router/README.md) | 默认 v1、多级路由组、Meta 声明、按阶段注入函数、校验后拦截、内部快照和按操作 ID 选取的公开描述 |
+| [endpoint](../http/endpoint/README.md) 与 [router](../http/router/README.md) | 默认 v1、多级路由组、Meta 声明、独立组标识、按阶段注入函数、校验后拦截、内部快照和按操作 ID 选取的公开描述 |
 | [openapi](../http/openapi/README.md) | 显式选取已编译操作，生成 OpenAPI 3.1 JSON |
-| [app](../app/README.md) 与 [middleware](../http/middleware/README.md) | 模块注册与依赖顺序，限流和在途防重 |
+| [app](../app/README.md) 与 [middleware](../http/middleware/README.md) | 模块注册与依赖顺序，服务实例所有权检查、限流和在途防重 |
 | [binding](../http/binding/README.md) 与 [数据库](../database/README.md) | 有界临时文件、显式共享 SQL 事务和提交后结果 |
+| [sqllog](../database/sqllog/README.md) | 原生 SQL 执行器慢调用和失败记录，不含语句与参数。迭代及 Scan 错误由调用方处理 |
 | [OTel](../telemetry/otel/README.md) | 关联请求、SQL 和缓存操作的客户端跨度 |
 | [site](../http/site/README.md) | 同端口 API、健康检查、站点和 WebSocket 分流 |
-| [redact](../telemetry/redact/README.md) 与 [logger](../telemetry/logger/README.md) | 结构化字段规则、操作快照、分类文件和时间轮换 |
+| [redact](../telemetry/redact/README.md) 与 [logger](../telemetry/logger/README.md) | 结构化字段规则、操作快照、通过 LOG_SPLIT 分流文件和时间轮换 |
 | [auth](../auth/http/README.md) 与 [respond](../http/respond/README.md) | 业务身份、专用资源授权、错误映射与终态观察、流式文件 |
 | [request](../http/request/README.md) | 显式空值、数字、字符串和时间策略，默认严格解码 |
 | [分页](../pagination/README.md) 与 [Ent](../database/ent/README.md) | 分组策略、已绑定窗口、Page 与 Slice 转换、游标分页与分批遍历、提交成功后返回值 |
@@ -59,9 +60,11 @@
 
 ## HTTP 入口与响应
 
+新模块从 [第一个接口](business-integration.md#第一个接口) 开始。对接已有 http.Handler 或特殊协议时再使用低层适配器。
+
 每条请求链使用一个框架 router。认证服务在启动时汇总功能模块的路由声明，`NewAuthenticated` 先匹配方法和路径，再执行认证。GET 和 HEAD 单独声明。只注册 GET 时，对应的 HEAD 返回 405 和 `Allow: GET`。公开健康端点时需同时声明两种方法。认证主体来自请求 context，业务用例负责资源级授权。[路由与认证](../http/router/README.md)
 
-普通入口在启动时编译 binding，请求到达后完成解码和字段校验。业务回调可通过 `MapError` 映射错误，`httperror.Error.Message` 对客户端公开，`Err` 保存内部原因。字段错误、取消、超时与响应已提交时的处理见[输入输出与失败契约](architecture.md#输入输出与失败契约)。
+普通入口由 endpoint.Group 在启动时完成输入与校验编译，请求到达后完成解码和字段校验。业务回调可通过 `MapError` 映射错误，`respond.Messages` 配置框架默认消息，`httperror.Error.Message` 对客户端公开，`Err` 保存内部原因。字段错误、取消、超时与响应已提交时的处理见[输入输出与失败契约](architecture.md#输入输出与失败契约)。
 
 普通 API 与 SSE 共用服务时，可关闭全局路由超时，单独为普通 API 组设置 `middleware.Deadline`。SSE 还需检查服务端写超时，使用请求 context 管理断开和心跳；首次提交响应后只能继续流式输出或结束传输。[HTTP 服务](../http/server/README.md) · [流式协议示例](../examples/protocols/README.md)
 
@@ -79,6 +82,6 @@
 
 ## 日志、指标与追踪边界
 
-`RedactPath` 选中的请求在访问与操作记录中使用路由模板，并省略路径参数。指标使用有界的 `RequestEvent.Route` 和 `MetricMethod`；`OnRequest` 同步执行。操作事件另行配置参数采集，recorder 默认采集，服务模板只对显式启用的业务路由记录操作，参数采集由各接口按白名单开启。正常完成的健康探针可通过 `QuietHealth` 静默，中止、取消或超时仍保留已提交的状态。[访问日志](../http/middleware/README.md) · [操作事件](../telemetry/operation/README.md)
+`RedactPath` 选中的请求在访问与操作记录中使用路由模板，并省略路径参数。指标使用有界的 `RequestEvent.Route` 和 `MetricMethod`；`OnRequest` 同步执行。操作事件另行配置参数采集，recorder 默认关闭 query、params 和 body 采集，服务模板只对显式启用的业务路由记录操作，参数采集由各接口按白名单开启。正常完成的健康探针可通过 `QuietHealth` 静默，中止、取消或超时仍保留已提交的状态。[访问日志](../http/middleware/README.md) · [操作事件](../telemetry/operation/README.md)
 
 请求关联 ID 通过 context 和响应头传播。默认生成器使用进程共享的节点 0，服务模板按 `ID_NODE` 创建生成器，多副本须分配不同节点。业务可用 `trace.WithSnowflake` 共用已有生成器。生成失败时 router 记录原因，默认返回通用 JSON 500。W3C 追踪另由 OTel 适配器包裹 router，并通过路由中间件补全模板。应用拥有 provider 和 exporter，须在关闭日志前完成 flush 和 shutdown。[请求关联](../telemetry/trace/README.md) · [标准追踪](../telemetry/otel/README.md)

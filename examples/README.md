@@ -6,7 +6,7 @@
 
 | 目标 | 从哪里开始 | 读完或运行后应掌握什么 |
 | --- | --- | --- |
-| 理解并运行一个 HTTP 服务 | [basic/main.go](basic/main.go) | 配置、路由、健康检查与生命周期如何显式装配；不配置 SQL/Redis 也能启动 |
+| 理解并运行一个 HTTP 服务 | [basic/main.go](basic/main.go) | 从 [DTO 和处理函数](basic/internal/greeting/http.go) 到路由组、健康检查和生命周期，无需 SQL 或 Redis |
 | 创建自己的业务工程 | [templates/service](../templates/service/README.md) | 复制独立 module，调整模块路径和依赖版本，在 bootstrap 装配按功能组织的业务 |
 | 参考完整业务实现 | [business](business/README.md) → [运行步骤](business/RUNNING.md) | 五个分类 CRUD 入口，以及 DTO、VO、Handler、Service、Store、权限与事务的职责 |
 

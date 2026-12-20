@@ -13,7 +13,7 @@
 | 接口文档 | [http/openapi](../http/openapi/README.md) |
 | DTO 路由和同仓站点 | [http/endpoint](../http/endpoint/README.md)、[http/site](../http/site/README.md) |
 | 请求与响应 | [http/request](../http/request/README.md)、[http/binding](../http/binding/README.md)、[http/respond](../http/respond/README.md)、[http/httperror](../http/httperror/README.md)、[http/client](../http/client/README.md) |
-| SQL 与审计 | [database](../database/README.md)、[database/mysql](../database/mysql)、[database/postgres](../database/postgres)、[database/ent](../database/ent/README.md)、[database/query](../database/query/README.md)、[database/audit](../database/audit/README.md)、[database/audit/principal](../database/audit/principal) |
+| SQL 与审计 | [database](../database/README.md)、[database/sqllog](../database/sqllog/README.md)、[database/mysql](../database/mysql)、[database/postgres](../database/postgres)、[database/ent](../database/ent/README.md)、[database/query](../database/query/README.md)、[database/audit](../database/audit/README.md)、[database/audit/principal](../database/audit/principal) |
 | Redis、缓存与租约 | [redis](../redis/README.md)、[cache](../cache/README.md)、[cache/memory](../cache/memory)、[cache/redis](../cache/redis)、[lock/redis](../lock/redis/README.md) |
 | 运行支撑 | [concurrency](../concurrency/README.md)、[schedule](../schedule/README.md)、[health](../health/README.md) |
 | 身份认证 | [auth/principal](../auth/principal/README.md)、[auth/token](../auth/token/README.md)、[auth/http](../auth/http/README.md) |
@@ -26,6 +26,7 @@
 
 | 导入路径后缀 | 声明的包名 | 建议写法 |
 |---|---|---|
+| `database/sqllog` | `sqllog` | `"github.com/maxtanforge/go-frame/database/sqllog"` |
 | `http/openapi` | `openapi` | `"github.com/maxtanforge/go-frame/http/openapi"` |
 | `http/endpoint` | `endpoint` | `"github.com/maxtanforge/go-frame/http/endpoint"` |
 | `http/site` | `site` | `"github.com/maxtanforge/go-frame/http/site"` |
@@ -45,5 +46,7 @@
 | `app/config/redis` | `redis` | `redisconf "github.com/maxtanforge/go-frame/app/config/redis"` |
 
 实际签名可使用 `go doc github.com/maxtanforge/go-frame/<组件路径>` 查看。
+
+HTTP 接入以 [endpoint.Group](../http/endpoint/README.md) 为起点。[respond.Messages](../http/respond/README.md) 提供可选的默认消息表。[config.Source.EnvKeys](../config/loader/README.md) 用于检查键集合已知的配置来源。
 
 分页接入从 [pagination.Policy](../pagination/README.md) 和 [Group.Pagination](../http/endpoint/README.md) 开始。生成接口说明时使用 [Declared.Describe](../http/router/README.md) 选择可公开的声明。

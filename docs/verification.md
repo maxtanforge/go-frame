@@ -31,7 +31,7 @@ golangci-lint 以钉住版本 `go run github.com/golangci/golangci-lint/v2/cmd/g
 ## 迭代冒烟与测量
 
 `-Changed` / `--changed` 比较当前工作区与 HEAD，包含暂存、未暂存和未忽略的新文件，
-测试修改的包及其传递反向依赖（包括测试导入），随后仍执行全模块 vet/build。
+测试修改的包及其传递反向依赖（包括测试导入），同时运行 `internal/architecture`，随后仍执行全模块 vet/build。
 重命名同时考虑旧路径和新路径；非 Go 文件变动、删除整个包、独立模板 module 或无法确定范围时，
 保守回退为根模块全量测试。它只针对当前平台/构建标签，不检查已经提交的分支差异。
 与 `-Race` / `--race` 同用时，依赖图查询也启用 `-race`，纳入 race 条件编译文件中的导入。
@@ -63,6 +63,16 @@ go run ./scripts/release-check --tag
 分支、标签、GitHub Release 和发布后的消费验收见[版本发布](releases.md)。
 
 ## 现有外部 CI 接入
+
+[合并验证](../.github/workflows/verify.yml) 在 Linux 运行 race、消费工程、API 对比和两个有时间上限的 fuzz 目标，在 Windows 执行 PowerShell 验证与消费测试。[独立集成任务](../.github/workflows/integration.yml) 由合并和发布工作流共用。MySQL、PostgreSQL、Redis 使用临时服务，故障恢复测试通过本地代理切断连接。任务检测测试跳过并失败退出。依赖检查使用固定版本 govulncheck。模块告警和可达调用要分别看待。
+
+本地可单独复现两个 fuzz 目标。
+
+```sh
+go test ./http/request -run '^$' -fuzz '^FuzzPreparedJSON$' -fuzztime 15s
+go test ./config/yaml -run '^$' -fuzz '^FuzzScalarSource$' -fuzztime 15s
+```
+
 
 如需接入外部 CI，可直接调用统一脚本。以下命令分别适用于 Linux 和 Windows 环境：
 
@@ -152,13 +162,17 @@ go run ./scripts/consumer --repo . --mode remote --version (Get-Content VERSION 
 
 ## 基准测量什么
 
+对比路由开销时固定 Go 版本、机器、日志输出和处理器，至少执行三次并比较中位数。两套路由基准的响应和日志开销不同，分别比较各自的前后变化。
+
 ```sh
-go test ./concurrency ./telemetry/logger -run '^$' -bench . -benchmem -benchtime=1s -count=5
+go test ./concurrency ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem -benchtime=1s -count=5
 ```
 
 | 基准 | 每次操作与边界 |
 |---|---|
 | Map/sequential、workers_1、workers_8 | 处理固定 256 个整数；回调仅做乘法，用于衡量调度和分配开销，不代表网络 I/O 加速比 |
+| AuthenticatedDeclaredPublicRoute | 认证路由器中的公开路由，返回 204，包含创建 `httptest.NewRecorder` 和访问日志，不执行凭据验证 |
+| JSONRoute/Chi、JSONRoute/Protected | 相同 JSON 处理函数和可复用写入器，日志丢弃。受保护路由用固定验证器，不含实际凭据校验或数据库耗时 |
 | Limiter/parallel_capacity_* | 并发申请、立即释放一个许可；无业务工作和等待队列长度保证 |
 | LogWrite/discard | 并发 JSON slog 编码后写入 io.Discard；预热一次排除时区初始化 |
 | LogWrite/file | 相同记录写入临时目录的受管理文件，包含锁竞争、系统调用和偶发轮转；关闭压缩，保留一个归档 |
@@ -193,6 +207,8 @@ go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
 
 基准使用相同 DTO、分页查询、处理函数和响应写入，包含 httptest 请求与记录器开销。SQLite 测试使用独立模块，标准库 database/sql 不含驱动，测试驱动不会进入框架依赖。它检查本地文件库中的事务可见性，生产方言和隔离级别需另测。
 
-比较脚本要求 apidiff 在 PATH 内，也可用 -ApiDiff 传可执行文件绝对路径。脚本从本地 Git 标签导出源码，与当前工作目录分别生成模块 API，在临时目录保留结果。命令输出供审阅，不判定业务行为兼容性。
+比较脚本要求 apidiff 在 PATH 内，也可用 -ApiDiff 传可执行文件绝对路径。脚本从本地 Git 标签导出源码，与当前工作目录分别生成模块 API，在临时目录保留结果。默认仅输出差异。传入 `-CheckLibrary` 时，正式库的不兼容导出变化会使脚本失败。示例差异继续输出，分页构造方式、Redis 命名空间等行为兼容性需单独核对。
+
+推送 dev 或对 dev、main 发起 PR 时，[候选版本检查](../.github/workflows/verify.yml) 运行 Linux race、独立 SQLite、模板生成和 v0.2.7 API 比较。完整 verify 包含独立 SQLite，快速 Changed 模式跳过。`./scripts/verify.ps1 -Consumer` 或 `sh scripts/verify.sh --consumer` 还会在临时服务副本内生成 orders 并验证。固定版本模板验证不运行本地生成器。
 
 从仓库根目录运行 `go test ./http/openapi ./examples/portal` 验证文档选择、分页、转换、表单、文件及路由。执行 `go test ./http/middleware ./app ./telemetry/otel ./examples/protocols` 覆盖流量、模块依赖、调用链路和暂存文件清理。独立 SQLite 模块另测重复请求、事务回滚及游标导出。

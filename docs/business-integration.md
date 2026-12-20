@@ -1,5 +1,39 @@
 # 业务接入顺序
 
+## 第一个接口
+
+以列表为例。一个模块可以把多个方法放在同一个 Handler 中。请求、响应结构放在模块的 model 目录，存储接口由使用它的服务定义。
+
+```go
+type ListReq struct {
+    router.Meta `method:"GET" path:"/list" operationId:"item.list" summary:"查询商品"`
+    pagination.Input
+    Keyword string `query:"keyword" input:"trim,empty=omit" v:"max=80"`
+}
+
+func routes(h *Handler, audit func(http.Handler) http.Handler) (router.Group, error) {
+    root := endpoint.NewGroup("/api")
+    items := root.Group("/items").Name("商品").Use(audit)
+    if err := items.Bind(h.List); err != nil {
+        return router.Group{}, err
+    }
+    return root.BuildNamed("items")
+}
+```
+
+处理方法签名为 `List(context.Context, *ListReq) (ListVO, error)`。请求 `GET /api/items/v1/list?keyword=pen&current=1&size=20` 后，方法可通过 `in.Window()` 取已校验的窗口。把组加入 `router.DeclaredOptions.Groups`，需要认证时改用 `router.AuthenticatedOptions.Groups`，并提供验证器。操作 ID 是稳定标识，页面文案可以独立修改。
+
+| 要解决的问题 | 使用位置 |
+|---|---|
+| 在解码前限制流量或检查请求头 | 路由组 Use / UseAt，参数是中间件函数 |
+| 访问已校验的 DTO 或提前返回 | Intercept，返回值与方法签名一致，最多调用一次 next |
+| 映射领域错误码 | 服务统一设置 Errors.MapError，公开文案交给应用 |
+| 按接口记录操作或导出文档 | 声明 operationId，显式选择记录字段和公开操作 |
+
+可运行的 [最小接口](../examples/basic/internal/greeting/http.go) 为保留原有 URL 显式关闭版本。新模块默认 v1。更多输入规则见 [请求解码](../http/request/README.md)。
+
+## 装配顺序
+
 业务代码采用 feature/service/store 分工，入口显式持有配置、日志、连接池与后台服务。
 以下是一条推荐接入路径；可执行例子保留在各自包，按需组合，不强迫每个业务引入所有驱动。
 
