@@ -1,0 +1,5 @@
+# Keep gofmt and Unix scripts deterministic on Windows checkouts.
+*.go text eol=lf
+*.sh text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf

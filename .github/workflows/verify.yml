@@ -21,8 +21,14 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - shell: pwsh
-        run: ./scripts/verify.ps1 -Consumer
+      - name: Test framework and SQLite transactions
+        shell: pwsh
+        run: ./scripts/verify.ps1
+      - name: Build service template and generated module
+        shell: pwsh
+        run: ./scripts/verify-service.ps1
+      - name: Test independent consumers on a fresh runner
+        run: go run ./scripts/consumer --repo . --mode workspace --network --budget 10m
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -41,7 +47,19 @@ jobs:
             go.sum
             examples/transactions/sqlitetest/go.sum
       - name: Test framework and SQLite transactions
-        run: sh scripts/verify.sh --race --consumer
+        shell: bash
+        run: |
+          set -eo pipefail
+          sh scripts/verify.sh --race 2>&1 | tee "$RUNNER_TEMP/verify.log" || {
+            awk '$1 == "---" && $2 == "FAIL:" && $3 ~ /^Test[A-Za-z0-9_\/]+$/ { print "::error::Failed test " $3 }
+              $1 == "FAIL" && $2 ~ /^github.com\/maxtanforge\/go-frame\// { print "::error::Failed package " $2 }
+              $1 ~ /^[a-zA-Z0-9_\/-]+\.go:[0-9]+:/ { print "::error::Check source location " $1 }' "$RUNNER_TEMP/verify.log"
+            exit 1
+          }
+      - name: Build service template and generated module
+        run: sh scripts/verify-service.sh
+      - name: Test independent consumers on a fresh runner
+        run: go run ./scripts/consumer --repo . --mode workspace --network --race --budget 10m
       - name: Fuzz bounded request and configuration parsers
         run: |
           go test ./http/request -run '^$' -fuzz '^FuzzPreparedJSON$' -fuzztime 15s

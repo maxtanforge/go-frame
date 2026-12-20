@@ -115,6 +115,8 @@ runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译�
 go run ./scripts/consumer --repo . --mode workspace
 ```
 
+临时 CI 节点把框架、模板和独立消费分开验证。消费步骤显式加 `--network` 允许下载缺失依赖，模板副本在预热后仍执行离线检查。
+
 默认工作区模式离线运行，依赖需已缓存；仅临时业务工程使用本地 replace。
 不会连接数据库或监听端口，也不会修改系统 Go 配置、Git 和模板源文件。
 JSON 验收报告写入 stdout，步骤进度写入 stderr；模式、解析版本和各项状态分别记录。
