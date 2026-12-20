@@ -271,7 +271,7 @@ func (i *Issuer) Issue(ctx context.Context, p principal.Principal) (Result, erro
 		return Result{}, err
 	}
 	if len(payload) > MaxPayloadBytes {
-		return Result{}, ErrInvalid
+		return Result{}, errors.New("token: issuance payload exceeds size limit")
 	}
 	signed, err := i.signer.Sign(payload)
 	if err != nil {

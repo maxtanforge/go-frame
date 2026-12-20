@@ -572,3 +572,16 @@ func TestZeroEncryptionKeyRejected(t *testing.T) {
 		t.Fatal("all-zero verifier encryption key accepted")
 	}
 }
+
+func TestIssueOversizedClaimsAreNotRejectedCredentials(t *testing.T) {
+	i, _, _ := fixture(t)
+	// JSON escaping may expand printable identity fields past the payload limit.
+	i.issuer = strings.Repeat("&", 256)
+	i.audience = strings.Repeat("&", 256)
+	_, err := i.Issue(t.Context(), principal.Principal{
+		ID: strings.Repeat("&", 128), Name: strings.Repeat("&", 128),
+	})
+	if err == nil || errors.Is(err, principal.ErrUnauthenticated) {
+		t.Fatalf("expected an issuance error unrelated to credential verification, got %v", err)
+	}
+}
