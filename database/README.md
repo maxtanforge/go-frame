@@ -37,7 +37,7 @@ MySQL 导入 `database/mysql`，调用 `mysql.Open(mysql.Options{DSN: ..., Pool:
 - PostgreSQL 使用 pgx 的标准 `database/sql` 适配，支持 PostgreSQL URL 和 keyword DSN，参数占位符为 `$1`、`$2`。未在 DSN 指定的配置遵循 pgx 默认规则，包括 PG 环境变量、service 文件和密码文件；部署时显式管理这些配置来源及 TLS 设置。适配器要求非空 DSN。
 - 框架不改写 SQL，也不统一方言、数据类型、隔离级别支持或数据库迁移。`WithTx` 负责成功提交、错误/恐慌/协程退出回滚；回调不可自行提交或回滚。
 - 构造错误不携带原始 DSN 或驱动解析错误，避免暴露凭据。运行时查询/连接错误保留驱动语义，业务仍需控制日志和对外错误内容。
-- 安全 SQL 日志（慢操作与错误脱敏、不输出 SQL 与参数）目前仅 [database/ent](ent/README.md) 的驱动装饰器提供；`SQLDB()` 直连与 `WithTx` 路径不经过任何框架日志装饰。直连业务需要 SQL 审计时自行包装 `driver.Connector`，或接入 Ent；框架暂不提供通用 SQL 日志装饰器（待真实消费者驱动，见路线图）。
+- 原生 SQL 显式使用 [sqllog.New](sqllog/README.md) 包装连接池或当前事务，Ent 使用 [驱动装饰器](ent/README.md)。两者共用慢操作和失败记录策略。原始 SQLDB 和 WithTx 保持原有行为。
 
 默认池上限为 25 个连接，最多 5 个空闲连接（不超过连接上限），空闲寿命 5 分钟，总寿命 30 分钟。零值使用默认值；负数和空闲上限超过总上限会报错。多实例部署时应根据数据库连接预算设置每实例上限。
 
