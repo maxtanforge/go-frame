@@ -191,3 +191,9 @@ stop ordering. A Group does not infer those relationships.
 Task 停机后仅将直接取消或单条 `Unwrap() error` 链最终指向
 `context.Canceled` 的错误视为正常完成。复合错误（包括只有取消的 errors.Join）
 和 `PanicError` 始终保留，避免吞掉清理失败与 panic 栈；自定义 Is 匹配不用于此归一化。
+
+服务组共享同一个子组时，每轮收集关闭或排空错误只遍历该子组一次。错误路径采用首次到达的成员名，重复调用 Close 仍能取得缓存的错误。
+
+## 业务模块装配
+
+`app.RegisterModules` 先检查每个 `Module.Hook` 的名称和 DependsOn 依赖，按依赖顺序调用 Register，返回可直接交给 `app.New` 的 hooks。仅声明路由时只需 Hook.Name 和 Register。注册步骤只修改新建的装配对象，失败后丢弃未完成的对象。需要释放的资源在 Start 获取、Stop 释放，以沿用启动回滚和逆序关闭。见 [portal](../examples/portal/main.go)。
