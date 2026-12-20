@@ -27,7 +27,10 @@ type Options struct {
 }
 
 // Adapter is immutable and safe for concurrent use. Construct with New.
-type Adapter struct{ options []otelhttp.Option }
+type Adapter struct {
+	options []otelhttp.Option
+	tracer  trace.Tracer
+}
 
 // New validates options and assembles the otel HTTP transport adapter.
 func New(o Options) (*Adapter, error) {
@@ -46,7 +49,7 @@ func New(o Options) (*Adapter, error) {
 	if o.Propagator == nil {
 		o.Propagator = propagation.TraceContext{}
 	}
-	return &Adapter{options: []otelhttp.Option{otelhttp.WithTracerProvider(safeProvider{TracerProvider: o.TracerProvider}), otelhttp.WithMeterProvider(o.MeterProvider), otelhttp.WithPropagators(o.Propagator)}}, nil
+	return &Adapter{tracer: o.TracerProvider.Tracer("github.com/maxtanforge/go-frame/telemetry/otel"), options: []otelhttp.Option{otelhttp.WithTracerProvider(safeProvider{TracerProvider: o.TracerProvider}), otelhttp.WithMeterProvider(o.MeterProvider), otelhttp.WithPropagators(o.Propagator)}}, nil
 }
 
 // Handler wraps the entire router, outside access logging, so all middleware

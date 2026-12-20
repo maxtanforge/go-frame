@@ -67,3 +67,5 @@ connection/time limits and cleanup. `Adapter.Transport(nil)` follows official
 otelhttp behavior and uses `http.DefaultTransport`; use WrapTransport for owned
 framework clients. Decorators with additional owned resources must arrange their
 own lifecycle cleanup.
+
+`adapter.TraceDependency(ctx, "sql.orders.status", fn)` 或 `adapter.TraceDependency(ctx, "cache.orders.read", fn)` 在当前请求下记录客户端跨度。将回调收到的子 context 传给数据库或缓存。名称使用固定低基数标识，禁止拼接业务 ID、SQL、缓存键或凭证。适配器仅标记失败状态，不记录错误原文。panic 会继续传播。见[依赖调用示例](../../examples/observability/dependencies.go)。

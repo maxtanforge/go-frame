@@ -75,3 +75,5 @@ making database/Redis core packages depend on OpenTelemetry.
 示例同时装配请求延迟指标:`metricotel.NewRequestRecorder` 把每次观测双写进本地定桶直方图与 otel 导出,`/metrics` 返回 Prometheus 文本格式供网关抓取;标签只用路由模板与标准方法。
 
 v0.1.3 示例的 `/metrics` 同时输出请求延迟和 Go 运行时/进程资源指标。连接池可通过 `metric.SQLPool`、`metricredis.Pool` 在启动装配时注册；见 telemetry/metric 文档。资源指标不自动接入本示例的 OTel stdout 导出器。
+
+[dependencies.go](dependencies.go) 演示请求内缓存读取和 SQL 查询如何关联父跨度。用 `go test ./examples/observability ./telemetry/otel` 检查缓存命中、回源和错误状态，无需启动外部服务。
