@@ -53,3 +53,22 @@ func (d *DB) WithTx(ctx context.Context, opts *sql.TxOptions, fn func(*sql.Tx) e
 	}
 	return nil
 }
+
+// WithTxResult returns the result only once the database confirms the commit.
+// Return detached values, never the live transaction or rows that depend on it.
+// Pass tx explicitly to participating functions; only the owner commits.
+func WithTxResult[R any](ctx context.Context, db *DB, opts *sql.TxOptions, fn func(*sql.Tx) (R, error)) (R, error) {
+	var zero, result R
+	if fn == nil {
+		return zero, errors.New("database: transaction callback is required")
+	}
+	err := db.WithTx(ctx, opts, func(tx *sql.Tx) error {
+		var err error
+		result, err = fn(tx)
+		return err
+	})
+	if err != nil {
+		return zero, err
+	}
+	return result, nil
+}

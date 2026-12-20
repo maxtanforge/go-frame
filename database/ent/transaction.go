@@ -66,3 +66,21 @@ func WithTx[T Transaction](ctx context.Context, begin func(context.Context) (T, 
 	committed = err == nil
 	return err
 }
+
+// WithTxResult returns a snapshot only after WithTx confirms the commit.
+// The callback must not commit, roll back or retain the transaction.
+func WithTxResult[T Transaction, R any](ctx context.Context, begin func(context.Context) (T, error), fn func(T) (R, error)) (R, error) {
+	var zero, result R
+	if fn == nil {
+		return zero, errors.New("entdb: transaction callback must not be nil")
+	}
+	err := WithTx(ctx, begin, func(tx T) error {
+		var err error
+		result, err = fn(tx)
+		return err
+	})
+	if err != nil {
+		return zero, err
+	}
+	return result, nil
+}

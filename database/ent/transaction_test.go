@@ -183,3 +183,61 @@ func TestWithTxPanicAndGoexit(t *testing.T) {
 		require.Zero(t, tx.commits)
 	})
 }
+
+func TestWithTxResultCommitBoundary(t *testing.T) {
+	failure := errors.New("failure")
+	for _, stage := range []string{"success", "callback", "commit", "cancel", "begin", "nil"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			tx := &testTx{}
+			begins, calls := 0, 0
+			begin := func(context.Context) (*testTx, error) {
+				begins++
+				if stage == "begin" {
+					return nil, failure
+				}
+				return tx, nil
+			}
+			cb := func(*testTx) (int, error) {
+				calls++
+				switch stage {
+				case "callback":
+					return 42, failure
+				case "commit":
+					tx.commitErr = failure
+				case "cancel":
+					cancel()
+				}
+				return 42, nil
+			}
+			if stage == "nil" {
+				cb = nil
+			}
+			got, err := entdb.WithTxResult(ctx, begin, cb)
+			if stage == "success" {
+				require.NoError(t, err)
+				require.Equal(t, 42, got)
+				require.Equal(t, 1, tx.commits)
+				require.Zero(t, tx.rollbacks)
+				return
+			}
+			require.Error(t, err)
+			require.Zero(t, got)
+			switch stage {
+			case "nil":
+				require.Zero(t, begins)
+			case "cancel":
+				require.ErrorIs(t, err, context.Canceled)
+			default:
+				require.ErrorIs(t, err, failure)
+			}
+			if stage == "nil" || stage == "begin" {
+				require.Zero(t, calls)
+			} else {
+				require.Equal(t, 1, calls)
+				require.Equal(t, 1, tx.rollbacks)
+			}
+		})
+	}
+}

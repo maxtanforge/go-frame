@@ -1,0 +1,57 @@
+package transactionexample
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/maxtanforge/go-frame/database"
+	"github.com/maxtanforge/go-frame/examples/transactions/internal/delivery"
+	"github.com/maxtanforge/go-frame/examples/transactions/internal/residency"
+)
+
+// Checkout applies one transition and records its recipients atomically.
+// A separate worker scans pending rows. Retrying a send never repeats checkout.
+func Checkout(ctx context.Context, db *database.DB, stayID, eventID string, targets []string) error {
+	if stayID == "" || eventID == "" || len(targets) == 0 {
+		return errors.New("incomplete checkout")
+	}
+	return db.WithTx(ctx, nil, func(tx *sql.Tx) error {
+		return CheckoutInTx(ctx, tx, stayID, eventID, targets)
+	})
+}
+
+// CheckoutInTx joins the caller's transaction without opening a second pool
+// connection. The owner must propagate any error and decide commit or rollback.
+func CheckoutInTx(ctx context.Context, tx *sql.Tx, stayID, eventID string, targets []string) error {
+	if tx == nil || stayID == "" || eventID == "" || len(targets) == 0 {
+		return errors.New("incomplete checkout")
+	}
+	if err := residency.End(ctx, tx, stayID); err != nil {
+		return err
+	}
+	for _, target := range targets {
+		if target == "" {
+			return errors.New("empty target")
+		}
+		if err := delivery.Enqueue(ctx, tx, delivery.Key{EventID: eventID, Target: target}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckoutAndSignal wakes a worker only after commit. A nonempty returned ID
+// confirms the write even if the wake-up failed. The outbox remains authoritative.
+func CheckoutAndSignal(ctx context.Context, db *database.DB, stayID, eventID string, targets []string, wake func(context.Context, string) error) (string, error) {
+	if wake == nil {
+		return "", errors.New("worker signal required")
+	}
+	committed, err := database.WithTxResult(ctx, db, nil, func(tx *sql.Tx) (string, error) {
+		return eventID, CheckoutInTx(ctx, tx, stayID, eventID, targets)
+	})
+	if err != nil {
+		return "", err
+	}
+	return committed, wake(ctx, committed)
+}

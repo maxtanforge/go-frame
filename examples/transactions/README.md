@@ -81,3 +81,17 @@ if count.Count > limit {
 Here `redis` is `redis`, and `cachePool` is an existing startup-owned pool created with retries disabled. The counter borrows its native single-node client. Use a dedicated namespace and never write unrelated values into it. New keys receive expiration atomically; subsequent increments preserve the original window, and valid old counters missing TTL receive an expiration. A lost response has an unknown outcome: do not automatically repeat an increment. An SQL transaction cannot roll it back. Cluster/Sentinel failover and cross-resource transactions are outside this helper's contract.
 
 Run `go test ./examples/transactions`. Tests check that successful commands commit both writes, a failed event insert rolls back, invalid business commands begin no transaction, and typed HTTP adapters map DTOs and responses correctly. Startup closes all borrowed resources; frame has no Close method.
+
+## 跨模块共享事务
+
+[Checkout](checkout.go) 在同一 SQL 事务中调用 residency.End 和 delivery.Enqueue。两个模块只接受 *sql.Tx，根连接池不能传入。状态更新必须命中一行，任意目标写入失败都会回滚。业务表按事件和接收者建组合唯一键，提交后再扫描未完成的目标并调用 Deliver。接收端仍要按同一键去重。
+
+[回归](checkout_test.go) 使用 SQL mock 检查冲突、回滚、提交及跳过已成功的目标。另见 [设备事件](../business/internal/devicesync/README.md) 的重启重放与排空。真实数据库并发和崩溃恢复需在业务库验证。
+
+[独立 SQLite 测试](sqlitetest/checkout_test.go) 在文件库上固定另一条读取连接，核对写入冲突时的整体回滚、成功提交和并发竞争。运行方式见[验证说明](../../docs/verification.md)。
+
+`CheckoutInTx` 借用外层事务，`CheckoutAndSignal` 在提交成功后才唤醒工作线程。唤醒失败时非空事件 ID 表示已提交，应单独处理通知。
+
+[CheckoutOnce](replay.go) 使用 SQLite 唯一约束，在一个事务内保存按调用人和请求号区分的处理记录、住宿变更及待投递目标。同一内容重放返回原事件 ID，不同内容返回冲突。接入前必须完成身份、权限和内容校验。示例按接收者顺序比较请求，其他数据库需调整语法、隔离级别和并发处理。
+
+[ExportActive](export.go) 以唯一 ID 进行游标分批查询。`go -C examples/transactions/sqlitetest test ./... -count=10` 可运行以上提交、重放和遍历验证。
