@@ -52,3 +52,11 @@ r, err := router.NewAuthenticated(lg, router.AuthenticatedOptions{
 应用自定义中间件不得在通过认证后将请求重写到另一个资源，或把未验证身份发布到 context。
 
 参见 [完整接线示例](../../examples/authenticated/README.md) 和 [令牌协议](../token/README.md)。
+
+## 一次验证与业务身份
+
+`Bearer` 只接受一个 Authorization。自定义 Extract 应拒绝冲突来源，只有完全缺失返回 ErrMissing，Optional 才允许继续。`WithIdentity(verify, actor)` 把一次业务凭证检查的结果投影为 principal。业务通过 `Identity[T](ctx)` 读取同类型快照，避免重复验证。身份中的引用值应保持只读。
+
+Authenticate 与 Verifier 二选一。`Unauthorized` 可定制拒绝时的业务码和安全提示。独立资源检查 `AccessFunc` 取得命中的方法、模板、路径参数和查询值，用于验证签名附件等单项授权，不颁发用户身份。签名、到期规则及权限归业务管理。
+
+`Optional` 仅在提取结果为空且错误是 `ErrMissing` 或其单链包装时放行，混合错误和带值的缺失错误均拒绝。多来源冲突的处理见 [portalToken](../../examples/portal/auth_test.go)。资源路由从匹配到鉴权及最终分发必须保持原始查询串。

@@ -1,0 +1,186 @@
+package endpoint
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"reflect"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/maxtanforge/go-frame/http/binding"
+	"github.com/maxtanforge/go-frame/http/request"
+	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/validation"
+	"github.com/maxtanforge/go-frame/validation/tags"
+)
+
+type decoder struct {
+	typ        reflect.Type
+	path, main *request.Schema
+	body       bool
+	rules      *tags.Prepared
+	keys       []string
+}
+
+func addParams(c *router.Contract, source request.Source, prefix string, fields []request.Field) {
+	for _, f := range fields {
+		name := prefix + f.Path[0].(string)
+		c.Parameters = append(c.Parameters, router.Parameter{
+			WireType: f.WireType(), Source: string(source), Name: name, Label: f.Label, Type: f.Type.String(),
+			Rules: f.Rules, Input: f.Input, Optional: f.Optional,
+			Nullable: source == request.JSON && (f.Nullable || f.Type.Kind() == reflect.Pointer && !strings.Contains(f.Input, "null=")),
+			Default:  f.Default, HasDefault: f.HasDefault,
+		})
+		if len(f.Children) > 0 {
+			addParams(c, source, name+".", f.Children)
+		}
+	}
+}
+func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, error) {
+	d := &decoder{typ: t}
+	var err error
+	hasPath := false
+	other := 0
+	var source request.Source
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if isMeta(f) {
+			continue
+		}
+		if name, ok := f.Tag.Lookup("path"); ok {
+			if name == "" || f.Tag.Get("query") != "" || f.Tag.Get("json") != "" || f.Tag.Get("form") != "" {
+				return nil, fmt.Errorf("%s: conflicting path declaration", f.Name)
+			}
+			hasPath = true
+			continue
+		}
+		other++
+		for _, kind := range []request.Source{request.Query, request.Form, request.JSON} {
+			if tag, ok := f.Tag.Lookup(string(kind)); ok && tag != "-" {
+				if kind == request.JSON && (f.Tag.Get("query") != "" || f.Tag.Get("form") != "") {
+					continue
+				}
+				if source != "" && source != kind {
+					return nil, errors.New("endpoint: conflicting request sources")
+				}
+				source = kind
+			}
+		}
+	}
+	opts := o.Limits
+	if hasPath {
+		opts.Source = request.Path
+		d.path, err = request.PrepareType(t, opts, true)
+		if err != nil {
+			return nil, err
+		}
+		fields := d.path.Fields()
+		addParams(r.Contract, request.Path, "", fields)
+		for _, f := range fields {
+			key := f.Path[0].(string)
+			if !strings.Contains(r.Path, "{"+key+"}") && !strings.Contains(r.Path, "{"+key+":") {
+				return nil, fmt.Errorf("path parameter %q not in route", key)
+			}
+			d.keys = append(d.keys, key)
+		}
+	}
+	if len(d.keys) != strings.Count(r.Path, "{") || strings.Contains(r.Path, "*") {
+		return nil, errors.New("endpoint: path parameters must match DTO")
+	}
+	if other > 0 || !hasPath {
+		mainType := t
+		if hasPath && other > 0 {
+			field, body := t.FieldByName("Body")
+			if body && len(field.Index) == 1 && field.Type.Kind() == reflect.Struct && field.Tag.Get("json") == "" && field.Tag.Get("query") == "" && field.Tag.Get("form") == "" {
+				if other != 1 {
+					return nil, errors.New("endpoint: Body must be the only non-path field")
+				}
+				d.body = true
+				mainType = field.Type
+				source = request.JSON
+			} else if source == request.JSON || source == "" && r.Method != "GET" && r.Method != "HEAD" {
+				return nil, errors.New("endpoint: use Body for JSON with path parameters")
+			}
+		}
+		if source == "" {
+			source = request.Query
+			if other > 0 && r.Method != "GET" && r.Method != "HEAD" {
+				source = request.JSON
+			}
+		}
+		if source == request.JSON || source == request.Form {
+			r.Contract.BodySource = string(source)
+			r.Contract.IgnoreUnknown = opts.IgnoreUnknown
+		}
+		opts.Source = source
+		d.main, err = request.PrepareType(mainType, opts, hasPath && !d.body)
+		if err != nil {
+			return nil, err
+		}
+		if p, ok := d.main.Pagination(); ok {
+			r.Contract.Pagination = &p
+		}
+		fields := d.main.Fields()
+		for _, f := range fields {
+			for _, key := range d.keys {
+				if f.Path[0] == key {
+					return nil, errors.New("endpoint: duplicate path and input name")
+				}
+			}
+		}
+		addParams(r.Contract, source, "", fields)
+	}
+	if o.Validation.MaxDepth == 0 {
+		o.Validation.MaxDepth = o.Limits.MaxDepth
+	}
+	if o.Validation.MaxFields == 0 {
+		o.Validation.MaxFields = o.Limits.MaxFields
+	}
+	d.rules, err = tags.Prepare(t, o.Validation)
+	return d, err
+}
+
+func (d *decoder) decode(w http.ResponseWriter, r *http.Request) (any, error) {
+	out := reflect.New(d.typ)
+	var states map[string]validation.FieldState
+	if d.path != nil {
+		params := map[string]string{}
+		for _, key := range d.keys {
+			if value := chi.URLParam(r, key); value != "" {
+				params[key] = value
+			}
+		}
+		fields, err := d.path.DecodeInto(w, r, params, out.Interface())
+		if err != nil {
+			return nil, err
+		}
+		states = fields
+	}
+	schema := d.path
+	var bindErr error
+	if d.main != nil {
+		schema = d.main
+		target := out
+		if d.body {
+			target = out.Elem().FieldByName("Body").Addr()
+		}
+		fields, err := schema.DecodeInto(w, r, nil, target.Interface())
+		bindErr = err
+		if d.body {
+			states["Body"] = validation.FieldState{Path: validation.Path{"body"}, Present: true, Decoded: true, Label: "body"}
+			for k, v := range fields {
+				states["Body."+k] = v
+			}
+		} else if states == nil {
+			states = fields
+		} else {
+			maps.Copy(states, fields)
+		}
+	}
+	if err := binding.ValidateDecoded(r.Context(), out.Interface(), states, bindErr, schema, d.rules); err != nil {
+		return nil, err
+	}
+	return out.Interface(), nil
+}

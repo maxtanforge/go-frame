@@ -24,6 +24,7 @@ import (
 // Options describes HTTP composition; register business routes on the
 // returned chi.Router before serving. Authentication belongs to route groups.
 type Options struct {
+	Errors *respond.ErrorPolicy
 	// Timeout defaults to 30s. Negative disables it (e.g. streaming servers).
 	// Cancellation is cooperative: handlers must honor their context.
 	Timeout time.Duration
@@ -53,6 +54,9 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 		lg = slog.Default()
 	}
 	r := chi.NewRouter()
+	if opts.Errors != nil {
+		r.Use(opts.Errors.Wrap)
+	}
 	// Seed the configured logger before recovery and trace initialization: early
 	// panics must reach the same sink even when AccessLog has not run yet.
 	// Keep inner recovery below deadlines to retain the deadline-bearing request.

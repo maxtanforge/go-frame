@@ -141,3 +141,25 @@ func TestConcurrentRequestIdentitiesAreIsolated(t *testing.T) {
 	}
 	group.Wait()
 }
+
+func TestOptionalRequiresOnlyMissing(t *testing.T) {
+	for _, tc := range []struct {
+		raw    string
+		err    error
+		status int
+	}{
+		{"", fmt.Errorf("extract: %w", auth.ErrMissing), 204},
+		{"present", auth.ErrMissing, 401},
+		{"", errors.Join(auth.ErrMissing, principal.ErrUnauthenticated), 401},
+	} {
+		a, err := auth.New(auth.VerifyFunc(verifier), auth.Options{Extract: func(*http.Request) (string, error) { return tc.raw, tc.err }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		a.Optional(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })).ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+		if w.Code != tc.status {
+			t.Fatalf("expected %d got %d", tc.status, w.Code)
+		}
+	}
+}

@@ -19,16 +19,17 @@ import (
 // than the raw path, avoiding unbounded metric labels. Path is for logs only.
 // Status zero means no response was committed before cancellation or abort.
 type RequestEvent struct {
-	Method       string // Original HTTP method; use MetricMethod for metric labels.
-	MetricMethod string // Standard method or _OTHER, a bounded label set.
-	Route        string
-	Path         string // Encoded request path without query; never a metric label.
-	Status       int
-	Bytes        int64
-	Duration     time.Duration
-	Canceled     bool
-	Aborted      bool
-	TimedOut     bool // The request deadline expired before handler completion.
+	OperationID, Module, Version string // Bounded, declared log metadata only.
+	Method                       string // Original HTTP method; use MetricMethod for metric labels.
+	MetricMethod                 string // Standard method or _OTHER, a bounded label set.
+	Route                        string
+	Path                         string // Encoded request path without query; never a metric label.
+	Status                       int
+	Bytes                        int64
+	Duration                     time.Duration
+	Canceled                     bool
+	Aborted                      bool
+	TimedOut                     bool // The request deadline expired before handler completion.
 }
 
 // AccessOptions controls completion logging and an optional metrics hook.
@@ -90,6 +91,7 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 					status = http.StatusOK
 				}
 				event := RequestEvent{Method: r.Method, MetricMethod: MetricMethod(r.Method), Route: route, Path: path, Status: status, Bytes: rw.BytesWritten(), Duration: finished.Sub(start), Canceled: canceled, Aborted: failure != nil, TimedOut: timedOut}
+				event.OperationID, event.Module, event.Version = requestmeta.Operation(r.Context())
 				completionCtx := r.Context()
 				if id := requestmeta.TraceID(completionCtx); id != "" {
 					l = base.With("trace_id", id)
@@ -98,6 +100,15 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 				if actor, ok := requestmeta.Actor(completionCtx); ok {
 					l = l.With("actor_id", actor.ID, "actor_name", actor.Name, "actor_issuer", actor.Issuer)
 					completionCtx = principal.IntoContext(completionCtx, actor)
+				}
+				if event.OperationID != "" {
+					l = l.With("operation_id", event.OperationID)
+				}
+				if event.Module != "" {
+					l = l.With("module", event.Module)
+				}
+				if event.Version != "" {
+					l = l.With("version", event.Version)
 				}
 				successful := status >= 200 && status < 400 && failure == nil && finishErr == nil && !rw.Hijacked()
 				if !(opts.QuietHealth && successful && requestmeta.IsHealthProbe(r.Method, quietPath)) {

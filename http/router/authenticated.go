@@ -12,6 +12,7 @@ import (
 	"github.com/maxtanforge/go-frame/auth/http"
 	"github.com/maxtanforge/go-frame/auth/principal"
 	"github.com/maxtanforge/go-frame/http/respond"
+	"github.com/maxtanforge/go-frame/internal/isnil"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
 	operationhttp "github.com/maxtanforge/go-frame/telemetry/operation/http"
 )
@@ -24,23 +25,36 @@ type Route struct {
 	Public       bool
 	Operation    operationhttp.Metadata
 	Middleware   []Middleware
+	Labels       Labels
+	Contract     *Contract
+	Access       auth.AccessFunc
+	RequireAuth  bool
 }
 
 // RoutePolicy is one catalog row: the declared endpoint with its resolved
 // public flag and operation metadata.
 type RoutePolicy struct {
-	Method    string                 `json:"method"`
-	Path      string                 `json:"path"`
-	Public    bool                   `json:"public"`
-	Operation operationhttp.Metadata `json:"operation"`
+	Method         string                 `json:"method"`
+	Path           string                 `json:"path"`
+	Public         bool                   `json:"public"`
+	Operation      operationhttp.Metadata `json:"operation"`
+	Labels         Labels                 `json:"labels,omitempty"`
+	Contract       *Contract              `json:"contract,omitempty"`
+	ResourceAccess bool                   `json:"resource_access,omitempty"`
+	// Middleware lists effective named wrappers in execution order.
+	Middleware []string `json:"middleware,omitempty"`
+	Execution  []Step   `json:"execution,omitempty"`
 }
 
 // AuthenticatedOptions declares routes, the verifier and optional policies.
 type AuthenticatedOptions struct {
-	Router   Options
-	Verifier auth.Verifier
-	Check    func(context.Context, principal.Principal) error
-	Routes   []Route
+	Router       Options
+	Verifier     auth.Verifier
+	Extract      func(*http.Request) (string, error)
+	Authenticate auth.AuthenticateFunc
+	Unauthorized func(error) (int, string)
+	Check        func(context.Context, principal.Principal) error
+	Routes       []Route
 	// Middleware supplies named application wrappers for the fixed route phases.
 	Middleware []Middleware
 	// Groups add explicitly pathed routes with group-level middleware.
@@ -54,26 +68,57 @@ type AuthenticatedOptions struct {
 // Authenticated wraps chi without replacing it. Add routes only before serving.
 // New method/path pairs added afterwards remain protected and are not in the
 // startup catalog. Do not overwrite declared routes or mutate routes while serving.
-type Authenticated struct {
-	chi.Router
-	policies []RoutePolicy
-}
+type Authenticated Declared
 
 // Policies returns an independent snapshot of the startup catalog, sorted by
 // path then method. Routes added later are not included.
 func (r *Authenticated) Policies() []RoutePolicy {
-	policies := append([]RoutePolicy(nil), r.policies...)
+	return (*Declared)(r).Policies()
+}
+
+// NewAuthenticated compiles a fixed public policy; empty means all protected.
+// It includes New's trace, logging, recovery, deadlines and health endpoints.
+func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (*Authenticated, error) {
+	r, err := newDeclared(lg, DeclaredOptions{
+		Router: o.Router, Routes: o.Routes, Groups: o.Groups,
+		Middleware: o.Middleware, Operations: o.Operations,
+	}, &o)
+	return (*Authenticated)(r), err
+}
+
+// DeclaredOptions configures a router without framework authentication.
+// All endpoints are public. Use NewAuthenticated for protected routes.
+type DeclaredOptions struct {
+	Router     Options
+	Routes     []Route
+	Groups     []Group
+	Middleware []Middleware
+	Operations *operationhttp.Recorder
+}
+
+// Declared is a chi router with a startup catalog and no authentication guard.
+type Declared struct {
+	chi.Router
+	policies []RoutePolicy
+	methods  []string
+}
+
+// Policies returns independent startup snapshots sorted by path and method.
+func (r *Declared) Policies() []RoutePolicy {
+	policies := slices.Clone(r.policies)
 	for i := range policies {
-		policies[i].Operation = policies[i].Operation.Clone()
+		policies[i] = policies[i].clone()
 	}
 	return policies
 }
 
-// NewAuthenticated compiles a fixed public policy; empty means all protected.
-// This is an optional composition entry point, not a dependency of core auth.
-// It includes New's trace, logging, recovery, deadlines and health endpoints.
-// Configure those through Router; do not wrap it in another framework router.
-func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenticated, err error) {
+// NewDeclared compiles routes, metadata and middleware without authentication.
+// Route.Public has no effect here. AuthenticatedPhase is rejected.
+func NewDeclared(lg *slog.Logger, o DeclaredOptions) (*Declared, error) {
+	return newDeclared(lg, o, nil)
+}
+
+func newDeclared(lg *slog.Logger, o DeclaredOptions, security *AuthenticatedOptions) (result *Declared, err error) {
 	if lg == nil {
 		lg = slog.Default()
 	}
@@ -89,52 +134,57 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 			}
 		}
 	}()
-	if len(o.Routes) > 4096 || len(o.Groups) > 4096 {
-		return nil, errors.New("router: too many routes")
-	}
-	o.Routes = append([]Route(nil), o.Routes...)
-	groupNames := map[string]bool{}
-	for _, group := range o.Groups {
-		if !validMiddlewareName(group.Name) || groupNames[group.Name] || len(o.Routes)+len(group.Routes) > 4096 {
-			return nil, errors.New("router: invalid route group")
-		}
-		groupNames[group.Name] = true
-		for _, route := range group.Routes {
-			route.Middleware = append(cloneMiddleware(group.Middleware), cloneMiddleware(route.Middleware)...)
-			o.Routes = append(o.Routes, route)
-		}
-	}
-	application, err := orderMiddleware(cloneMiddleware(o.Middleware))
+	app, declarations, err := o.resolve()
 	if err != nil {
 		return nil, err
 	}
-	plans := make(map[auth.Endpoint]map[Phase][]Middleware, len(o.Routes))
-	catalog := map[auth.Endpoint]operationhttp.Metadata{}
+	application, err := orderMiddleware(app, security != nil)
+	if err != nil {
+		return nil, err
+	}
+	plans := make(map[auth.Endpoint]middlewarePlan, len(declarations))
+	catalog := map[auth.Endpoint]RoutePolicy{}
 	if !o.Router.DisableHealthMount {
 		for _, p := range []string{"/healthz", "/readyz"} {
 			for _, m := range []string{"GET", "HEAD"} {
-				catalog[auth.Endpoint{Method: m, Path: p}] = operationhttp.Metadata{Route: p}
+				catalog[auth.Endpoint{Method: m, Path: p}] = RoutePolicy{Method: m, Path: p, Operation: operationhttp.Metadata{Route: p}, Middleware: application.names(), Execution: application.steps()}
 			}
 		}
 	}
-	public := append([]auth.Endpoint(nil), o.PublicEndpoints...)
-	for _, route := range o.Routes {
-		if err := validateRoute(route); err != nil {
-			return nil, routeError(route, err)
-		}
+	required := map[auth.Endpoint]bool{}
+	access := map[auth.Endpoint]auth.AccessFunc{}
+	operations := map[string]bool{}
+	var public []auth.Endpoint
+	if security != nil {
+		public = slices.Clone(security.PublicEndpoints)
+	}
+	for _, route := range declarations {
 		e := auth.Endpoint{Method: route.Method, Path: route.Path}
 		if _, exists := catalog[e]; exists {
 			return nil, routeError(route, errors.New("duplicate route declaration"))
 		}
+		if security == nil && (route.RequireAuth || route.Access != nil) {
+			return nil, routeError(route, errors.New("router: endpoint requires authenticated router"))
+		}
+		required[e] = route.RequireAuth
+		if route.Access != nil {
+			access[e] = route.Access
+		}
+		if c := route.Contract; c != nil && c.OperationID != "" {
+			if operations[c.OperationID] {
+				return nil, routeError(route, errors.New("router: duplicate operation ID"))
+			}
+			operations[c.OperationID] = true
+		}
 		m := route.Operation.Clone()
 		m.Route = route.Path
-		catalog[e] = m
-		plan, err := orderMiddleware(append(cloneMiddleware(o.Middleware), cloneMiddleware(route.Middleware)...))
+		plan, err := orderMiddleware(slices.Concat(app, route.Middleware), security != nil)
 		if err != nil {
 			return nil, routeError(route, err)
 		}
 		plans[e] = plan
-		if route.Public {
+		catalog[e] = RoutePolicy{Method: e.Method, Path: e.Path, Operation: m, Labels: route.Labels, Contract: route.Contract.clone(), ResourceAccess: route.Access != nil, Middleware: plan.names(), Execution: plan.steps()}
+		if security != nil && route.Public {
 			public = append(public, e)
 		}
 	}
@@ -146,22 +196,29 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 		if seenPublic[e] {
 			return nil, routeError(Route{Method: e.Method, Path: e.Path}, errors.New("duplicate public endpoint"))
 		}
+		if required[e] {
+			return nil, routeError(Route{Method: e.Method, Path: e.Path}, errors.New("required route cannot be public"))
+		}
+		if access[e] != nil {
+			return nil, errors.New("router: resource access cannot be public")
+		}
 		seenPublic[e] = true
 		if _, exists := catalog[e]; !exists {
 			return nil, routeError(Route{Method: e.Method, Path: e.Path}, errors.New("public endpoint is not registered"))
 		}
 	}
-	guard, err := auth.New(o.Verifier, auth.Options{PublicEndpoints: public, Check: o.Check})
-	if err != nil {
-		return nil, err
-	}
-	isPublic := map[auth.Endpoint]bool{}
-	for _, e := range guard.PublicEndpoints() {
-		isPublic[e] = true
+	var guard *auth.Auth
+	if security != nil {
+		guard, err = auth.New(security.Verifier, auth.Options{PublicEndpoints: public, Check: security.Check, Extract: security.Extract, Authenticate: security.Authenticate, Unauthorized: security.Unauthorized})
+		if err != nil {
+			return nil, err
+		}
 	}
 	policies := make([]RoutePolicy, 0, len(catalog))
-	for e, m := range catalog {
-		policies = append(policies, RoutePolicy{e.Method, e.Path, isPublic[e], m})
+	for e, p := range catalog {
+		p.Public = guard == nil || seenPublic[e]
+		catalog[e] = p
+		policies = append(policies, p)
 	}
 	sort.Slice(policies, func(i, j int) bool {
 		if policies[i].Path != policies[j].Path {
@@ -172,13 +229,18 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 	var routes chi.Router
 	gate := func(next http.Handler) http.Handler {
 		next = protectDispatch(next)
-		fallback, err := wrapGate(next, application, application[BeforeHandler], guard.Require)
+		var require func(http.Handler) http.Handler
+		secured := next
+		if guard != nil {
+			require = guard.Require
+			secured = require(next)
+		}
+		fallback, err := wrapGate(next, application, application[BeforeHandler], require)
 		if err != nil {
 			panic(err)
 		}
-		secured := guard.Require(next)
 		prepared := make(map[auth.Endpoint]http.Handler, len(catalog))
-		build := func(endpoint auth.Endpoint, m operationhttp.Metadata) (http.Handler, error) {
+		build := func(endpoint auth.Endpoint, policy RoutePolicy) (http.Handler, error) {
 			plan, declared := plans[endpoint]
 			if !declared {
 				plan = application
@@ -188,25 +250,35 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 			if declared {
 				before = nil
 			}
-			handler, err := wrapGate(next, plan, before, guard.EndpointMiddleware(endpoint))
+			authorize := require
+			if guard != nil {
+				authorize = guard.EndpointMiddleware(endpoint)
+				if fn := access[endpoint]; fn != nil {
+					authorize = auth.Resource(endpoint, fn)
+				}
+			}
+			handler, err := wrapGate(next, plan, before, authorize)
 			if err != nil {
 				return nil, err
 			}
-			policy := RoutePolicy{Method: endpoint.Method, Path: endpoint.Path, Public: isPublic[endpoint], Operation: m.Clone()}
-			handler = operationhttp.With(m)(handler)
+			handler = operationhttp.With(policy.Operation)(handler)
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if c := policy.Contract; c != nil {
+					requestmeta.PublishOperation(r.Context(), c.OperationID, c.Module, c.Version)
+				}
 				handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), policyKey{}, policy)))
 			}), nil
 		}
-		for endpoint, m := range catalog {
-			handler, err := build(endpoint, m)
+		for endpoint, policy := range catalog {
+			handler, err := build(endpoint, policy)
 			if err != nil {
 				panic(routeError(Route{Method: endpoint.Method, Path: endpoint.Path}, err))
 			}
 			prepared[endpoint] = handler
 		}
+		fallbackNames := application.names()
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			target := requestTarget{method: r.Method, path: r.URL.Path, rawPath: r.URL.RawPath}
+			target := requestTarget{query: r.URL.RawQuery, method: r.Method, path: r.URL.Path, rawPath: r.URL.RawPath}
 			if rc := chi.RouteContext(r.Context()); rc != nil {
 				target.routePath = rc.RoutePath
 			}
@@ -236,7 +308,7 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 					return
 				}
 				m := operationhttp.Metadata{Route: endpoint.Path}
-				policy := RoutePolicy{Method: endpoint.Method, Path: endpoint.Path, Operation: m}
+				policy := RoutePolicy{Method: endpoint.Method, Path: endpoint.Path, Operation: m, Public: guard == nil, Middleware: fallbackNames, Execution: application.steps()}
 				r = r.WithContext(context.WithValue(r.Context(), policyKey{}, policy))
 				operationhttp.With(m)(fallback).ServeHTTP(w, r)
 				return
@@ -251,14 +323,19 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 	}
 	opts.Middleware = append(opts.Middleware, gate)
 	for _, wrapper := range o.Router.Middleware {
-		if wrapper != nil {
-			opts.Middleware = append(opts.Middleware, func(next http.Handler) http.Handler {
-				return wrapper(protectDispatch(next))
-			})
+		if wrapper == nil {
+			return nil, errors.New("router: nil middleware")
 		}
+		opts.Middleware = append(opts.Middleware, func(next http.Handler) http.Handler {
+			wrapped := wrapper(protectDispatch(next))
+			if isnil.Check(wrapped) {
+				panic(errors.New("router: application middleware returned nil handler"))
+			}
+			return wrapped
+		})
 	}
 	routes = New(lg, opts)
-	for _, route := range o.Routes {
+	for _, route := range declarations {
 		route.Handler = protectDeclared(route.Handler, route.Method, route.Path)
 		route.Handler, err = wrapMiddleware(route.Handler, plans[auth.Endpoint{Method: route.Method, Path: route.Path}][BeforeHandler])
 		if err != nil {
@@ -271,14 +348,14 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 	// chi builds its middleware chain when the first endpoint is mounted.
 	// Gate failures panic so they reach the constructor's recovery boundary, or
 	// abort a later first registration if this router initially has no endpoints.
-	if err := validateMountedRoutes(routes, o.Routes); err != nil {
+	if err := validateMountedRoutes(routes, declarations); err != nil {
 		return nil, err
 	}
-	if !o.Router.DisableHealthMount {
+	if guard != nil && !o.Router.DisableHealthMount {
 		var protected []string
 		for _, path := range []string{"/healthz", "/readyz"} {
 			for _, method := range []string{http.MethodGet, http.MethodHead} {
-				if !isPublic[auth.Endpoint{Method: method, Path: path}] {
+				if !seenPublic[auth.Endpoint{Method: method, Path: path}] {
 					protected = append(protected, method+" "+path)
 				}
 			}
@@ -287,10 +364,16 @@ func NewAuthenticated(lg *slog.Logger, o AuthenticatedOptions) (result *Authenti
 			lg.Warn("built-in health endpoints require authentication", "endpoints", protected, "configuration", "declare PublicEndpoints for unauthenticated probes or set DisableHealthMount")
 		}
 	}
-	return &Authenticated{Router: routes, policies: policies}, nil
+	var methods []string
+	for _, policy := range policies {
+		if !slices.Contains(methods, policy.Method) {
+			methods = append(methods, policy.Method)
+		}
+	}
+	return &Declared{Router: routes, policies: policies, methods: methods}, nil
 }
 
-func wrapGate(next http.Handler, plan map[Phase][]Middleware, before []Middleware, authorize func(http.Handler) http.Handler) (http.Handler, error) {
+func wrapGate(next http.Handler, plan middlewarePlan, before []Middleware, authorize func(http.Handler) http.Handler) (http.Handler, error) {
 	handler, err := wrapMiddleware(next, before)
 	if err != nil {
 		return nil, err
@@ -299,9 +382,27 @@ func wrapGate(next http.Handler, plan map[Phase][]Middleware, before []Middlewar
 	if err != nil {
 		return nil, err
 	}
-	handler, err = wrapMiddleware(authorize(handler), plan[Matched])
+	if authorize != nil {
+		handler = protectTarget(authorize(handler))
+	}
+	handler, err = wrapMiddleware(handler, plan[Matched])
 	if err != nil {
 		return nil, err
 	}
 	return wrapMiddleware(respond.Recoverer(handler), plan[Response])
 }
+
+// MatchesPath consults chi for any declared method, including probes. No middleware runs.
+func (r *Declared) MatchesPath(path string) bool {
+	probe := chi.NewRouteContext()
+	for _, method := range r.methods {
+		if r.Match(probe, method, path) {
+			return true
+		}
+		probe.Reset()
+	}
+	return false
+}
+
+// MatchesPath classifies a path without authenticating or dispatching a request.
+func (r *Authenticated) MatchesPath(path string) bool { return (*Declared)(r).MatchesPath(path) }

@@ -10,9 +10,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/internal/isnil"
+	"github.com/maxtanforge/go-frame/internal/requestmeta"
 )
 
-// Phase selects a fixed execution boundary in an authenticated router.
+// Phase selects a fixed execution boundary in a declarative router.
 type Phase uint8
 
 const (
@@ -33,6 +34,7 @@ const (
 // during construction; a panic rejects startup and retains an error cause.
 type Middleware struct {
 	Name          string
+	Scope         string // Optional descriptive scope, independent of authorization.
 	Phase         Phase
 	Wrap          func(http.Handler) http.Handler
 	Before, After []string
@@ -44,12 +46,13 @@ type Group struct {
 	Name       string
 	Middleware []Middleware
 	Routes     []Route
+	Labels     Labels
 }
 
 type policyKey struct{}
 
 type targetKey struct{}
-type requestTarget struct{ method, path, rawPath, routePath string }
+type requestTarget struct{ method, path, rawPath, routePath, query string }
 
 func protectDispatch(next http.Handler) http.Handler {
 	return protectTarget(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +74,8 @@ func protectDispatch(next http.Handler) http.Handler {
 func protectTarget(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		target, ok := r.Context().Value(targetKey{}).(requestTarget)
-		if !ok || r.URL == nil || target.method != r.Method || target.path != r.URL.Path || target.rawPath != r.URL.RawPath {
+		policy, _ := r.Context().Value(policyKey{}).(RoutePolicy)
+		if !ok || r.URL == nil || (policy.ResourceAccess && r.URL.RawQuery != target.query) || target.method != r.Method || target.path != r.URL.Path || target.rawPath != r.URL.RawPath {
 			respond.WriteError(w, r, errors.New("router: middleware changed the matched request target"))
 			return
 		}
@@ -82,6 +86,18 @@ func protectTarget(next http.Handler) http.Handler {
 func protectDeclared(next http.Handler, method, path string) http.Handler {
 	return protectTarget(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		policy, ok := r.Context().Value(policyKey{}).(RoutePolicy)
+		if ok && policy.ResourceAccess {
+			params, overflow := requestmeta.Params(r.Context())
+			if overflow {
+				ok = false
+			}
+			for key, value := range params {
+				if chi.URLParam(r, key) != value {
+					ok = false
+					break
+				}
+			}
+		}
 		if !ok || policy.Method != method || policy.Path != path {
 			respond.WriteError(w, r, errors.New("router: dispatched route differs from the matched policy"))
 			return
@@ -97,8 +113,7 @@ func Policy(ctx context.Context) (RoutePolicy, bool) {
 		return RoutePolicy{}, false
 	}
 	p, ok := ctx.Value(policyKey{}).(RoutePolicy)
-	p.Operation = p.Operation.Clone()
-	return p, ok
+	return p.clone(), ok
 }
 
 func cloneMiddleware(entries []Middleware) []Middleware {
@@ -122,13 +137,20 @@ func validMiddlewareName(name string) bool {
 	return true
 }
 
-func orderMiddleware(entries []Middleware) (map[Phase][]Middleware, error) {
+func validMiddleware(entry Middleware) bool {
+	return (entry.Scope == "" || validMiddlewareName(entry.Scope)) && validMiddlewareName(entry.Name) && entry.Wrap != nil && entry.Phase >= Matched && entry.Phase <= Response && len(entry.Before)+len(entry.After) <= 64
+}
+
+func orderMiddleware(entries []Middleware, authenticated bool) (middlewarePlan, error) {
 	if len(entries) > 64 {
 		return nil, errors.New("router: too many middleware declarations")
 	}
 	indices := make(map[string]int, len(entries))
 	for i, entry := range entries {
-		if !validMiddlewareName(entry.Name) || entry.Wrap == nil || entry.Phase < Matched || entry.Phase > Response || len(entry.Before)+len(entry.After) > 64 {
+		if !authenticated && entry.Phase == AuthenticatedPhase {
+			return nil, fmt.Errorf("router: middleware %q requires an authenticated router", entry.Name)
+		}
+		if !validMiddleware(entry) {
 			return nil, errors.New("router: invalid middleware declaration")
 		}
 		if _, exists := indices[entry.Name]; exists {

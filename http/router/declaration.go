@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"unicode"
@@ -28,6 +29,10 @@ func (r Route) Bind(handler http.Handler, err error) Declaration {
 		err = errors.Join(errors.New("handler already set"), err)
 	}
 	r.Handler = handler
+	r.Labels = maps.Clone(r.Labels)
+	r.Operation = r.Operation.Clone()
+	r.Contract = r.Contract.clone()
+	r.Middleware = cloneMiddleware(r.Middleware)
 	return Declaration{route: r, err: err}
 }
 
@@ -103,6 +108,15 @@ func validateRoute(route Route) error {
 	}
 	if len(route.Path) == 0 || len(route.Path) > 2048 || route.Path[0] != '/' || strings.ContainsAny(route.Path, "?#%\\") {
 		return errors.New("invalid route path")
+	}
+	if route.Public && (route.Access != nil || route.RequireAuth) || route.RequireAuth && route.Access != nil {
+		return errors.New("conflicting access policies")
+	}
+	if err := route.Contract.validate(); err != nil {
+		return err
+	}
+	if err := route.Labels.validate(); err != nil {
+		return err
 	}
 	if err := route.Operation.Validate(); err != nil {
 		return fmt.Errorf("invalid route metadata: %w", err)

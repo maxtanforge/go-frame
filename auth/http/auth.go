@@ -39,6 +39,9 @@ type Endpoint struct {
 
 // Options configures the explicit public-endpoint allowlist and post-verification check.
 type Options struct {
+	Extract         func(*http.Request) (string, error)
+	Authenticate    AuthenticateFunc
+	Unauthorized    func(error) (int, string)
 	PublicEndpoints []Endpoint
 	// Check runs after verification and publishing the verified identity. Return
 	// principal.ErrUnauthenticated for rejection, other errors for backend failure.
@@ -48,6 +51,7 @@ type Options struct {
 // Auth guards routes: verification is required unless the endpoint is explicitly public.
 type Auth struct {
 	verifier  Verifier
+	options   Options
 	public    map[Endpoint]bool
 	endpoints []Endpoint
 	check     func(context.Context, principal.Principal) error
@@ -55,13 +59,13 @@ type Auth struct {
 
 // New snapshots the allowlist; empty means every endpoint requires verification.
 func New(v Verifier, o Options) (*Auth, error) {
-	if isnil.Check(v) {
-		return nil, errors.New("auth: verifier is required")
+	if (o.Authenticate == nil) == isnil.Check(v) || (v != nil && isnil.Check(v)) {
+		return nil, errors.New("auth: exactly one verifier is required")
 	}
 	if len(o.PublicEndpoints) > 1024 {
 		return nil, errors.New("auth: too many public endpoints")
 	}
-	a := &Auth{verifier: v, check: o.Check, public: make(map[Endpoint]bool), endpoints: append([]Endpoint(nil), o.PublicEndpoints...)}
+	a := &Auth{verifier: v, options: o, check: o.Check, public: make(map[Endpoint]bool), endpoints: append([]Endpoint(nil), o.PublicEndpoints...)}
 	for _, e := range o.PublicEndpoints {
 		if !validEndpoint(e) || a.public[e] {
 			return nil, errors.New("auth: invalid or duplicate public endpoint")
@@ -132,6 +136,17 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 func (a *Auth) Optional(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.authenticate(w, r, next, true) })
 }
+
+// A joined error can include an independent credential failure.
+func missingOnly(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if err == ErrMissing { //nolint:errorlint // Only the exact missing sentinel may terminate this single-error chain.
+			return true
+		}
+	}
+	return false
+}
+
 func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request, next http.Handler, optional bool) {
 	ctx := requestmeta.Ensure(r.Context())
 	r = r.WithContext(ctx)
@@ -139,21 +154,27 @@ func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request, next http.Ha
 		respond.WriteError(w, r, err)
 		return
 	}
-	values := r.Header.Values("Authorization")
-	if optional && len(values) == 0 {
+	extract := a.options.Extract
+	if extract == nil {
+		extract = Bearer
+	}
+	raw, err := extract(r)
+	if optional && raw == "" && missingOnly(err) {
 		next.ServeHTTP(w, r)
 		return
 	}
-	if len(values) != 1 || len(values[0]) > 16391 {
-		reject(w, r, principal.ErrUnauthenticated)
-		return
+	if err == nil && (raw == "" || len(raw) > 16384 || strings.ContainsAny(raw, "\r\n\x00")) {
+		err = principal.ErrUnauthenticated
 	}
-	parts := strings.Split(values[0], " ")
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || parts[1] == "" || strings.ContainsAny(parts[1], "\t\r\n,") {
-		reject(w, r, principal.ErrUnauthenticated)
-		return
+	var result Result
+	if err == nil {
+		if a.options.Authenticate != nil {
+			result, err = a.options.Authenticate(ctx, raw)
+		} else {
+			result.actor, err = a.verifier.Verify(ctx, raw)
+		}
 	}
-	p, err := a.verifier.Verify(ctx, parts[1])
+	p := result.actor
 	if err == nil {
 		err = p.Validate()
 	}
@@ -161,7 +182,7 @@ func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request, next http.Ha
 		err = ctx.Err()
 	}
 	if err != nil {
-		reject(w, r, err)
+		a.reject(w, r, err)
 		return
 	}
 	if !requestmeta.Publish(ctx, p) {
@@ -169,24 +190,38 @@ func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request, next http.Ha
 		return
 	}
 	ctx = principal.IntoContext(ctx, p)
+	if result.publish != nil {
+		ctx = result.publish(ctx)
+	}
 	ctx = logger.IntoContext(ctx, logger.FromContext(ctx).With("actor_id", p.ID, "actor_name", p.Name, "actor_issuer", p.Issuer))
 	r = r.WithContext(ctx)
 	if a.check != nil {
 		if err := a.check(ctx, p); err != nil {
-			reject(w, r, err)
+			a.reject(w, r, err)
 			return
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		reject(w, r, err)
+		a.reject(w, r, err)
 		return
 	}
 	next.ServeHTTP(w, r.WithContext(ctx))
 }
-func reject(w http.ResponseWriter, r *http.Request, err error) {
+func (a *Auth) reject(w http.ResponseWriter, r *http.Request, err error) {
+	err = respond.Failure(r.Context(), "authentication", err)
 	if errors.Is(err, principal.ErrUnauthenticated) && !errors.Is(err, context.DeadlineExceeded) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		respond.WriteError(w, r, &httperror.Error{Status: 401, Message: "Unauthorized"})
+		code, msg := 0, "Unauthorized"
+		if fn := a.options.Unauthorized; fn != nil {
+			var custom string
+			code, custom = fn(err)
+			if custom != "" {
+				msg = custom
+			}
+		}
+		// Keep the cause available to observers without logging credentials or
+		// producing a second diagnostic record for an expected rejection.
+		respond.WriteError(w, r, errors.Join(&httperror.Error{Status: 401, Code: code, Message: msg}, err))
 		return
 	}
 	respond.WriteError(w, r, err)

@@ -79,3 +79,13 @@ maxWaiters=0 可配 WaitTimeout=0，表示容量不足立即拒绝。等待不�
 
 准入策略不限制 HTTP 服务器已创建的连接或瞬时 goroutine 数量。生产应同时管理入口负载、
 连接/读取超时及上游重试预算，避免客户端无退避重试。容量与等待预算按目标负载实测确定。
+
+## 接口标识
+
+声明匹配后，RequestEvent 可提供 OperationID、Module 和 Version。由请求完成日志按非空字段写出，认证提前拒绝也可关联。业务标签不会自动扩展日志或指标维度。
+
+## 请求频率与并发防重
+
+- `RateLimit(interval, burst)` 创建令牌桶，初始可用 burst 个令牌，每 interval 补充一个。共享同一个返回函数的路由共享额度，超限返回 429 和 Retry-After。并发容量限制继续使用 Admission。
+- `RejectConcurrent(capacity, key)` 仅在请求执行期间占用键。同键并发返回 409，不同键超出容量返回 503。键函数在认证后使用可信身份、操作和已校验的请求号构造键，最多 512 字节。返回和 panic 都会释放。
+- 以上状态在单进程内生效。跨副本重放和请求结束后的幂等处理见 [CheckoutOnce](../../examples/transactions/replay.go)。组合示例见 [SubmissionLimits](../../examples/toolkit/traffic.go)。

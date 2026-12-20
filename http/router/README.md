@@ -107,7 +107,7 @@ chi 在首次挂载路由或调用 With/Group 等触发链构造的操作时构�
 若关闭内置健康路由且初始声明为空，构造会延后到这些操作；
 这时失败通过携带构造错误的 panic 终止当前操作，调用方应中止启动，不应继续使用该路由器。
 
-普通认证服务推荐由 feature 返回 Route.Bind/Collect 声明，bootstrap 汇总后通过
+认证服务可由 feature 返回 endpoint 路由组或 Route.Bind/Collect 声明，bootstrap 汇总后通过
 NewAuthenticated 的 Routes/Groups 一次编译，在开始服务前完成注册。这样公开策略、
 操作元数据、命名阶段和启动目录共享同一份声明。直接补注册与原生 With/Group/Mount
 保留给需要自行组合的入口；后补路由不进入启动目录，完整阶段能力以声明路由为准。
@@ -129,3 +129,22 @@ NewAuthenticated 的 Routes/Groups 一次编译，在开始服务前完成注册
 框架在分发及声明 handler 前检查，违规则终止执行并返回错误。
 301/302 等重定向照常通过 `http.Redirect(w, r, location, status)` 返回，不再调用 next，
 无需改写请求路径。确需路径规范化时，在挂载父路由、进入认证路由前完成。
+
+## DTO 路由与目录
+
+新模块可用 [endpoint](../endpoint/README.md) 批量绑定显式标记的方法。`NewDeclared` 和 `NewAuthenticated` 复用同一套声明编译，前者不提供认证。`Policies` 返回独立快照，Execution 按进入顺序列出中间件名称、作用域、阶段。`Policy(ctx)` 取得当前声明，`Label(ctx, key)` 读取业务静态标签，标签不会授予权限。`MatchesPath` 只匹配路径。
+
+`Group` 及 `Route` 可直接传 Middleware 函数声明，同阶段用 Before 和 After 指定已有名称。不存在的依赖、跨阶段引用和环均拒绝启动。`RequireAuth` 不能和公开豁免或独立资源策略并用。
+
+### 公开接口说明
+
+`Declared.Describe` 和 `Authenticated.Describe` 按给定的 operationId 顺序返回独立的 `[]Description`。空列表不选择任何接口。未知、空字符串或重复 ID 整体报错。标识最长 128 字节，可含 ASCII 字母、数字、点、下划线和短横线。摘要上限 512 字节。
+
+```go
+descriptions, err := api.Describe("item.list", "item.detail")
+if err != nil {
+    return err
+}
+```
+
+描述包含方法、路径模板、版本、摘要、标签、访问模式、参数名和来源、可空及默认值标记、分页策略与响应状态等。只选择允许公开的接口，并审查其静态标题和标签。不会输出默认值原文、校验参数、反射类型、业务标签、中间件或审计配置。访问模式为 `public`、`authenticated` 或 `resource`。该方法不挂载 HTTP 路由。生成 OpenAPI JSON 请用 [openapi.Generate](../openapi/README.md)。`Contract.BodySource` 和 `IgnoreUnknown` 描述请求体及未知字段策略，`Parameter.WireType` 仅在进程内提供。
