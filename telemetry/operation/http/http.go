@@ -17,6 +17,7 @@ import (
 	"github.com/maxtanforge/go-frame/internal/responsewriter"
 	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/telemetry/operation"
+	logredact "github.com/maxtanforge/go-frame/telemetry/redact"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
@@ -85,6 +86,7 @@ func (m Metadata) Validate() error {
 
 // Options bounds sink execution and observes its failures.
 type Options struct {
+	Redaction *logredact.Policy
 	// Request configures default capture. Zero values enable all query/params/JSON body
 	// fields; route metadata may select fields or disable either source.
 	Request RequestOptions
@@ -361,12 +363,13 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 			} else if actor, ok := principal.FromContext(ctx); ok {
 				e.ActorID, e.ActorName, e.ActorIssuer = actor.ID, actor.Name, actor.Issuer
 			}
-			snapshot, err := e.Snapshot()
+			protectedCtx, protectedEvent := rec.options.Redaction.ProtectEvent(ctx, e)
+			snapshot, err := protectedEvent.Snapshot()
 			if err != nil {
 				rec.report(ctx, err)
 				return
 			}
-			sinkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rec.options.Timeout)
+			sinkCtx, cancel := context.WithTimeout(context.WithoutCancel(protectedCtx), rec.options.Timeout)
 			defer cancel()
 			if err := record(sinkCtx, rec.sink, snapshot); err != nil {
 				rec.report(sinkCtx, err)

@@ -16,6 +16,7 @@ import (
 // FileOptions controls size rotation. Pointer fields distinguish defaults from
 // explicit zero/false. Zero count or age means unlimited retention.
 type FileOptions struct {
+	Interval   string // Optional hourly or daily boundary in Timezone.
 	Path       string // Relative paths are resolved once when the runtime opens.
 	MaxSizeMB  int    // Zero defaults to 100 MiB.
 	MaxBackups *int   // Nil defaults to 10; zero means unlimited.
@@ -24,6 +25,9 @@ type FileOptions struct {
 	Timezone   string // Empty defaults to UTC.
 }
 type fileWriter struct {
+	interval       string
+	now            func() time.Time
+	last           time.Time
 	path           string
 	max            int64
 	backups, age   int
@@ -38,6 +42,9 @@ type fileWriter struct {
 }
 
 func openFile(o FileOptions) (*fileWriter, error) {
+	if o.Interval != "" && o.Interval != "hourly" && o.Interval != "daily" {
+		return nil, errors.New("invalid log interval")
+	}
 	if strings.TrimSpace(o.Path) == "" {
 		return nil, errors.New("empty log path")
 	}
@@ -51,7 +58,7 @@ func openFile(o FileOptions) (*fileWriter, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &fileWriter{path: path, max: int64(o.MaxSizeMB) * 1024 * 1024, backups: 10, age: 7, compress: true, compressFn: compressArchive}
+	w := &fileWriter{interval: o.Interval, now: time.Now, path: path, max: int64(o.MaxSizeMB) * 1024 * 1024, backups: 10, age: 7, compress: true, compressFn: compressArchive}
 	if o.MaxBackups != nil {
 		w.backups = *o.MaxBackups
 	}
@@ -108,6 +115,11 @@ func (w *fileWriter) open() error {
 	}
 	w.f = f
 	w.size = s.Size()
+	if w.size > 0 {
+		w.last = s.ModTime()
+	} else {
+		w.last = time.Time{}
+	}
 	return nil
 }
 func (w *fileWriter) Write(p []byte) (int, error) {
@@ -121,14 +133,21 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 			return 0, maintenance
 		}
 	}
-	if w.size+int64(len(p)) > w.max {
+	now := time.Now()
+	if w.now != nil {
+		now = w.now()
+	}
+	if w.size+int64(len(p)) > w.max || w.size > 0 && w.crossed(now) {
 		maintenance = errors.Join(maintenance, w.rotate())
-		if w.f == nil || w.size+int64(len(p)) > w.max {
+		if w.f == nil || w.size+int64(len(p)) > w.max || w.size > 0 && w.crossed(now) {
 			return 0, maintenance
 		}
 	}
 	n, e := w.f.Write(p)
 	w.size += int64(n)
+	if n > 0 && now.After(w.last) {
+		w.last = now
+	}
 	return n, errors.Join(maintenance, e)
 }
 func (w *fileWriter) close() error {
@@ -149,7 +168,11 @@ func (w *fileWriter) rotate() error {
 		return w.scheduleMaintenance("")
 	}
 	// CreateTemp reserves a unique name across rapid rotations and restarts.
-	stamp := time.Now().In(w.location).Format("20060102T150405.000000000Z0700")
+	now := time.Now()
+	if w.now != nil {
+		now = w.now()
+	}
+	stamp := now.In(w.location).Format("20060102T150405.000000000Z0700")
 	base := filepath.Base(w.path)
 	reservation := "." + base + ".logger-reserve-"
 	tmp, e := os.CreateTemp(filepath.Dir(w.path), reservation+"*")
@@ -201,4 +224,17 @@ func (w *fileWriter) reopen() error {
 		return err
 	}
 	return w.scheduleMaintenance("")
+}
+
+func (w *fileWriter) crossed(now time.Time) bool {
+	if w.interval == "" || w.last.IsZero() || !now.After(w.last) {
+		return false
+	}
+	then, at := w.last.In(w.location), now.In(w.location)
+	if then.Year() != at.Year() || then.YearDay() != at.YearDay() {
+		return true
+	}
+	_, prior := then.Zone()
+	_, offset := at.Zone()
+	return w.interval == "hourly" && (then.Hour() != at.Hour() || prior != offset)
 }

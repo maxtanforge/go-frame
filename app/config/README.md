@@ -124,3 +124,7 @@ Direct validation returns opaque errors. `config.Decode` resolves declared field
 paths, environment keys, winning sources and rule categories into
 `*config.FieldError`, while excluding supplied values. `LoadFrom` uses that same
 decoder for the full preset. See [generic decoding and diagnostics](../../config/README.md).
+
+## 按时间轮换
+
+`log.interval` 对应 LOG_INTERVAL，文件输出可选 hourly、daily。留空沿用按大小轮换。

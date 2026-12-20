@@ -94,3 +94,7 @@ slog 本身的输出错误报告遵循所用 handler 的能力，不承诺持久
 需要与数据同事务可靠落库的审计事件，仍在业务用例内写入，不依赖请求收尾日志。
 
 默认日志级别：Completed / Denied / Canceled / Hijacked 为 INFO，Failed 且状态为 4xx 时为 WARN，其余 Failed 与 Aborted 为 ERROR。结果分类不随级别改变。自定义 Fields 与请求脱敏共用 SensitiveKey 规则，忽略大小写、下划线和连字符，拒绝 password/token/secret/apikey/authorization/cookie 片段；业务仍须控制其他名称下的敏感内容。
+
+## 自定义脱敏
+
+`operationhttp.Options.Redaction` 在事件交给 Sink 之前处理 Fields 和请求快照，可与 logger 共用 [redact.Policy](../redact/README.md)。操作记录仍按原采集选项决定内容，字段过滤不会开启请求体采集。

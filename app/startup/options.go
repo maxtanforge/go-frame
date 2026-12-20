@@ -39,7 +39,8 @@ func LoggerOptions(c LogSettings) (logger.RuntimeOptions, error) {
 	}
 	opts.Stdout = c.Log.Output == "both"
 	opts.File = &logger.FileOptions{
-		Path: path, MaxSizeMB: c.Log.MaxSizeMB, MaxBackups: &c.Log.MaxBackups,
+		Interval: c.Log.Interval,
+		Path:     path, MaxSizeMB: c.Log.MaxSizeMB, MaxBackups: &c.Log.MaxBackups,
 		MaxAgeDays: &c.Log.MaxAgeDays, Compress: &c.Log.Compress, Timezone: c.Log.Timezone,
 	}
 	return opts, nil

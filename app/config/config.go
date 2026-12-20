@@ -75,6 +75,7 @@ type RedisConfig struct {
 
 // LogConfig selects level and output sinks for the service logger.
 type LogConfig struct {
+	Interval   string `config:"interval" env:"LOG_INTERVAL"`         // Optional hourly or daily file rotation.
 	Format     string `config:"format" env:"LOG_FORMAT"`             // LOG_FORMAT: console (default), json, sls (four-field JSON)
 	Level      string `config:"level" env:"LOG_LEVEL"`               // LOG_LEVEL: debug, info (default), warn, error
 	Output     string `config:"output" env:"LOG_OUTPUT"`             // LOG_OUTPUT: stdout (default), file, both

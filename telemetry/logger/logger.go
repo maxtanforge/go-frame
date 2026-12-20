@@ -16,10 +16,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/maxtanforge/go-frame/telemetry/redact"
 )
 
 // Options logger 构造选项。
 type Options struct {
+	Redaction    *redact.Policy
 	Format       string // console (默认)、json 或 sls; New 未知值回退 console 并 Warn，Open 严格校验
 	Environment  string // sls 的 env 字段；未设置时为 production
 	Timezone     string // IANA 时区，空值使用记录原有时区；Open 严格校验，New 未知值回退并 Warn
@@ -48,9 +51,9 @@ func New(opts Options) *slog.Logger {
 func buildHandler(opts Options, w io.Writer) slog.Handler {
 	h := outputHandler(opts, w, parseLevel(opts.Level))
 	if opts.StackOnError {
-		return stackHandler{Handler: h}
+		h = stackHandler{Handler: h}
 	}
-	return h
+	return opts.Redaction.Wrap(h)
 }
 
 // stackHandler 对 Level>=Error 的记录追加 stack 字段。

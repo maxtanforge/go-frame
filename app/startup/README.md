@@ -44,3 +44,7 @@ without claiming normal completion. No default global logger is changed.
 Applications needing direct ownership of the logger runtime, such as configured's
 dynamic SetLevel operation, may continue composing LoggerOptions and logger.Open.
 They must retain the same single-owner reporting and cleanup responsibility.
+
+## 日志扩展
+
+LoggerOptions 将 log.interval 传给文件输出。需要业务脱敏与分类输出时，在返回的 RuntimeOptions 设置 Redaction、AccessFile 和 OperationFile，再显式调用 logger.Open 并管理关闭。

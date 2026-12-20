@@ -16,8 +16,9 @@ import (
 // RuntimeOptions configures owned logging. Without File, stdout is always enabled.
 type RuntimeOptions struct {
 	Options
-	File   *FileOptions
-	Stdout bool
+	File                      *FileOptions
+	AccessFile, OperationFile *FileOptions
+	Stdout                    bool
 	// OnError runs synchronously outside locks, at most once per second.
 	// Return promptly and use a concurrency-safe independent output channel.
 	OnError func(error)
@@ -33,6 +34,7 @@ type Runtime struct {
 	level      slog.LevelVar
 	sinks      []io.Writer
 	file       *fileWriter
+	categories map[string]*Runtime
 	closed     bool
 	closeDone  chan struct{}
 	closeErr   error
@@ -68,6 +70,9 @@ func Open(o RuntimeOptions) (*Runtime, error) {
 	if _, e = logLocation(o.Timezone); e != nil {
 		return nil, e
 	}
+	if err := checkOutputs(o); err != nil {
+		return nil, err
+	}
 	r := &Runtime{onError: o.OnError, closeDone: make(chan struct{})}
 	r.level.Set(level)
 	if o.File != nil {
@@ -85,7 +90,33 @@ func Open(o RuntimeOptions) (*Runtime, error) {
 	if o.StackOnError {
 		h = stackHandler{Handler: h}
 	}
-	r.logger = slog.New(reportHandler{Handler: h, r: r})
+	h = reportHandler{Handler: h, r: r}
+	// Category outputs receive already sanitized attributes from the shared handler.
+	childOptions := o.Options
+	childOptions.Redaction = nil
+	for kind, output := range map[string]*FileOptions{"access": o.AccessFile, "operation": o.OperationFile} {
+		if output == nil {
+			continue
+		}
+		child, err := Open(RuntimeOptions{Options: childOptions, File: output, Stdout: o.Stdout, OnError: o.OnError})
+		if err != nil {
+			return nil, errors.Join(err, r.Close())
+		}
+		if r.categories == nil {
+			r.categories = map[string]*Runtime{}
+		}
+		r.categories[kind] = child
+	}
+	if len(r.categories) > 0 {
+		split := categoryHandler{Handler: h, targets: map[string]slog.Handler{}}
+		for k, child := range r.categories {
+			split.targets[k] = child.logger.Handler()
+		}
+		h = classifiedHandler{Handler: o.Redaction.Wrap(split)}
+	} else {
+		h = o.Redaction.Wrap(h)
+	}
+	r.logger = slog.New(h)
 	return r, nil
 }
 
@@ -97,13 +128,22 @@ func (r *Runtime) SetLevel(s string) error {
 	l, e := strictLevel(s)
 	if e == nil {
 		r.level.Set(l)
+		for _, child := range r.categories {
+			child.level.Set(l)
+		}
 	}
 	return e
 }
 
 // ErrorCount reports output and lifecycle failures since construction, including
 // background maintenance failures even before they are reported by a caller.
-func (r *Runtime) ErrorCount() uint64 { return r.errors.Load() }
+func (r *Runtime) ErrorCount() uint64 {
+	n := r.errors.Load()
+	for _, child := range r.categories {
+		n += child.ErrorCount()
+	}
+	return n
+}
 func (r *Runtime) write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -144,6 +184,11 @@ func (r *Runtime) Rotate() error {
 	r.countError(err)
 	r.mu.Unlock()
 	err = errors.Join(err, background)
+	if !errors.Is(err, os.ErrClosed) {
+		for _, child := range r.categories {
+			err = errors.Join(err, child.Rotate())
+		}
+	}
 	r.report(err)
 	return err
 }
@@ -168,6 +213,9 @@ func (r *Runtime) Close() error {
 	if r.file != nil {
 		err = errors.Join(err, r.file.drainMaintenance())
 		pending = r.file.pendingMaintenanceError()
+	}
+	for _, child := range r.categories {
+		err = errors.Join(err, child.Close())
 	}
 	r.closeErr = err
 	close(r.closeDone)

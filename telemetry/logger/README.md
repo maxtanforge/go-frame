@@ -162,3 +162,12 @@ Stack capture reuses an 8 KiB scratch buffer through sync.Pool. Each stack
 attribute copies its bytes into an owned string before returning the buffer, so
 handlers may retain records safely. BenchmarkErrorStack measures the full ERROR
 logging path with stack capture.
+
+## 可选字段策略与分类轮换
+
+`Options.Redaction` 接受 [redact 策略](../redact/README.md)。`FileOptions.Interval` 可选 hourly 或 daily，留空仅按大小轮换。使用文件时区，在跨界后的首次写入前轮换，重启参考非空活动文件的修改时间。时钟回拨不重复切片，空闲不创建空归档。容量和时间同时命中只轮换一次。
+
+`RuntimeOptions.AccessFile` 与 `OperationFile` 根据顶层 kind 的 access 和 operation 选择单独的主文件，要求同时配置 File。路径必须独立。每个文件单独计算保留份数、天数和压缩。同步 stdout 时同条只写一次。Close 等待全部类别的归档维护完成。
+
+
+分流依据脱敏前的顶层 kind。即使规则删除该字段，记录仍写到原定文件。通过 With 预先绑定的字段在绑定时执行一次脱敏，同一份处理结果供各输出使用。分组中的同名字段不会改变分流。

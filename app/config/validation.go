@@ -134,6 +134,9 @@ func (c LogConfig) Validate() error {
 	if strings.TrimSpace(c.Dir) == "" {
 		return config.Invalid("dir", config.RuleRequired)
 	}
+	if c.Interval != "" && c.Interval != "daily" && c.Interval != "hourly" {
+		return config.Invalid("interval", config.RuleChoice)
+	}
 	if c.MaxSizeMB < 1 || int64(c.MaxSizeMB) > math.MaxInt64/(1<<20) {
 		return config.Invalid("max_size_mb", config.RuleRange)
 	}
