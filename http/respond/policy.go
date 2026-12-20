@@ -12,8 +12,28 @@ import (
 	"github.com/maxtanforge/go-frame/validation"
 )
 
+// Messages overrides framework defaults. Empty fields preserve the default.
+// Explicit application messages and validation diagnostics keep precedence.
+type Messages struct {
+	Success, Failure, Internal, Invalid, Unauthorized, Timeout string
+}
+
+func choose(custom, fallback string) string {
+	if custom != "" {
+		return custom
+	}
+	return fallback
+}
+func messages(ctx context.Context) Messages {
+	if f := current(ctx); f != nil {
+		return f.policy.Messages
+	}
+	return Messages{}
+}
+
 // ErrorPolicy is copied per router. Callbacks must be concurrency-safe.
 type ErrorPolicy struct {
+	Messages Messages
 	MapError func(error) error
 	OnError  func(context.Context, ErrorEvent)
 }

@@ -21,8 +21,15 @@ type File struct {
 	Body        io.ReadCloser
 }
 
+// A transfer failure is distinct from a Close error after a complete body.
+type incompleteFile struct{ cause error }
+
+func (e *incompleteFile) Error() string { return e.cause.Error() }
+func (e *incompleteFile) Unwrap() error { return e.cause }
+
 // WriteFile consumes and closes f. Errors after commitment never append JSON.
 func WriteFile(w http.ResponseWriter, r *http.Request, f File) (err error) {
+	defer func() { err = Failure(r.Context(), "stream", err) }()
 	if isnil.Check(f.Body) {
 		return errors.New("respond: missing file stream")
 	}
@@ -76,6 +83,11 @@ func WriteFile(w http.ResponseWriter, r *http.Request, f File) (err error) {
 	if r.Method == http.MethodHead {
 		return nil
 	}
+	defer func() {
+		if err != nil {
+			err = &incompleteFile{cause: err}
+		}
+	}()
 	if n > 0 {
 		written, e := w.Write(buf[:n])
 		if e != nil {
@@ -92,5 +104,9 @@ func WriteFile(w http.ResponseWriter, r *http.Request, f File) (err error) {
 		return err
 	}
 	_, err = io.CopyBuffer(w, f.Body, buf)
+	// Close triggered by cancellation can cause a blocked Read to return EOF.
+	if err == nil && !stop() {
+		return r.Context().Err()
+	}
 	return err
 }

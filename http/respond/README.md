@@ -60,4 +60,19 @@ HTTP 边界统一使用 `httperror.Error`。
 
 在 router.Options.Errors 配置 `ErrorPolicy`。MapError 将业务错误转成带公开提示的 httperror.Error，业务码由调用方定义。已分类的绑定、认证、上下文错误走原有处理。OnError 在请求结束时观察一次终态，包含 HTTP 状态、业务码、阶段、接口标识、trace ID 与内部原因。直接写出的错误状态也会触发观察，但可能没有 Go 错误。
 
-`WriteFile` 接管 File.Body，取消时 Close 必须能打断 Read。首次读取失败可返回标准错误。开始发送后只记录失败，不追加 JSON。名称使用文件名，不允许路径。示例见 [portal](../../examples/portal/main.go)。
+`WriteFile` 接管 File.Body，取消时 Close 必须能打断 Read。首次读取失败可返回标准错误。传输未完成时把错误返回给 `Adapter`，由它记录 stream 失败并通过 `http.ErrAbortHandler` 中止传输，不追加 JSON。客户端须检查读取错误。全部发送完成后出现的 Close 错误单独记录，保留已完成的响应。名称使用文件名，不允许路径。示例见 [portal](../../examples/portal/main.go)。
+
+## 默认公开消息
+
+将以下策略传给 router.Options.Errors。未设置的字段保留默认文案，显式业务文案和校验消息优先。
+
+```go
+policy := &respond.ErrorPolicy{
+    Messages: respond.Messages{
+        Success: "OK", Failure: "Failed", Internal: "Service unavailable",
+        Invalid: "Invalid input", Unauthorized: "Unauthorized", Timeout: "Gateway timeout",
+    },
+}
+```
+
+响应编码失败时，回退包络与 OnError 事件均使用 500。下载已开始后，取消引起的提前 EOF 会中止传输。调用方必须检查完整读取结果。

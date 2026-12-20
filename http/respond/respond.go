@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -54,6 +55,11 @@ func Adapter(h Handler) http.HandlerFunc {
 			if err != nil {
 				note(r.Context(), "stream", err)
 				logError(r.Context(), "handler error after write", err)
+				var incomplete *incompleteFile
+				if errors.As(err, &incomplete) {
+					// Prevent net/http from completing a truncated body as a successful download.
+					panic(http.ErrAbortHandler)
+				}
 			}
 			return
 		}
@@ -61,7 +67,7 @@ func Adapter(h Handler) http.HandlerFunc {
 			WriteError(rw, r, err)
 			return
 		}
-		msg := msgSuccess
+		msg := choose(messages(r.Context()).Success, msgSuccess)
 		if wm, ok := data.(withMessage); ok {
 			data, msg = wm.data, wm.message
 		}
@@ -75,7 +81,10 @@ func Adapter(h Handler) http.HandlerFunc {
 // ErrAbortHandler itself always propagates to net/http without an additional log.
 func Recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rw := &wroteTracker{ResponseWriter: w}
+		rw, ok := w.(*wroteTracker)
+		if !ok {
+			rw = &wroteTracker{ResponseWriter: w}
+		}
 		defer func() {
 			if rec := recover(); rec != nil {
 				if rec == http.ErrAbortHandler { //nolint:errorlint // panic 载荷身份比较,中止协议为精确匹配
@@ -138,12 +147,19 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, logCause bool
 		if err != nil && logCause && !pureContextError(err, context.DeadlineExceeded) {
 			logError(ctx, "handler error", err)
 		}
-		writeJSON(w, r, http.StatusGatewayTimeout, envelope(ctx, http.StatusGatewayTimeout, nil, http.StatusText(http.StatusGatewayTimeout), false))
+		writeJSON(w, r, http.StatusGatewayTimeout, envelope(ctx, http.StatusGatewayTimeout, nil, choose(messages(ctx).Timeout, http.StatusText(http.StatusGatewayTimeout)), false))
 		return
 	}
 	var app *httperror.Error
 	if errors.As(err, &app) && app != nil {
 		status, code, msg := normalize(app)
+		if status != app.Status {
+			msg = choose(messages(ctx).Internal, msg)
+		} else if app.Message == "" && status == http.StatusUnauthorized && errors.Is(err, principal.ErrUnauthenticated) {
+			msg = choose(messages(ctx).Unauthorized, "Unauthorized")
+		} else if app.Message == "" {
+			msg = choose(messages(ctx).Failure, msg)
+		}
 		if logCause {
 			if app.Status < 400 || app.Status > 599 || errors.Is(err, context.DeadlineExceeded) {
 				logError(ctx, "application error", err)
@@ -156,14 +172,14 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, logCause bool
 	}
 	if errors.Is(err, principal.ErrUnauthenticated) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		writeJSON(w, r, 401, envelope(ctx, 401, nil, "Unauthorized", false))
+		writeJSON(w, r, 401, envelope(ctx, 401, nil, choose(messages(ctx).Unauthorized, "Unauthorized"), false))
 		return
 	}
 	// errors.As also unwraps business-wrapped (%w) collections; schema-invalid
 	// collections keep falling through to the internal-error path.
 	isSchema := errors.Is(err, validation.ErrSchema)
 	if !isSchema && errors.Is(err, validation.ErrLimit) {
-		writeJSON(w, r, 400, envelope(ctx, 400, nil, "请求参数不正确", false))
+		writeJSON(w, r, 400, envelope(ctx, 400, nil, choose(messages(ctx).Invalid, "请求参数不正确"), false))
 		return
 	}
 	var issues *validation.Errors
@@ -173,13 +189,13 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, logCause bool
 	}
 	var field *validation.FieldError
 	if !isSchema && errors.As(err, &field) && field != nil {
-		writeJSON(w, r, 400, envelope(ctx, 400, nil, "请求参数不正确", false))
+		writeJSON(w, r, 400, envelope(ctx, 400, nil, choose(messages(ctx).Invalid, "请求参数不正确"), false))
 		return
 	}
 	if err != nil && logCause {
 		logError(ctx, "handler error", err)
 	}
-	writeJSON(w, r, 500, envelope(ctx, 500, nil, msgProgram, false))
+	writeJSON(w, r, 500, envelope(ctx, 500, nil, choose(messages(ctx).Internal, msgProgram), false))
 }
 func normalize(e *httperror.Error) (status, code int, msg string) {
 	status = e.Status
@@ -209,19 +225,7 @@ func logError(ctx context.Context, msg string, err error) {
 
 // pureContextError follows only single-error wrappers. errors.Is would also
 // match a context sentinel in a joined error and hide independent failures.
-func pureContextError(err, cause error) bool {
-	for err != nil {
-		if err == cause { //nolint:errorlint // exact leaf identity is required, rather than errors.Is on a joined error
-			return true
-		}
-		wrapped, ok := err.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		err = wrapped.Unwrap()
-	}
-	return false
-}
+func pureContextError(err, cause error) bool { return errdetail.Only(err, cause) }
 
 // logCanceled records pure request cancellation at DEBUG: client disconnects
 // are routine, matching the ent driver policy, and stay invisible at default
@@ -231,14 +235,7 @@ func logCanceled(ctx context.Context, err error) {
 }
 
 func requestContextError(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// A deadline timer can be due before its callback publishes Err/Done.
-	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-		return context.DeadlineExceeded
-	}
-	return nil
+	return errdetail.ContextError(ctx)
 }
 
 func writeJSON(w http.ResponseWriter, r *http.Request, status int, env Envelope) {
@@ -250,7 +247,8 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, env Envelope)
 		status = 500
 		// The fallback has nil Data and only built-in scalar fields, so JSON
 		// marshaling cannot fail; no user marshaler is invoked on this path.
-		payload, _ = json.Marshal(envelope(ctx, 500, nil, msgProgram, false))
+		env = envelope(ctx, 500, nil, choose(messages(ctx).Internal, msgProgram), false)
+		payload, _ = json.Marshal(env)
 	}
 	// Serialization can invoke user code and consume the remaining request budget.
 	contextErr := requestContextError(ctx)
@@ -261,15 +259,13 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, env Envelope)
 	if errors.Is(contextErr, context.DeadlineExceeded) && status != http.StatusGatewayTimeout {
 		status = http.StatusGatewayTimeout
 		// As above, this scalar-only envelope cannot fail to marshal.
-		payload, _ = json.Marshal(envelope(ctx, http.StatusGatewayTimeout, nil, http.StatusText(http.StatusGatewayTimeout), false))
+		env = envelope(ctx, status, nil, choose(messages(ctx).Timeout, http.StatusText(status)), false)
+		payload, _ = json.Marshal(env)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Del("Content-Length")
 	if f := current(ctx); f != nil && status >= 400 {
 		f.event.Code = env.Code
-		if status != env.Code && status == 504 && contextErr != nil {
-			f.event.Code = status
-		}
 	}
 	w.WriteHeader(status)
 	if _, err = w.Write(payload); err != nil {

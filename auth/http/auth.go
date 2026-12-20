@@ -4,6 +4,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
@@ -193,7 +194,12 @@ func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request, next http.Ha
 	if result.publish != nil {
 		ctx = result.publish(ctx)
 	}
-	ctx = logger.IntoContext(ctx, logger.FromContext(ctx).With("actor_id", p.ID, "actor_name", p.Name, "actor_issuer", p.Issuer))
+	handler := logger.FromContext(ctx).Handler().WithAttrs([]slog.Attr{
+		slog.String("actor_id", p.ID),
+		slog.String("actor_name", p.Name),
+		slog.String("actor_issuer", p.Issuer),
+	})
+	ctx = logger.IntoContext(ctx, slog.New(handler))
 	r = r.WithContext(ctx)
 	if a.check != nil {
 		if err := a.check(ctx, p); err != nil {
@@ -205,19 +211,17 @@ func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request, next http.Ha
 		a.reject(w, r, err)
 		return
 	}
-	next.ServeHTTP(w, r.WithContext(ctx))
+	next.ServeHTTP(w, r)
 }
 func (a *Auth) reject(w http.ResponseWriter, r *http.Request, err error) {
 	err = respond.Failure(r.Context(), "authentication", err)
 	if errors.Is(err, principal.ErrUnauthenticated) && !errors.Is(err, context.DeadlineExceeded) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		code, msg := 0, "Unauthorized"
+		// Let respond apply the configured default to an empty message.
+		var code int
+		var msg string
 		if fn := a.options.Unauthorized; fn != nil {
-			var custom string
-			code, custom = fn(err)
-			if custom != "" {
-				msg = custom
-			}
+			code, msg = fn(err)
 		}
 		// Keep the cause available to observers without logging credentials or
 		// producing a second diagnostic record for an expected rejection.

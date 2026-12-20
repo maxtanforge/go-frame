@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/maxtanforge/go-frame/http/respond"
+	"github.com/stretchr/testify/require"
 )
 
 type brokenBody struct {
@@ -30,7 +31,12 @@ func TestFileFailureBoundary(t *testing.T) {
 			return nil, respond.WriteFile(w, r, respond.File{Name: "test.txt", Body: b})
 		}))
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+		serve := func() { h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil)) }
+		if part == "" {
+			serve()
+		} else {
+			require.PanicsWithValue(t, http.ErrAbortHandler, serve)
+		}
 		if b.closed.Load() != 1 || len(observed) != 1 || !errors.Is(observed[0].Err, io.ErrUnexpectedEOF) {
 			t.Fatalf("closed=%d event=%v", b.closed.Load(), observed)
 		}
