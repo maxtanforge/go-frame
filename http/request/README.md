@@ -65,3 +65,25 @@ JSON 两种入口都拒绝非法 UTF-8（400），不让 encoding/json 静默替
 ## 规范 ID 绑定（v0.1.3）
 
 ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 JSON 字符串、query、params 与 form 的规范十进制解析。JSON 不需要 `,string`；JSON 数字拒绝，避免客户端先丢失精度。指针、切片、嵌套与 optional.Field 保留各自的存在性语义。零是否允许由接口 `v` 规则决定。普通 int64 的既有转换规则保持不变；自定义命名类型的 UnmarshalJSON 并非 Prepared 的通用扩展点。
+
+## 字段兼容策略
+
+默认沿用严格绑定。`request.PrepareType` 为启动时才确定类型的适配器编译 Schema，`DecodeInto` 写入新建的 DTO。原始结构限制与重复键检查先于字段转换。
+
+| 声明 | 处理 |
+|---|---|
+| `input:"trim,empty=omit"` | 去首尾空白后将空串按缺失处理，允许 d 缺省。empty=reject 拒绝空串。不声明时字符串原样保留 |
+| `input:"null=omit"` | JSON null 按省略处理，null=reject 显式拒绝。需要 PATCH 清空语义时使用 optional.Field 和 nullable，不叠加 null 策略 |
+| `input:"accept=string"` | 数字字段额外接受十进制文本，按目标类型检查范围。整数拒绝小数和指数文本 |
+| `input:"accept=integer"` | 字符串额外接收整数。accept=number 保留小数与指数的 JSON 原文，不经过 float64 |
+| `input:"time=date"` | time.Time 按日期解析，另支持 datetime、rfc3339。无偏移的值使用 Options.Location，未提供则使用 UTC |
+
+`input:"time=date,accept=millis"` 还允许 JSON 整数毫秒。先转换到指定时区，再取当天零点。datetime 和 rfc3339 配合 accept=millis 时保留时刻。字符串形式的毫秒值、浮点数和指数形式均拒绝。
+
+仅在需要兼容的 DTO 上开启 `Options.IgnoreUnknown`。路径不接受这些转换。校验使用规范化结果，过滤后的字段在状态中标记 Omitted，过滤的 null 同时标记 RawNull。
+
+## 分页输入
+
+在值结构体中嵌入 [pagination.Input](../../pagination/README.md)，通过 `Options.Pagination` 为 Query、Form 或 JSON 设置分页策略。零值配置采用默认策略，部分配置必须完整有效。`Schema.Pagination()` 返回有效策略和是否含分页字段。绑定成功后使用 `input.Window()`。`DecodeQuery` 等低层解码函数不做这一步。
+
+`Field.WireType()` 返回移除可选值包装后的类型，JSON 的 string 选项反映为字符串。生成文档时还要结合来源、可空性和字段转换策略，见 [OpenAPI](../openapi/README.md)。

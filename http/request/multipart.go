@@ -2,7 +2,6 @@ package request
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -111,7 +110,7 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 	if err = r.Context().Err(); err != nil {
 		return nil, err
 	}
-	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	media, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "multipart/form-data" {
 		return nil, inputFailure(415)
 	}
@@ -121,6 +120,10 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 	// Use a shallow request copy; never populate ParseForm/MultipartForm caches.
 	copyRequest := *r
 	copyRequest.Body = http.MaxBytesReader(w, r.Body, o.MaxBytes)
+	// NextRawPart also returns bare EOF for a delimiter followed by a
+	// truncated MIME header. Confirm the closing delimiter was observed.
+	terminal := &boundaryReader{ReadCloser: copyRequest.Body, marker: "--" + parameters["boundary"] + "--"}
+	copyRequest.Body = terminal
 	m, err := copyRequest.MultipartReader()
 	if err != nil {
 		return nil, inputFailure(400)
@@ -141,7 +144,11 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 		}
 		// RawPart preserves the transmitted bytes: no implicit transfer decoding.
 		part, e := m.NextRawPart()
-		if errors.Is(e, io.EOF) {
+		// Only the exact EOF signals the closing boundary. A wrapped EOF is a truncated stream.
+		if e == io.EOF { //nolint:errorlint // Wrapped EOF is a truncated multipart body.
+			if !terminal.complete && terminal.matched != len(terminal.marker) {
+				return nil, inputFailure(400)
+			}
 			break
 		}
 		if e != nil {
@@ -225,4 +232,33 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 		return nil, err
 	}
 	return values, nil
+}
+
+// boundaryReader recognizes a closing delimiter across arbitrary read splits.
+// It retains only the matched length, never the uploaded body.
+type boundaryReader struct {
+	io.ReadCloser
+	marker   string
+	matched  int
+	complete bool
+}
+
+func (b *boundaryReader) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if !b.complete {
+		for _, c := range p[:n] {
+			if c == '\n' {
+				if b.matched == len(b.marker) {
+					b.complete = true
+					break
+				}
+				b.matched = 0
+			} else if b.matched >= 0 && b.matched < len(b.marker) && c == b.marker[b.matched] {
+				b.matched++
+			} else if b.matched != len(b.marker) || c != '\r' && c != ' ' && c != '\t' {
+				b.matched = -1
+			}
+		}
+	}
+	return n, err
 }

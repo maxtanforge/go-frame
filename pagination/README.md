@@ -34,4 +34,42 @@ slice, err := pagination.NewSlice(rows, window)
 HTTP 层直接使用 `pagination.Page` 和 `pagination.NewPage(rows, window, total)`；
 分页能力由 `pagination` 提供。
 非法参数返回 ErrInvalid，由 HTTP 边界映射为 400。
-Offset 在并发插入/删除时可能出现跨页重复或遗漏，唯一排序只消除同值排序的不确定顺序。大偏移有查询成本，因此政策设上限；游标分页另行迭代。
+Offset 在并发插入/删除时可能出现跨页重复或遗漏，唯一排序只消除同值排序的不确定顺序。大偏移有查询成本，因此政策设上限；需要分批顺序读取时可使用下面的游标查询。
+
+## 转换记录
+
+`Map(page, convert)` 按顺序把 Page[A] 转为 Page[B]，原样保留分页统计。转换出错时不返回部分记录。分页上限、默认大小及稳定排序由各业务接口选择。
+
+`MapSlice(slice, convert)` 只转换返回给调用方的记录，保留 `has_more`。两种转换都保留顺序和空数组。转换函数为空返回 `ErrNilMapper`，任一行失败返回原错误和零值结果。
+
+## 一次确定分页范围
+
+HTTP 请求在 DTO 中匿名嵌入 `pagination.Input`。`request.Prepare`、`binding.Query` 和 DTO 路由组都在绑定时生成窗口。缺失时 `current` 为 1，`size` 取策略的 `DefaultSize`。显式空串、null、零、负数、超出限制和整数溢出均拒绝。策略由服务端设置，不从请求读取。
+
+```go
+policy := pagination.Policy{
+    DefaultSize: 50,
+    Limits: pagination.Limits{MaxSize: 2000, MaxOffset: 100_000},
+}
+if err := policy.Validate(); err != nil {
+    return err
+}
+input, err := policy.Bind(2, 2000) // 非 HTTP 调用方显式给值
+if err != nil {
+    return err
+}
+window, err := input.Window() // Offset 为 2000
+if err != nil {
+    return err
+}
+```
+
+`Input.Window()` 拒绝未绑定或页码、大小被改写的输入。已拿到 `window` 后，查询和 `NewPage`、`NewSlice` 共用它，避免按其他上限重新计算。仅需存储查询时可直接调用 `NewWindow`。`MaxOffset` 为 0 仅允许第一页。默认策略见 `DefaultPolicy()`。
+
+## 游标翻页和分批导出
+
+`CursorQuery[T, C]` 声明每页大小 Size、上限 MaxSize、提取键的 Key、排序比较器 Compare 及读取函数 Fetch。`Page(ctx, nil)` 获取第一页，下一页用 `Page(ctx, page.Next)`。`CursorPage` 返回 records、has_more 和还有数据时的 next。值为 0 的键也可继续翻页。
+
+Fetch 每次按同一权限范围、相同排序读取最多 size+1 条，严格排除上次最后一条可见记录。探测行只判断是否有下一页。按时间排序时，游标还须含唯一 ID 作为次序相同的补充键。比较器须与数据库排序规则一致。重复键、倒序和游标没有向前推进时返回 `ErrCursorOrder`。
+
+`Walk(ctx, nil, consume)` 同步消费非空批次。取消或回调失败后停止读取。业务自行决定是否需要快照、恢复点和对外游标编码。示例 [ExportActive](../examples/transactions/export.go) 使用可参数化的 SQL，按唯一文本 ID 遍历。

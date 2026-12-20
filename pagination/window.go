@@ -10,7 +10,10 @@ import (
 var ErrInvalid = errors.New("pagination: invalid parameters")
 
 // Limits are an application policy, not values supplied by a request.
-type Limits struct{ MaxSize, MaxOffset int64 }
+type Limits struct {
+	MaxSize   int64 `json:"max_size"`
+	MaxOffset int64 `json:"max_offset"`
+}
 
 // DefaultLimits caps page size at 100 and offset at 1,000,000.
 func DefaultLimits() Limits { return Limits{MaxSize: 100, MaxOffset: 1_000_000} }

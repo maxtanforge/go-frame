@@ -53,3 +53,7 @@ Check 只对成功解码且非 null 的值执行规则，把相对 Issue 绑定�
 低层解码仍可能返回单个 FieldError，它不代表完整聚合，也不再要求 HTTP 输出 data.fields。完整声明式诊断使用 Errors。Message 是开发者明确公开的内容，结构检查不能判断其中是否包含秘密。
 
 `Context.Scope` 首次使用时为当前 Context 建立子字段索引，后续 Scope 复用该索引。子 Scope 读取相对字段名，并继承剩余的错误条数预算。
+
+## 输入状态
+
+FieldState.Omitted 表示输入策略将原始值过滤为缺失，RawNull 标明被过滤的 null。显式零值的 Present 仍为真。规则可分别使用 Present、Null、Decoded 与 Invalid 判断是否执行。

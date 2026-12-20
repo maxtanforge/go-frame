@@ -1,5 +1,7 @@
 package pagination
 
+import "errors"
+
 // Page is the counted page result. Total and Pages are
 // always numbers. NewPage ensures empty Records serializes as an array.
 type Page[T any] struct {
@@ -27,4 +29,32 @@ func NewPage[T any](rows []T, w Window, total int64) (Page[T], error) {
 	records := make([]T, len(rows))
 	copy(records, rows)
 	return Page[T]{Current: w.Current(), Size: w.Size(), Total: total, Pages: pages, Records: records}, nil
+}
+
+// ErrNilMapper indicates an application configuration error.
+var ErrNilMapper = errors.New("pagination: nil mapper")
+
+// Map transforms each record in order without changing the counting snapshot.
+// It never exposes partially transformed records when conversion fails.
+func Map[A, B any](page Page[A], convert func(A) (B, error)) (Page[B], error) {
+	rows, err := mapRecords(page.Records, convert)
+	if err != nil {
+		return Page[B]{}, err
+	}
+	return Page[B]{Current: page.Current, Size: page.Size, Total: page.Total, Pages: page.Pages, Records: rows}, nil
+}
+
+func mapRecords[A, B any](records []A, convert func(A) (B, error)) ([]B, error) {
+	if convert == nil {
+		return nil, ErrNilMapper
+	}
+	rows := make([]B, len(records))
+	for i, v := range records {
+		value, err := convert(v)
+		if err != nil {
+			return nil, err
+		}
+		rows[i] = value
+	}
+	return rows, nil
 }

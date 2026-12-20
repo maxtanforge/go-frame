@@ -17,6 +17,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/id"
+	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/maxtanforge/go-frame/validation"
 )
 
@@ -93,46 +94,57 @@ func setText(v reflect.Value, s string) bool {
 // Syntax, media-type and resource failures terminate without partial diagnostics.
 func (p *Prepared[T]) Decode(w http.ResponseWriter, r *http.Request, params map[string]string) (T, map[string]validation.FieldState, error) {
 	var out T
+	states, err := p.DecodeInto(w, r, params, &out)
+	return out, states, err
+}
+
+// DecodeInto binds into a pointer to the compiled type. Use a fresh value
+// for each request. A split path and query can populate the same DTO.
+func (p *Schema) DecodeInto(w http.ResponseWriter, r *http.Request, params map[string]string, out any) (map[string]validation.FieldState, error) {
+	v := reflect.ValueOf(out)
+	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Type() != p.typ {
+		return nil, ErrSchema
+	}
 	states := map[string]validation.FieldState{}
 	if e := r.Context().Err(); e != nil {
-		return out, states, e
+		return states, e
 	}
 	var data map[string]any
 	if p.options.Source == JSON {
 		media, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if e != nil || (media != "application/json" && !(strings.HasPrefix(media, "application/") && strings.HasSuffix(media, "+json"))) {
-			return out, states, inputFailure(415)
+			return states, inputFailure(415)
 		}
 		if r.Body == nil {
-			return out, states, inputFailure(400)
+			return states, inputFailure(400)
 		}
 		raw, e := io.ReadAll(http.MaxBytesReader(w, r.Body, p.options.MaxBytes))
 		if e != nil {
 			if r.Context().Err() != nil {
-				return out, states, r.Context().Err()
+				return states, r.Context().Err()
 			}
 			var large *http.MaxBytesError
 			if errors.As(e, &large) {
-				return out, states, inputFailure(413)
+				return states, inputFailure(413)
 			}
-			return out, states, inputFailure(400)
+			return states, inputFailure(400)
 		}
 		if !utf8.Valid(raw) {
-			return out, states, inputFailure(400)
+			return states, inputFailure(400)
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
 		node, e := readPreparedJSON(dec, 0, p.options)
 		if e != nil {
-			return out, states, e
+			return states, e
 		}
 		if _, e = dec.Token(); !errors.Is(e, io.EOF) {
-			return out, states, inputFailure(400)
+			return states, inputFailure(400)
 		}
 		var ok bool
 		data, ok = node.(map[string]any)
 		if !ok {
-			return out, states, inputFailure(400)
+			return states, inputFailure(400)
 		}
 	} else {
 		data = map[string]any{}
@@ -141,16 +153,16 @@ func (p *Prepared[T]) Decode(w http.ResponseWriter, r *http.Request, params map[
 			var e error
 			values, e = readForm(w, r, p.options.MaxBytes)
 			if e != nil {
-				return out, states, e
+				return states, e
 			}
 		} else if p.options.Source == Query {
 			if int64(len(r.URL.RawQuery)) > p.options.MaxBytes {
-				return out, states, inputFailure(413)
+				return states, inputFailure(413)
 			}
 			var e error
 			values, e = url.ParseQuery(r.URL.RawQuery)
 			if e != nil {
-				return out, states, inputFailure(400)
+				return states, inputFailure(400)
 			}
 		} else {
 			values = url.Values{}
@@ -158,30 +170,30 @@ func (p *Prepared[T]) Decode(w http.ResponseWriter, r *http.Request, params map[
 			for k, v := range params {
 				size += int64(len(k) + len(v))
 				if size > p.options.MaxBytes {
-					return out, states, inputFailure(413)
+					return states, inputFailure(413)
 				}
 				values[k] = []string{v}
 			}
 		}
 		if len(values) > p.options.MaxFields {
-			return out, states, inputFailure(413)
+			return states, inputFailure(413)
 		}
 		for k, v := range values {
 			if len(v) > p.options.MaxItems {
-				return out, states, inputFailure(413)
+				return states, inputFailure(413)
 			}
 			data[k] = v
 		}
 	}
 	issues := []validation.Issue{}
-	bindPreparedObject(reflect.ValueOf(&out).Elem(), p.fields, data, "", nil, states, &issues, p.options.Source)
+	bindPreparedObject(v.Elem(), p.fields, data, "", nil, states, &issues, p.options)
 	if e := r.Context().Err(); e != nil {
-		return out, states, e
+		return states, e
 	}
 	if len(issues) > 0 {
-		return out, states, validation.NewErrors(issues...)
+		return states, validation.NewErrors(issues...)
 	}
-	return out, states, nil
+	return states, nil
 }
 func readPreparedJSON(dec *json.Decoder, depth int, o Options) (any, error) {
 	tok, e := dec.Token()
@@ -250,30 +262,43 @@ func joinGo(prefix, name string) string {
 	}
 	return prefix + "." + name
 }
-func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix string, path validation.Path, states map[string]validation.FieldState, issues *[]validation.Issue, source Source) {
-	names := map[string]bool{}
-	for _, f := range fs {
-		names[f.Path[0].(string)] = true
-	}
-	unknown := false
-	for k := range data {
-		if !names[k] {
-			unknown = true
+func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix string, path validation.Path, states map[string]validation.FieldState, issues *[]validation.Issue, options Options) {
+	source := options.Source
+	matched := 0
+	var page *Field
+	for i, f := range fs {
+		if f.pageSize {
+			page = &fs[i]
 		}
-	}
-	if unknown {
-		*issues = append(*issues, validation.Issue{Code: "validation", Message: "请求包含未知参数"})
-	}
-	for _, f := range fs {
 		name := f.Path[0].(string)
 		raw, present := data[name]
+		if present {
+			matched++
+		}
 		gp := joinGo(prefix, f.GoPath)
 		fp := append(append(validation.Path{}, path...), name)
 		state := validation.FieldState{Path: fp, Label: f.Label, Present: present}
 		field := v.FieldByIndex(f.Index)
+		if present && f.Input != "" {
+			normalized, omit, ok := f.policy.normalize(raw)
+			if !ok {
+				state.Invalid = true
+				state.Null = raw == nil
+				states[gp] = state
+				*issues = append(*issues, validation.Issue{Path: fp, Code: "type", Message: f.Label + "格式不正确"})
+				continue
+			}
+			if omit {
+				state.Omitted = true
+				state.RawNull = raw == nil
+				state.Present = false
+				present = false
+			}
+			raw = normalized
+		}
 		if !present {
 			if f.HasDefault {
-				state.Decoded = setText(field, f.Default)
+				state.Decoded = f.setText(field, f.Default)
 			}
 			if source == Path {
 				state.Invalid = true
@@ -292,7 +317,7 @@ func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix
 		if raw == nil {
 			valid = (f.Optional && f.Nullable) || (!f.Optional && field.Kind() == reflect.Pointer)
 		} else {
-			valid = bindPreparedValue(field, raw, f, gp, fp, states, issues, source)
+			valid = bindPreparedValue(field, raw, f, gp, fp, states, issues, options)
 		}
 		state.Decoded = valid && !state.Null
 		state.Invalid = !valid
@@ -301,11 +326,40 @@ func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix
 			*issues = append(*issues, validation.Issue{Path: fp, Code: "type", Message: f.Label + "格式不正确"})
 		}
 	}
+	if matched != len(data) && (!options.IgnoreUnknown || source == Path) {
+		*issues = append(*issues, validation.Issue{Code: "validation", Message: "请求包含未知参数"})
+	}
+	if page != nil {
+		bindPagination(v, *page, prefix, states, issues, options.Pagination)
+	}
 }
-func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path validation.Path, states map[string]validation.FieldState, issues *[]validation.Issue, source Source) bool {
+
+func bindPagination(v reflect.Value, size Field, prefix string, states map[string]validation.FieldState, issues *[]validation.Issue, p pagination.Policy) {
+	sizeKey := joinGo(prefix, size.GoPath)
+	currentKey := strings.TrimSuffix(sizeKey, "Size") + "Current"
+	if states[currentKey].Invalid || states[sizeKey].Invalid {
+		return
+	}
+	dst := v.FieldByIndex(size.Index[:len(size.Index)-1]).Addr().Interface().(*pagination.Input)
+	in, err := p.Bind(dst.Current, dst.Size)
+	if err == nil {
+		*dst = in
+		return
+	}
+	key := currentKey
+	if dst.Size < 1 || dst.Size > p.MaxSize {
+		key = sizeKey
+	}
+	state := states[key]
+	state.Invalid = true
+	states[key] = state
+	*issues = append(*issues, validation.Issue{Code: "validation", Path: state.Path, Message: state.Label + "超出分页范围"})
+}
+func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path validation.Path, states map[string]validation.FieldState, issues *[]validation.Issue, options Options) bool {
+	source := options.Source
 	if v.Kind() == reflect.Pointer {
 		n := reflect.New(v.Type().Elem())
-		ok := bindPreparedValue(n.Elem(), raw, f, gp, path, states, issues, source)
+		ok := bindPreparedValue(n.Elem(), raw, f, gp, path, states, issues, options)
 		if ok {
 			v.Set(n)
 		}
@@ -314,7 +368,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 	if source != JSON {
 		ss := raw.([]string)
 		if v.Kind() != reflect.Slice {
-			return len(ss) == 1 && setText(v, ss[0])
+			return len(ss) == 1 && f.setText(v, ss[0])
 		}
 		v.Set(reflect.MakeSlice(v.Type(), len(ss), len(ss)))
 		for i, s := range ss {
@@ -333,7 +387,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 		if !ok {
 			return false
 		}
-		bindPreparedObject(v, f.Children, obj, gp, path, states, issues, source)
+		bindPreparedObject(v, f.Children, obj, gp, path, states, issues, options)
 		return true
 	}
 	if v.Kind() == reflect.Slice {
@@ -349,7 +403,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 			if item == nil {
 				valid = v.Index(i).Kind() == reflect.Pointer
 			} else {
-				valid = bindPreparedValue(v.Index(i), item, f, key, ip, states, issues, source)
+				valid = bindPreparedValue(v.Index(i), item, f, key, ip, states, issues, options)
 			}
 			states[key] = validation.FieldState{Path: ip, Label: f.Label, Present: true, Null: item == nil, Decoded: valid && item != nil, Invalid: !valid}
 			if !valid {
@@ -357,6 +411,25 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 			}
 		}
 		return true
+	}
+	if f.policy.layout != "" {
+		if millis, ok := raw.(json.Number); ok && f.policy.accept == "millis" {
+			ms, err := millis.Int64()
+			if err != nil {
+				return false
+			}
+			at := time.UnixMilli(ms).In(f.policy.location)
+			if at.Year() < 1 || at.Year() > 9999 {
+				return false
+			}
+			if f.policy.layout == time.DateOnly {
+				at = time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, f.policy.location)
+			}
+			v.Set(reflect.ValueOf(at))
+			return true
+		}
+		s, ok := raw.(string)
+		return ok && f.setText(v, s)
 	}
 	if v.Type() == reflect.TypeFor[id.ID]() {
 		s, ok := raw.(string)
@@ -379,6 +452,9 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 	}
 	switch val := raw.(type) {
 	case string:
+		if f.policy.accept == "string" {
+			return decimalText.MatchString(val) && setText(v, val)
+		}
 		if v.Kind() != reflect.String {
 			return false
 		}

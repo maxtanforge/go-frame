@@ -27,3 +27,12 @@ func NewSlice[T any](rows []T, w Window) (Slice[T], error) {
 	copy(records, rows)
 	return Slice[T]{Current: w.Current(), Size: w.Size(), HasMore: more, Records: records}, nil
 }
+
+// MapSlice converts only visible records, preserving the extra-row probe result.
+func MapSlice[A, B any](s Slice[A], convert func(A) (B, error)) (Slice[B], error) {
+	rows, err := mapRecords(s.Records, convert)
+	if err != nil {
+		return Slice[B]{}, err
+	}
+	return Slice[B]{Current: s.Current, Size: s.Size, HasMore: s.HasMore, Records: rows}, nil
+}

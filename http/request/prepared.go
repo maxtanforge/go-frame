@@ -3,10 +3,12 @@ package request
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/maxtanforge/go-frame/validation"
 )
 
@@ -23,7 +25,10 @@ const (
 
 // Options sets preparation limits. Zero selects the documented defaults.
 type Options struct {
+	Pagination                    pagination.Policy
 	Source                        Source
+	IgnoreUnknown                 bool
+	Location                      *time.Location
 	MaxBytes                      int64
 	MaxDepth, MaxItems, MaxFields int
 }
@@ -42,10 +47,17 @@ type Field struct {
 	Default      string
 	HasDefault   bool
 	stringJSON   bool
+	Input        string
+	policy       inputPolicy
+	pageSize     bool
 }
 
 // Prepared is an immutable decoder safe for concurrent requests.
-type Prepared[T any] struct {
+type Prepared[T any] struct{ *Schema }
+
+// Schema is a reusable decoder compiled from a concrete DTO type.
+type Schema struct {
+	typ     reflect.Type
 	options Options
 	fields  []Field
 }
@@ -69,8 +81,25 @@ func schemaError(s string) error { return fmt.Errorf("%w: %s", ErrSchema, s) }
 
 // Prepare checks the DTO and compiles names, defaults and bounded nested fields.
 func Prepare[T any](o Options) (*Prepared[T], error) {
+	p, err := PrepareType(reflect.TypeFor[T](), o, false)
+	if err != nil {
+		return nil, err
+	}
+	return &Prepared[T]{p}, nil
+}
+
+// PrepareType compiles a DTO for dynamic routing. When splitPath is true,
+// fields explicitly tagged path are handled only by the Path decoder.
+func PrepareType(t reflect.Type, o Options, splitPath bool) (*Schema, error) {
+
 	if o.Source != Query && o.Source != JSON && o.Source != Path && o.Source != Form {
 		return nil, schemaError("invalid source")
+	}
+	if o.Pagination == (pagination.Policy{}) {
+		o.Pagination = pagination.DefaultPolicy()
+	}
+	if o.Pagination.Validate() != nil {
+		return nil, schemaError("invalid pagination policy")
 	}
 	if o.MaxBytes < 0 || o.MaxDepth < 0 || o.MaxItems < 0 || o.MaxFields < 0 {
 		return nil, schemaError("limits must be positive")
@@ -90,18 +119,17 @@ func Prepare[T any](o Options) (*Prepared[T], error) {
 	if o.MaxFields == 0 {
 		o.MaxFields = 64
 	}
-	t := reflect.TypeFor[T]()
-	if t.Kind() != reflect.Struct {
+	if t == nil || t.Kind() != reflect.Struct {
 		return nil, schemaError("DTO must be a struct")
 	}
 	count := 0
-	fs, e := prepareFields(t, o, map[reflect.Type]bool{}, 0, &count)
+	fs, e := prepareFields(t, o, map[reflect.Type]bool{}, 0, &count, splitPath)
 	if e != nil {
 		return nil, e
 	}
-	return &Prepared[T]{o, fs}, nil
+	return &Schema{t, o, fs}, nil
 }
-func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth int, count *int) ([]Field, error) {
+func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth int, count *int, splitPath bool) ([]Field, error) {
 	if seen[t] || depth >= o.MaxDepth {
 		return nil, schemaError("recursive or overly deep DTO")
 	}
@@ -111,6 +139,15 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 	names := map[string]bool{}
 	for i := 0; i < t.NumField(); i++ {
 		sf := t.Field(i)
+		if sf.Anonymous && sf.Type == reflect.TypeFor[RouteMeta]() {
+			continue
+		}
+		if splitPath {
+			_, isPath := sf.Tag.Lookup("path")
+			if isPath != (o.Source == Path) {
+				continue
+			}
+		}
 		if _, ok := sf.Tag.Lookup("validate"); ok {
 			return nil, schemaError(sf.Name + ": use v instead of validate")
 		}
@@ -119,7 +156,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 		}
 		jt := strings.Split(sf.Tag.Get("json"), ",")
 		if jt[0] == "-" {
-			for _, tag := range []string{"d", "v", "query", "path", "nullable"} {
+			for _, tag := range []string{"d", "v", "query", "path", "nullable", "input"} {
 				if _, ok := sf.Tag.Lookup(tag); ok {
 					return nil, schemaError(sf.Name + ": excluded field has tags")
 				}
@@ -131,7 +168,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 		}
 		if sf.Anonymous && sf.Type.Kind() == reflect.Struct && sf.Tag.Get("json") == "" && sf.Tag.Get(string(o.Source)) == "" {
 			// Flattened reusable value structs cannot carry container rules or custom validation.
-			for _, tag := range []string{"v", "d", "label", "nullable"} {
+			for _, tag := range []string{"v", "d", "label", "nullable", "input"} {
 				if _, ok := sf.Tag.Lookup(tag); ok {
 					return nil, schemaError(sf.Name + ": tags on flattened embedding unsupported")
 				}
@@ -141,7 +178,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 				return nil, schemaError(sf.Name + ": custom validator on flattened embedding unsupported")
 			}
 
-			children, e := prepareFields(sf.Type, o, seen, depth+1, count)
+			children, e := prepareFields(sf.Type, o, seen, depth+1, count, false)
 			if e != nil {
 				return nil, e
 			}
@@ -182,6 +219,14 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 			return nil, schemaError(sf.Name + ": invalid label")
 		}
 		f.Default, f.HasDefault = sf.Tag.Lookup("d")
+		if t == reflect.TypeFor[pagination.Input]() {
+			f.Default, f.HasDefault = "1", true
+			if sf.Name == "Size" {
+				f.pageSize = true
+				f.Default = strconv.FormatInt(o.Pagination.DefaultSize, 10)
+				f.Rules += ",lte=" + strconv.FormatInt(o.Pagination.MaxSize, 10)
+			}
+		}
 		if n, ok := sf.Tag.Lookup("nullable"); ok {
 			if !f.Optional || (n != "true" && n != "false") {
 				return nil, schemaError(sf.Name + ": invalid nullable")
@@ -221,7 +266,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 			if o.Source != JSON {
 				return nil, schemaError(sf.Name + ": nested text DTO unsupported")
 			}
-			children, e := prepareFields(typ, o, seen, depth+1, count)
+			children, e := prepareFields(typ, o, seen, depth+1, count, false)
 			if e != nil {
 				return nil, e
 			}
@@ -231,6 +276,9 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 		}
 		if f.stringJSON && (!scalarType(inputType(sf.Type)) || inputType(sf.Type) == preparedTime) {
 			return nil, schemaError(sf.Name + ": string option requires scalar")
+		}
+		if err := f.compileInput(sf, o); err != nil {
+			return nil, err
 		}
 		if f.HasDefault {
 			if o.Source == Path || f.Optional || !scalarType(inputType(sf.Type)) {
@@ -242,7 +290,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 				}
 			}
 			v := reflect.New(sf.Type).Elem()
-			if !setText(v, f.Default) {
+			if !f.setText(v, f.Default) {
 				return nil, schemaError(sf.Name + ": invalid default")
 			}
 		}
@@ -273,7 +321,7 @@ func snakeName(s string) string {
 }
 
 // Fields returns a recursively independent metadata snapshot.
-func (p *Prepared[T]) Fields() []Field { return copyFields(p.fields) }
+func (p *Schema) Fields() []Field { return copyFields(p.fields) }
 func copyFields(fs []Field) []Field {
 	out := append([]Field{}, fs...)
 	for i := range out {
@@ -282,4 +330,26 @@ func copyFields(fs []Field) []Field {
 		out[i].Children = copyFields(fs[i].Children)
 	}
 	return out
+}
+
+// Pagination returns the effective policy when a pagination.Input is present.
+func (p *Schema) Pagination() (pagination.Policy, bool) {
+	return p.options.Pagination, hasPagination(p.fields)
+}
+func hasPagination(fields []Field) bool {
+	for _, f := range fields {
+		if f.pageSize || hasPagination(f.Children) {
+			return true
+		}
+	}
+	return false
+}
+
+// WireType returns the input type after unwrapping optional fields and JSON strings.
+// Per-field conversions and nullability are represented separately.
+func (f Field) WireType() reflect.Type {
+	if f.stringJSON {
+		return reflect.TypeFor[string]()
+	}
+	return inputType(f.Type)
 }

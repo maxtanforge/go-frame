@@ -72,7 +72,7 @@ func (p *Prepared[T]) DecodeFormValues(values url.Values) (T, map[string]validat
 		data[k] = items
 	}
 	issues := []validation.Issue{}
-	bindPreparedObject(reflect.ValueOf(&out).Elem(), p.fields, data, "", nil, states, &issues, Form)
+	bindPreparedObject(reflect.ValueOf(&out).Elem(), p.fields, data, "", nil, states, &issues, p.options)
 	if len(issues) > 0 {
 		return out, states, validation.NewErrors(issues...)
 	}

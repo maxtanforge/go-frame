@@ -113,7 +113,8 @@ func TestCoreDependencies(t *testing.T) {
 				if dep == module+"internal/isnil" || dep == module+"internal/sortspec" {
 					continue
 				}
-				if name == "http/request" && (dep == module+"id" || dep == module+"validation" || dep == module+"http/httperror") {
+				// The prepared adapter binds protocol-independent bounded windows.
+				if name == "http/request" && (dep == module+"pagination" || dep == module+"id" || dep == module+"validation" || dep == module+"http/httperror") {
 					continue
 				}
 				// Reload consumes generic configuration diagnostics only.

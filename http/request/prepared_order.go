@@ -9,10 +9,13 @@ import (
 // OrderIssues returns an independent, stable snapshot in DTO declaration and
 // collection-index order. Rule order for one path is preserved. Call this for
 // binding and tag diagnostics before appending custom validation diagnostics.
-func (p *Prepared[T]) OrderIssues(issues []validation.Issue) []validation.Issue {
+func (p *Schema) OrderIssues(issues []validation.Issue) []validation.Issue {
 	out := append([]validation.Issue{}, issues...)
 	for i := range out {
 		out[i].Path = append(validation.Path{}, out[i].Path...)
+	}
+	if len(out) < 2 {
+		return out
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := issueRank(p.fields, out[i].Path), issueRank(p.fields, out[j].Path)

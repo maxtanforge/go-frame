@@ -11,6 +11,8 @@ type FieldState struct {
 	Path                            Path
 	Label                           string
 	Present, Null, Decoded, Invalid bool
+	// Omitted records a supplied value filtered by policy. RawNull distinguishes filtered null from empty text.
+	Omitted, RawNull bool
 }
 
 // Context is a per-validation collector, not context.Context. Do not share it
