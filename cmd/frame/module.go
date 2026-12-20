@@ -48,10 +48,7 @@ func generateModule(args []string) (err error) {
 		return errors.New("go.mod has no module")
 	}
 	target := filepath.Join("internal", name)
-	var files []struct {
-		path string
-		data []byte
-	}
+	var files []moduleFile
 	replace := strings.NewReplacer("@name@", name, "@module@", manifest.Module.Mod.Path)
 	for _, f := range []string{"router", "handler", "dto", "vo", "router_test"} {
 		source, err := scaffold.ReadFile("scaffold/" + f + ".tmpl")
@@ -66,11 +63,17 @@ func generateModule(args []string) (err error) {
 		if f == "dto" || f == "vo" {
 			rel = filepath.Join("model", rel)
 		}
-		files = append(files, struct {
-			path string
-			data []byte
-		}{filepath.Join(target, rel), formatted})
+		files = append(files, moduleFile{filepath.Join(target, rel), formatted})
 	}
+	return writeModule(root, target, files)
+}
+
+type moduleFile struct {
+	path string
+	data []byte
+}
+
+func writeModule(root *os.Root, target string, files []moduleFile) (err error) {
 	if err := root.MkdirAll("internal", 0755); err != nil {
 		return err
 	}
@@ -78,14 +81,30 @@ func generateModule(args []string) (err error) {
 	if err := root.Mkdir(target, 0755); err != nil {
 		return fmt.Errorf("cannot create %s: %w", target, err)
 	}
-	if err := root.Mkdir(filepath.Join(target, "model"), 0755); err != nil {
+	// Undo only entries this invocation created. Never remove an existing
+	// module or recursively delete unrecognized files on failure.
+	created := []string{target}
+	defer func() {
+		if err == nil {
+			return
+		}
+		for i := len(created) - 1; i >= 0; i-- {
+			if cleanupErr := root.Remove(created[i]); cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+				err = errors.Join(err, cleanupErr)
+			}
+		}
+	}()
+	model := filepath.Join(target, "model")
+	if err := root.Mkdir(model, 0755); err != nil {
 		return err
 	}
+	created = append(created, model)
 	for _, f := range files {
 		file, err := root.OpenFile(f.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 		if err != nil {
 			return err
 		}
+		created = append(created, f.path)
 		_, err = file.Write(f.data)
 		if err = errors.Join(err, file.Close()); err != nil {
 			return err

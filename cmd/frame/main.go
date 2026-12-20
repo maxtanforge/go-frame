@@ -27,7 +27,14 @@ func main() {
 	}
 
 	if len(os.Args) > 1 && os.Args[1] == "module" {
-		if err := generateModule(os.Args[2:]); err != nil {
+		err := generateModule(os.Args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			if err := printUsage(os.Stdout); err != nil {
+				os.Exit(1)
+			}
+			return
+		}
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "frame module:", err)
 			os.Exit(1)
 		}
@@ -48,7 +55,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "frame dev:", err)
 		os.Exit(2)
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	if err := dev.Run(ctx, o); err != nil {
 		fmt.Fprintln(os.Stderr, "frame dev:", err)
