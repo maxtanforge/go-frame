@@ -76,7 +76,10 @@ func (o DeclaredOptions) resolve() ([]Middleware, []Route, error) {
 	}
 	names := map[string]bool{}
 	for _, group := range o.Groups {
-		if !validMiddlewareName(group.Name) || names[group.Name] || len(routes)+len(group.Routes) > 4096 {
+		if names[group.Name] {
+			return nil, nil, fmt.Errorf("router: duplicate route group %q", group.Name)
+		}
+		if !validMiddlewareName(group.Name) || len(routes)+len(group.Routes) > 4096 {
 			return nil, nil, errors.New("router: invalid route group")
 		}
 		names[group.Name] = true

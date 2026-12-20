@@ -3,6 +3,7 @@ package router
 import (
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/pagination"
@@ -43,6 +44,27 @@ type Parameter struct {
 	Input      string       `json:"input,omitempty"`
 	HasDefault bool         `json:"has_default,omitempty"`
 	Default    string       `json:"default,omitempty"`
+}
+
+// Required reports whether omission of this parameter is rejected by the
+// built-in presence rules. Rules following dive apply only to elements.
+func (p Parameter) Required() bool {
+	if p.Source == "path" {
+		return true
+	}
+	for rule := range strings.SplitSeq(p.Rules, ",") {
+		switch rule {
+		case "present":
+			return true
+		case "required":
+			if !p.Optional && !p.HasDefault {
+				return true
+			}
+		case "omitempty", "dive":
+			return false
+		}
+	}
+	return false
 }
 
 func (c *Contract) clone() *Contract {

@@ -148,6 +148,13 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 				continue
 			}
 		}
+		if o.Source == JSON {
+			for _, tag := range []string{"query", "form", "path"} {
+				if name, ok := sf.Tag.Lookup(tag); ok && name != "-" && sf.Tag.Get("json") == "" {
+					return nil, schemaError(sf.Name + ": " + tag + " cannot be bound from JSON")
+				}
+			}
+		}
 		if _, ok := sf.Tag.Lookup("validate"); ok {
 			return nil, schemaError(sf.Name + ": use v instead of validate")
 		}
@@ -156,7 +163,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 		}
 		jt := strings.Split(sf.Tag.Get("json"), ",")
 		if jt[0] == "-" {
-			for _, tag := range []string{"d", "v", "query", "path", "nullable", "input"} {
+			for _, tag := range []string{"d", "v", "query", "form", "path", "nullable", "input"} {
 				if _, ok := sf.Tag.Lookup(tag); ok {
 					return nil, schemaError(sf.Name + ": excluded field has tags")
 				}

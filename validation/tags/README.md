@@ -28,3 +28,5 @@ Prepare 在注册时检查类型、规则名、参数与适用类型，返回不
 递归 DTO、不支持的类型、错误规则和不合法消息返回 ErrSchema，不能统一映射为 400。规则、嵌套和校验工作量受边界限制，超过限制时整个校验失败，不返回部分集合冒充完整结果。
 
 Options 还可设置 MaxWork（默认 65536）、MaxCustomIssues（4096）、MaxDepth（16）、MaxFields（64）、MaxRules（每字段 32）。零值选择默认值，负值为声明错误。执行前按展开后的实际对象/数组计算工作量，超出 MaxWork 或自定义 Add 预算返回 validation.ErrLimit（tags.ErrLimit 为同一错误）；它是输入限制，也匹配 ErrInvalid，不是声明错误 ErrSchema。超限不返回部分结果。Prepared.Collect 分开返回字段规则和自定义错误，供组合层维持字段/规则顺序与自定义追加顺序；普通业务使用 Validate 即可。
+
+oneof 的数字候选必须适合目标字段位宽，例如 int8 的候选值不能包含 300。自定义校验使用对应作用域的 Go 字段名，未知字段按 schema 错误处理。

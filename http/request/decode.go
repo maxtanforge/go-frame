@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"regexp"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/id"
@@ -122,7 +123,7 @@ func decode[T any](values url.Values, defaults T, tag string, required bool) (T,
 			return zero, invalid(name, validation.RuleRequired)
 		}
 		field := dst.Elem().Field(i)
-		if !assign(field, raw) {
+		if !utf8.ValidString(raw) || !assign(field, raw) {
 			return zero, invalid(name, validation.RuleFormat)
 		}
 	}

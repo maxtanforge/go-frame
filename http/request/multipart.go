@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // MultipartOptions bounds the complete request and each streamed part. Files
@@ -175,6 +176,9 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 			}
 			if int64(len(raw)) > o.MaxFieldBytes {
 				return nil, inputFailure(413)
+			}
+			if !utf8.Valid(raw) {
+				return nil, inputFailure(400)
 			}
 			values.Add(name, string(raw))
 		} else {

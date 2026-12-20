@@ -29,6 +29,9 @@ func (p *Schema) OrderIssues(issues []validation.Issue) []validation.Issue {
 	return out
 }
 func issueRank(fs []Field, path validation.Path) []int {
+	if len(path) == 0 {
+		return []int{len(fs) + 1}
+	}
 	rank := []int{}
 	for _, segment := range path {
 		if n, ok := segment.(int); ok {

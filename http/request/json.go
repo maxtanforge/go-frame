@@ -90,7 +90,7 @@ func DecodeJSON[T any](w http.ResponseWriter, r *http.Request, options ...Decode
 	dec.DisallowUnknownFields()
 	var value T
 	if err = dec.Decode(&value); err != nil {
-		return zero, &httperror.Error{Status: 400, Message: "Invalid JSON body", Err: err}
+		return zero, &httperror.Error{Status: 400, Message: "Invalid JSON body"}
 	}
 	var extra any
 	if err = dec.Decode(&extra); !errors.Is(err, io.EOF) {

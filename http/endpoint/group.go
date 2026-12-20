@@ -251,15 +251,26 @@ func (g *Group) add(name string, m reflect.Value) error {
 
 // Build validates the full tree and returns its flattened router group.
 func (g *Group) Build() (router.Group, error) {
+	id := "root"
+	if g.prefix != "" {
+		id = strings.ReplaceAll(g.prefix[1:], "/", ".")
+	}
+	return g.BuildNamed(id)
+}
+
+var groupID = regexp.MustCompile("^[a-zA-Z0-9._-]{1,128}$")
+
+// BuildNamed gives independently assembled modules a stable group ID even
+// when their URL prefixes match. Name continues to set the display name.
+func (g *Group) BuildNamed(id string) (router.Group, error) {
+	if !groupID.MatchString(id) {
+		return router.Group{}, errors.New("endpoint: invalid group ID")
+	}
 	if g.root.err != nil {
 		return router.Group{}, g.root.err
 	}
 	if g.depth != 0 || len(g.root.routes) == 0 {
 		return router.Group{}, errors.New("endpoint: build a nonempty root group")
-	}
-	id := "root"
-	if g.prefix != "" {
-		id = strings.ReplaceAll(g.prefix[1:], "/", ".")
 	}
 	ids := map[string]bool{}
 	declarations := make([]router.Declaration, 0, len(g.root.routes))

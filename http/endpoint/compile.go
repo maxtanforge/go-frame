@@ -102,12 +102,18 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 		if result.Kind() == reflect.Func || result.Kind() == reflect.Chan || result.Kind() == reflect.UnsafePointer {
 			return r, errors.New("unsupported handler result")
 		}
+		if result == reflect.TypeFor[*respond.File]() {
+			return r, errors.New("download handler must return (respond.File, error)")
+		}
 		c.ResponseType = result
 		c.Response = result.String()
 		c.File = result == reflect.TypeFor[respond.File]()
 	}
 	if status := tag.Get("status"); status != "" && status != "200" {
-		if status != "204" || t.NumOut() != 1 {
+		if status != "204" {
+			return r, fmt.Errorf("unsupported status %q (want 200 or 204)", status)
+		}
+		if t.NumOut() != 1 {
 			return r, errors.New("204 requires an error-only handler")
 		}
 		c.Status = 204
@@ -121,12 +127,12 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 	guarded := len(g.interceptors) > 0
 	chain := Handler(func(ctx context.Context, in any) (any, error) {
 		if isnil.Check(in) || reflect.TypeOf(in) != t.In(1) {
-			return nil, errors.New("endpoint: interceptor changed input type")
+			return nil, respond.Failure(ctx, "contract", errors.New("endpoint: interceptor changed input type"))
 		}
 		if guarded {
 			called, ok := ctx.Value(invocationKey{}).(*atomic.Bool)
 			if !ok || called.Swap(true) {
-				return nil, errors.New("endpoint: missing or repeated invocation")
+				return nil, respond.Failure(ctx, "contract", errors.New("endpoint: missing or repeated invocation"))
 			}
 		}
 		out := m.Call([]reflect.Value{reflect.ValueOf(ctx), reflect.ValueOf(in)})
@@ -140,11 +146,11 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 		if file {
 			f := value.(respond.File)
 			if isnil.Check(f.Body) {
-				return nil, errors.New("endpoint: nil file")
+				return nil, respond.Failure(ctx, "contract", errors.New("endpoint: nil file"))
 			}
 			owned, ok := ctx.Value(streamKey{}).(*streams)
 			if !ok {
-				return nil, errors.Join(errors.New("endpoint: missing stream context"), f.Body.Close())
+				return nil, respond.Failure(ctx, "contract", errors.Join(errors.New("endpoint: missing stream context"), f.Body.Close()))
 			}
 			f.Body = owned.track(f.Body)
 			value = f
@@ -176,7 +182,11 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 			defer func() {
 				for _, closeFn := range owned.close {
 					if e := closeFn(); e != nil && !errors.Is(err, e) {
-						err = errors.Join(err, e)
+						if err == nil {
+							err = respond.Failure(ctx, "stream", e)
+						} else {
+							err = errors.Join(err, e)
+						}
 					}
 				}
 			}()
@@ -187,20 +197,26 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 		}
 		if t.NumOut() == 1 {
 			if result != nil {
-				return nil, errors.New("endpoint: unexpected result")
+				return nil, respond.Failure(ctx, "contract", errors.New("endpoint: unexpected result"))
 			}
 			if status == 204 && ctx.Err() == nil {
 				w.WriteHeader(status)
 			}
 			return nil, nil
 		}
-		if result != nil && !reflect.TypeOf(result).AssignableTo(t.Out(0)) {
-			return nil, fmt.Errorf("endpoint: expected %s result", t.Out(0))
+		if result == nil {
+			switch t.Out(0).Kind() {
+			case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+			default:
+				return nil, respond.Failure(ctx, "contract", fmt.Errorf("endpoint: nil result for %s", t.Out(0)))
+			}
+		} else if !reflect.TypeOf(result).AssignableTo(t.Out(0)) {
+			return nil, respond.Failure(ctx, "contract", fmt.Errorf("endpoint: expected %s result", t.Out(0)))
 		}
 		if file {
 			f, ok := result.(respond.File)
 			if !ok {
-				return nil, errors.New("endpoint: expected file")
+				return nil, respond.Failure(ctx, "contract", errors.New("endpoint: expected file"))
 			}
 			return nil, respond.WriteFile(w, req, f)
 		}

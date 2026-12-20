@@ -99,7 +99,7 @@ func inputSchema(p router.Parameter) (object, object) {
 			s = alternative(s, "number")
 		}
 	}
-	if p.Nullable || slices.Contains(opts, "null=omit") && !required(p) {
+	if p.Nullable || slices.Contains(opts, "null=omit") && !p.Required() {
 		s = alternative(s, "null")
 	}
 	return s, child

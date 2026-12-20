@@ -12,6 +12,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/binding"
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/maxtanforge/go-frame/validation"
 	"github.com/maxtanforge/go-frame/validation/tags"
 )
@@ -27,17 +28,69 @@ type decoder struct {
 func addParams(c *router.Contract, source request.Source, prefix string, fields []request.Field) {
 	for _, f := range fields {
 		name := prefix + f.Path[0].(string)
-		c.Parameters = append(c.Parameters, router.Parameter{
+		param := router.Parameter{
 			WireType: f.WireType(), Source: string(source), Name: name, Label: f.Label, Type: f.Type.String(),
 			Rules: f.Rules, Input: f.Input, Optional: f.Optional,
-			Nullable: source == request.JSON && (f.Nullable || f.Type.Kind() == reflect.Pointer && !strings.Contains(f.Input, "null=")),
-			Default:  f.Default, HasDefault: f.HasDefault,
-		})
+			Default: f.Default, HasDefault: f.HasDefault,
+		}
+		pointerNull := f.Type.Kind() == reflect.Pointer && !strings.Contains(f.Input, "null=")
+		if pointerNull && param.HasDefault {
+			explicit := param
+			explicit.HasDefault = false
+			pointerNull = !explicit.Required()
+		}
+		param.Nullable = source == request.JSON && !param.Required() && (f.Nullable || pointerNull || strings.Contains(f.Input, "null=omit"))
+		c.Parameters = append(c.Parameters, param)
 		if len(f.Children) > 0 {
 			addParams(c, source, name+".", f.Children)
 		}
 	}
 }
+
+// Infer a single source before preparing the decoder. Untagged anonymous
+// structs are flattened by request, so their explicit sources count too.
+func inputSource(t reflect.Type, embedded, queryDefault bool, seen map[reflect.Type]bool, source *request.Source) error {
+	if seen[t] {
+		return nil
+	}
+	seen[t] = true
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		// An embedded pagination.Input inherits the endpoint's source even
+		// though it supplies JSON field names.
+		flatten := f.Anonymous && f.Type.Kind() == reflect.Struct && f.Tag.Get("json") == "" && f.Tag.Get("query") == "" && f.Tag.Get("form") == ""
+		if isMeta(f) || flatten && f.Type == reflect.TypeFor[pagination.Input]() {
+			continue
+		}
+		if _, ok := f.Tag.Lookup("path"); ok {
+			if embedded {
+				return errors.New("endpoint: declare path fields directly on the request")
+			}
+			continue
+		}
+		if flatten {
+			if err := inputSource(f.Type, true, queryDefault, seen, source); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, kind := range []request.Source{request.Query, request.Form, request.JSON} {
+			tag, ok := f.Tag.Lookup(string(kind))
+			if !ok || tag == "-" {
+				continue
+			}
+			if kind == request.JSON && (queryDefault || f.Tag.Get("query") != "" || f.Tag.Get("form") != "") {
+				continue
+			}
+			if *source != "" && *source != kind {
+				return errors.New("endpoint: conflicting request sources")
+			}
+			*source = kind
+		}
+	}
+	return nil
+}
+
 func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, error) {
 	d := &decoder{typ: t}
 	var err error
@@ -57,17 +110,9 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, erro
 			continue
 		}
 		other++
-		for _, kind := range []request.Source{request.Query, request.Form, request.JSON} {
-			if tag, ok := f.Tag.Lookup(string(kind)); ok && tag != "-" {
-				if kind == request.JSON && (f.Tag.Get("query") != "" || f.Tag.Get("form") != "") {
-					continue
-				}
-				if source != "" && source != kind {
-					return nil, errors.New("endpoint: conflicting request sources")
-				}
-				source = kind
-			}
-		}
+	}
+	if err := inputSource(t, false, r.Method == "GET" || r.Method == "HEAD", map[reflect.Type]bool{}, &source); err != nil {
+		return nil, err
 	}
 	opts := o.Limits
 	if hasPath {
@@ -89,7 +134,7 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, erro
 	if len(d.keys) != strings.Count(r.Path, "{") || strings.Contains(r.Path, "*") {
 		return nil, errors.New("endpoint: path parameters must match DTO")
 	}
-	if other > 0 || !hasPath {
+	if other > 0 || !hasPath || r.Method == "GET" || r.Method == "HEAD" {
 		mainType := t
 		if hasPath && other > 0 {
 			field, body := t.FieldByName("Body")

@@ -165,3 +165,19 @@ func TestMultipartRejectsUnregisteredFile(t *testing.T) {
 		t.Fatalf("called=%v err=%v", called, err)
 	}
 }
+
+func TestMultipartInvalidText(t *testing.T) {
+	var body bytes.Buffer
+	m := multipart.NewWriter(&body)
+	if err := m.WriteField("name", "\xff"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/", &body)
+	r.Header.Set("Content-Type", m.FormDataContentType())
+	if _, err := StreamMultipart(httptest.NewRecorder(), r, nil); err == nil {
+		t.Fatal("accepted non-UTF8 field")
+	}
+}

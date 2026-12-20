@@ -47,23 +47,31 @@ func NewContext(states map[string]FieldState, limit int) *Context {
 	return c
 }
 
+func (c *Context) lookup(field string) FieldState {
+	s, ok := c.states[field]
+	if !ok {
+		c.failure = ErrSchema
+	}
+	return s
+}
+
 // Present reports whether the request supplied the field.
-func (c *Context) Present(field string) bool { s, ok := c.states[field]; return ok && s.Present }
+func (c *Context) Present(field string) bool { return c.lookup(field).Present }
 
 // Null reports whether the field arrived as an explicit null.
-func (c *Context) Null(field string) bool { s, ok := c.states[field]; return ok && s.Null }
+func (c *Context) Null(field string) bool { return c.lookup(field).Null }
 
 // Decoded reports whether the value converted into the target type.
-func (c *Context) Decoded(field string) bool { s, ok := c.states[field]; return ok && s.Decoded }
+func (c *Context) Decoded(field string) bool { return c.lookup(field).Decoded }
 
 // Invalid reports whether any recorded issue marks the field invalid.
-func (c *Context) Invalid(field string) bool { s, ok := c.states[field]; return ok && s.Invalid }
+func (c *Context) Invalid(field string) bool { return c.lookup(field).Invalid }
 
 // Valid requires a decoded field with no recorded issue; use it to gate
 // value rules that must only run on successfully converted input.
 func (c *Context) Valid(field string) bool {
-	s, ok := c.states[field]
-	return ok && s.Decoded && !s.Invalid
+	s := c.lookup(field)
+	return s.Decoded && !s.Invalid
 }
 
 // Add records a field issue and marks the field invalid; empty field records
@@ -107,6 +115,12 @@ func (c *Context) Record(issue Issue) {
 func pathKey(path Path) string {
 	if len(path) == 0 {
 		return ""
+	}
+	// Single named fields dominate flat DTOs. Encoded arrays always start with '['.
+	if len(path) == 1 {
+		if name, ok := path[0].(string); ok && name != "" && name[0] != '[' {
+			return name
+		}
 	}
 	data, _ := json.Marshal(path)
 	return string(data)

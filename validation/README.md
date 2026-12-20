@@ -57,3 +57,5 @@ Check 只对成功解码且非 null 的值执行规则，把相对 Issue 绑定�
 ## 输入状态
 
 FieldState.Omitted 表示输入策略将原始值过滤为缺失，RawNull 标明被过滤的 null。显式零值的 Present 仍为真。规则可分别使用 Present、Null、Decoded 与 Invalid 判断是否执行。
+
+自定义校验调用 Present、Null、Decoded、Invalid 或 Valid 时使用 Go 字段名。引用未注册的字段会让 Context.Err 返回 ErrSchema。可选字段未传入与字段名不存在是两种情况。

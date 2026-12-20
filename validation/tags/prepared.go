@@ -1,7 +1,6 @@
 package tags
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -270,14 +269,14 @@ func (p *Prepared) rules(raw string, t reflect.Type) ([]rule, error) {
 					switch t.Kind() {
 					case reflect.Float32, reflect.Float64:
 						var f float64
-						f, err = strconv.ParseFloat(part, 64)
+						f, err = strconv.ParseFloat(part, t.Bits())
 						if math.IsNaN(f) || math.IsInf(f, 0) {
 							err = validation.ErrSchema
 						}
 					case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-						_, err = strconv.ParseUint(part, 10, 64)
+						_, err = strconv.ParseUint(part, 10, t.Bits())
 					default:
-						_, err = strconv.ParseInt(part, 10, 64)
+						_, err = strconv.ParseInt(part, 10, t.Bits())
 					}
 					if err != nil {
 						return nil, validation.ErrSchema
@@ -394,26 +393,16 @@ func (p *Prepared) Collect(value any, states map[string]validation.FieldState) (
 	if fieldErr != nil && !errors.Is(fieldErr, validation.ErrInvalid) {
 		return fieldErr, nil
 	}
-	pathKeys := map[string][]string{}
-	for key, state := range states {
-		encoded, err := json.Marshal(state.Path)
-		if err != nil {
-			return validation.ErrSchema, nil
-		}
-		pathKeys[string(encoded)] = append(pathKeys[string(encoded)], key)
-	}
-	for _, issue := range c.Issues() {
-		encoded, err := json.Marshal(issue.Path)
-		if err != nil {
-			return validation.ErrSchema, nil
-		}
-		for _, key := range pathKeys[string(encoded)] {
-			state := states[key]
-			state.Invalid = true
-			states[key] = state
+	// Record already resolved invalid paths, including aliases. Reuse that
+	// index rather than encoding every path a second time.
+	if fieldErr != nil {
+		for key, state := range states {
+			if c.Invalid(key) {
+				state.Invalid = true
+				states[key] = state
+			}
 		}
 	}
-
 	custom := validation.NewContext(states, p.options.MaxCustomIssues)
 	p.custom(p.root, v, "", states, custom)
 	return fieldErr, custom.Err()

@@ -26,7 +26,7 @@ Query/Path 支持平铺标量与指针，Query 还支持以重复键传入的标
 
 JSON 支持有界嵌套 struct、切片和 optional.Field，拒绝未知字段、重复对象键、多段 JSON 与错误类型。数值不默认接受字符串，确需字符串 ID 时显式使用 json:",string"。嵌套对象未出现时，不凭空创建对象以填入其子字段默认值。
 
-默认 JSON 1 MiB、Query/Path 4096 字节，最大深度 16、集合元素 1000、声明字段 64；Options 的零值选择默认值，负值拒绝。解析/转换错误为 400，大小或结构资源超限为 413，JSON 媒体类型错误为 415。声明错误为 ErrSchema，运行时按 500 处理。取消/超时保留原有语义。
+默认 JSON 1 MiB、Query/Path 4096 字节，整份 JSON 最多 16,384 个值节点（包括根值、对象和数组），最大深度 16、集合元素 1000、声明字段 64；Options 的零值选择默认值，负值拒绝。解析/转换错误为 400，大小或结构资源超限为 413，JSON 媒体类型错误为 415。声明错误为 ErrSchema，运行时按 500 处理。取消/超时保留原有语义。
 
 ## 缺失、null 与 PATCH
 
@@ -87,3 +87,9 @@ ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 J
 在值结构体中嵌入 [pagination.Input](../../pagination/README.md)，通过 `Options.Pagination` 为 Query、Form 或 JSON 设置分页策略。零值配置采用默认策略，部分配置必须完整有效。`Schema.Pagination()` 返回有效策略和是否含分页字段。绑定成功后使用 `input.Window()`。`DecodeQuery` 等低层解码函数不做这一步。
 
 `Field.WireType()` 返回移除可选值包装后的类型，JSON 的 string 选项反映为字符串。生成文档时还要结合来源、可空性和字段转换策略，见 [OpenAPI](../openapi/README.md)。
+
+查询、路径和表单在类型转换前检查 UTF-8。纯路径 GET 和 HEAD 的多余查询键默认被拒绝，确需保留额外查询键时显式使用 `IgnoreUnknown`。
+
+## 边界与选择
+
+multipart 的文本字段也要求有效 UTF-8。毫秒时间限定在公元 1 到 9999 年。具体字段错误排在无路径的未知参数提示之前。低层 DecodeJSON 使用 encoding/json 的字段匹配规则，大小写不敏感。需要按声明名称精确匹配、默认值和校验规则时，优先使用 [DTO 路由组](../endpoint/README.md)。

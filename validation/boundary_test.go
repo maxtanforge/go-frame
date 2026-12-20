@@ -74,12 +74,9 @@ func TestContextCopiesStatesAndInvalidatesAliases(t *testing.T) {
 	delete(states, "Name")
 	require.True(t, c.Present("Name"))
 	require.True(t, c.Null("Name"))
-	require.False(t, c.Present("missing"))
-	require.False(t, c.Null("missing"))
 	c.Record(validation.Issue{Path: validation.Path{"name"}, Code: "required"})
 	require.True(t, c.Invalid("Name"))
 	require.True(t, c.Invalid("Alias"))
-	require.False(t, c.Invalid("missing"))
 	require.False(t, c.Valid("Alias"))
 }
 

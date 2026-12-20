@@ -124,11 +124,6 @@ func checkPath(path string, c *router.Contract, seen map[string]string) error {
 	return nil
 }
 
-func required(p router.Parameter) bool {
-	rules := strings.Split(p.Rules, ",")
-	return p.Source == "path" || !p.HasDefault && (slices.Contains(rules, "present") || slices.Contains(rules, "required"))
-}
-
 func parameters(op object, c *router.Contract) error {
 	var params []object
 	body := object{"type": "object", "properties": object{}, "additionalProperties": c.IgnoreUnknown}
@@ -139,7 +134,7 @@ func parameters(op object, c *router.Contract) error {
 		}
 		schema, child := inputSchema(p)
 		if p.Source == "path" || p.Source == "query" {
-			params = append(params, object{"name": p.Name, "in": p.Source, "required": required(p), "schema": schema})
+			params = append(params, object{"name": p.Name, "in": p.Source, "required": p.Required(), "schema": schema})
 			continue
 		}
 		if p.Source != c.BodySource {
@@ -158,7 +153,7 @@ func parameters(op object, c *router.Contract) error {
 			child["additionalProperties"] = c.IgnoreUnknown
 			parents[p.Name] = child
 		}
-		if required(p) {
+		if p.Required() {
 			names, _ := parent["required"].([]string)
 			parent["required"] = append(names, name)
 		}

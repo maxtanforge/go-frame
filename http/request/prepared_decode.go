@@ -38,7 +38,11 @@ func setText(v reflect.Value, s string) bool {
 		if e != nil {
 			return false
 		}
-		v.Set(reflect.ValueOf(time.UnixMilli(n).UTC()))
+		at := time.UnixMilli(n).UTC()
+		if at.Year() < 1 || at.Year() > 9999 {
+			return false
+		}
+		v.Set(reflect.ValueOf(at))
 		return true
 	}
 	if v.Type() == reflect.TypeFor[id.ID]() {
@@ -182,6 +186,14 @@ func (p *Schema) DecodeInto(w http.ResponseWriter, r *http.Request, params map[s
 			if len(v) > p.options.MaxItems {
 				return states, inputFailure(413)
 			}
+			if !utf8.ValidString(k) {
+				return states, inputFailure(400)
+			}
+			for _, text := range v {
+				if !utf8.ValidString(text) {
+					return states, inputFailure(400)
+				}
+			}
 			data[k] = v
 		}
 	}
@@ -196,6 +208,15 @@ func (p *Schema) DecodeInto(w http.ResponseWriter, r *http.Request, params map[s
 	return states, nil
 }
 func readPreparedJSON(dec *json.Decoder, depth int, o Options) (any, error) {
+	// Per-container limits alone allow a product of all nested fan-outs.
+	remaining := 16384
+	return readJSONNode(dec, depth, o, &remaining)
+}
+func readJSONNode(dec *json.Decoder, depth int, o Options, remaining *int) (any, error) {
+	if *remaining <= 0 {
+		return nil, inputFailure(413)
+	}
+	*remaining--
 	tok, e := dec.Token()
 	if e != nil {
 		return nil, inputFailure(400)
@@ -224,7 +245,7 @@ func readPreparedJSON(dec *json.Decoder, depth int, o Options) (any, error) {
 			if len(obj) >= o.MaxFields {
 				return nil, inputFailure(413)
 			}
-			v, e := readPreparedJSON(dec, depth+1, o)
+			v, e := readJSONNode(dec, depth+1, o, remaining)
 			if e != nil {
 				return nil, e
 			}
@@ -242,7 +263,7 @@ func readPreparedJSON(dec *json.Decoder, depth int, o Options) (any, error) {
 			if len(arr) >= o.MaxItems {
 				return nil, inputFailure(413)
 			}
-			v, e := readPreparedJSON(dec, depth+1, o)
+			v, e := readJSONNode(dec, depth+1, o, remaining)
 			if e != nil {
 				return nil, e
 			}
