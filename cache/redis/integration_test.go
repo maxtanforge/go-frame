@@ -33,7 +33,7 @@ func TestRedisCacheIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("Redis cache connection failed")
 	}
-	namespace := "frame-cache-integration:" + rand.Text()
+	namespace := "frame-cache-integration-" + rand.Text()
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()

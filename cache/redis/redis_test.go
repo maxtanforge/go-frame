@@ -13,26 +13,26 @@ import (
 )
 
 type fake struct {
-	result interface{}
+	result any
 	err    error
 	script string
 	keys   []string
-	args   []interface{}
+	args   []any
 	ttl    time.Duration
 	calls  int
 }
 
-func (f *fake) Eval(_ context.Context, s string, k []string, a ...interface{}) *driver.Cmd {
+func (f *fake) Eval(_ context.Context, s string, k []string, a ...any) *driver.Cmd {
 	f.calls++
 	f.script = s
 	f.keys = k
 	f.args = a
 	return driver.NewCmdResult(f.result, f.err)
 }
-func (f *fake) Set(_ context.Context, k string, v interface{}, ttl time.Duration) *driver.StatusCmd {
+func (f *fake) Set(_ context.Context, k string, v any, ttl time.Duration) *driver.StatusCmd {
 	f.calls++
 	f.keys = []string{k}
-	f.args = []interface{}{v}
+	f.args = []any{v}
 	f.ttl = ttl
 	return driver.NewStatusResult("OK", f.err)
 }
@@ -133,7 +133,7 @@ func TestRedisConfig(t *testing.T) {
 }
 
 func TestRedisNamespaceBounds(t *testing.T) {
-	for _, namespace := range []string{" app", "app ", strings.Repeat("x", 513)} {
+	for _, namespace := range []string{"orders:a", " app", "app ", strings.Repeat("x", 513)} {
 		if _, err := adapter.New(&fake{}, adapter.Config{Namespace: namespace}); err == nil {
 			t.Fatalf("accepted namespace %q", namespace)
 		}

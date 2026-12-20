@@ -36,7 +36,7 @@ type delayedCancelClient struct {
 	badOrder bool
 }
 
-func (f *delayedCancelClient) Eval(ctx context.Context, script string, keys []string, args ...interface{}) *driver.Cmd {
+func (f *delayedCancelClient) Eval(ctx context.Context, script string, keys []string, args ...any) *driver.Cmd {
 	if script == renewScript {
 		close(f.started)
 		deadline, _ := ctx.Deadline()
@@ -166,13 +166,13 @@ func TestConcurrentReleaseWaitUsesEachCallerContext(t *testing.T) {
 	})
 }
 
-func result(v interface{}, err error) *driver.Cmd {
+func result(v any, err error) *driver.Cmd {
 	c := driver.NewCmd(context.Background())
 	c.SetVal(v)
 	c.SetErr(err)
 	return c
 }
-func (f *fakeClient) Do(ctx context.Context, args ...interface{}) *driver.Cmd {
+func (f *fakeClient) Do(ctx context.Context, args ...any) *driver.Cmd {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := ctx.Deadline(); !ok {
@@ -192,7 +192,7 @@ func (f *fakeClient) Do(ctx context.Context, args ...interface{}) *driver.Cmd {
 	f.ttl = args[5].(int64)
 	return result("OK", nil)
 }
-func (f *fakeClient) Eval(ctx context.Context, script string, keys []string, args ...interface{}) *driver.Cmd {
+func (f *fakeClient) Eval(ctx context.Context, script string, keys []string, args ...any) *driver.Cmd {
 	if _, ok := ctx.Deadline(); !ok {
 		return result(nil, errors.New("missing command deadline"))
 	}

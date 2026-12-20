@@ -19,13 +19,13 @@ type leaseClient struct {
 	cleanupErr error
 }
 
-func (c *leaseClient) Do(ctx context.Context, _ ...interface{}) *redis.Cmd {
+func (c *leaseClient) Do(ctx context.Context, _ ...any) *redis.Cmd {
 	cmd := redis.NewCmd(ctx)
 	cmd.SetVal("OK")
 	return cmd
 }
 
-func (c *leaseClient) Eval(ctx context.Context, _ string, _ []string, args ...interface{}) *redis.Cmd {
+func (c *leaseClient) Eval(ctx context.Context, _ string, _ []string, args ...any) *redis.Cmd {
 	cmd := redis.NewCmd(ctx)
 	if len(args) == 1 {
 		c.releases.Add(1)

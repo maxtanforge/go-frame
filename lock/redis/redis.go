@@ -30,8 +30,8 @@ var (
 // must honor context deadlines; configure go-redis ContextTimeoutEnabled and
 // bounded transport timeouts/retries. This package never closes the client.
 type Client interface {
-	Do(context.Context, ...interface{}) *driver.Cmd
-	Eval(context.Context, string, []string, ...interface{}) *driver.Cmd
+	Do(context.Context, ...any) *driver.Cmd
+	Eval(context.Context, string, []string, ...any) *driver.Cmd
 }
 
 // Config uses integer milliseconds. All durations must be positive except
@@ -56,7 +56,7 @@ func New(client Client, cfg Config) (*Locker, error) {
 	if isnil.Check(client) {
 		return nil, errors.New("lock/redis: nil client")
 	}
-	if !validKey(cfg.Namespace) {
+	if !validKey(cfg.Namespace) || strings.Contains(cfg.Namespace, ":") {
 		return nil, errors.New("lock/redis: invalid namespace")
 	}
 	for name, ms := range map[string]int64{"TTLMS": cfg.TTLMS, "CommandTimeoutMS": cfg.CommandTimeoutMS, "PollIntervalMS": cfg.PollIntervalMS, "RenewIntervalMS": cfg.RenewIntervalMS} {

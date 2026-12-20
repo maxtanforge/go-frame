@@ -78,3 +78,9 @@ legacy TTL repair, namespace isolation, precision, malformed values, wrong types
 and overflow. Fixtures use unique keys and clean up only their own keys; legacy
 no-expiration fixtures require cleanup by design. The default suite also checks
 validation and a lost-reply transport scenario without a Redis service.
+
+## 拓扑与重试
+
+Open 和 OpenReady 管理单地址连接池。使用 Sentinel 时由应用创建 go-redis 的 NewFailoverClient，设置 ContextTimeoutEnabled 为 true、MaxRetries 为 -1，再把客户端借给 NewWindowCounter。应用负责关闭客户端。[可选实库用例](universal_test.go) 使用 FRAME_TEST_SENTINEL_ADDR 和 FRAME_TEST_SENTINEL_MASTER。请只指向隔离测试实例。
+
+Cluster 场景可在应用中构造 ClusterClient，并将其注入接受命令接口的缓存或锁适配器。窗口计数器要求可检查重试配置的主节点客户端。写命令丢失回执时自动重试可能重复计数，连接池仅对允许重复执行的操作显式设置正数 MaxRetries。

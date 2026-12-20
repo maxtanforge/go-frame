@@ -26,7 +26,7 @@ func run(ctx context.Context) (err error) {
     })
     defer client.Close() // Application owns the client.
     locks, err := lease.New(client, lease.Config{
-        Namespace: "billing:leases",
+        Namespace: "billing-leases",
         TTLMS: 15000,
         CommandTimeoutMS: 1000,
         PollIntervalMS: 100,
@@ -51,7 +51,7 @@ All configuration durations are integer milliseconds and are checked for
 overflow. TTL, command timeout and poll interval must be positive. Renewal is
 disabled when `RenewIntervalMS` is zero; otherwise it must be positive and less
 than TTL. Namespace and key must each contain 1–512 bytes without surrounding
-whitespace.
+whitespace. The namespace must not contain a colon.
 
 `Acquire(ctx, key, false)` returns `ErrContended` immediately when occupied.
 With `wait=true`, acquisition polls until successful or canceled; provide a
@@ -93,3 +93,7 @@ entire schedule period.
 Tests use a controlled fake client and do not connect to Redis. Real Redis
 failover, transport behavior and operational settings require separate
 integration acceptance.
+
+## 旧命名空间迁移
+
+物理键仍按命名空间、冒号和逻辑键拼接。冒号只允许出现在逻辑键中。锁、缓存和计数器应各自使用独立前缀。旧前缀若含冒号，应先暂停全部旧写入方并确认旧租约已释放或过期，再统一切换。新旧前缀会指向不同的物理锁，混用期间无法互斥。

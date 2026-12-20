@@ -25,7 +25,7 @@ func NewMemoryCache(capacity int) (*memory.Cache, error) {
 
 // NewRedisCache borrows an existing Redis client; ownership stays with the caller.
 func NewRedisCache(client rediscache.Client) (*rediscache.Cache, error) {
-	return rediscache.New(client, rediscache.Config{Namespace: "toolkit"})
+	return rediscache.New(client, rediscache.Config{Namespace: "toolkit-cache"})
 }
 
 // Cached reads through any Store: present values return without loading,
@@ -52,7 +52,7 @@ func Cached(ctx context.Context, store cache.Store, key string, ttl time.Duratio
 // replicas. Durations are integer milliseconds per the lock contract.
 func NewRedisLocker(client lockredis.Client) (*lockredis.Locker, error) {
 	return lockredis.New(client, lockredis.Config{
-		Namespace:        "toolkit",
+		Namespace:        "toolkit-lock",
 		TTLMS:            30_000,
 		CommandTimeoutMS: 2_000,
 		PollIntervalMS:   500,

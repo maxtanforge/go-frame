@@ -16,8 +16,8 @@ import (
 // Client is the borrowed subset implemented by go-redis Client and ClusterClient.
 // The adapter never closes the client.
 type Client interface {
-	Eval(context.Context, string, []string, ...interface{}) *driver.Cmd
-	Set(context.Context, string, interface{}, time.Duration) *driver.StatusCmd
+	Eval(context.Context, string, []string, ...any) *driver.Cmd
+	Set(context.Context, string, any, time.Duration) *driver.StatusCmd
 	Del(context.Context, ...string) *driver.IntCmd
 }
 
@@ -47,7 +47,7 @@ func New(client Client, cfg Config) (*Cache, error) {
 	if isnil.Check(client) {
 		return nil, errors.New("cache/redis: nil client")
 	}
-	if cfg.Namespace == "" || strings.TrimSpace(cfg.Namespace) != cfg.Namespace || len(cfg.Namespace) > cache.MaxKeyBytes {
+	if cfg.Namespace == "" || strings.Contains(cfg.Namespace, ":") || strings.TrimSpace(cfg.Namespace) != cfg.Namespace || len(cfg.Namespace) > cache.MaxKeyBytes {
 		return nil, errors.New("cache/redis: namespace must contain 1 to 512 bytes without surrounding whitespace")
 	}
 	limit, e := cfg.Limit()

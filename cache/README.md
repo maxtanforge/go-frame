@@ -22,10 +22,10 @@ Expiry is lazy: a read at or after the deadline removes that entry and reports a
 ## Redis
 
 ```go
-c, err := rediscache.New(client, rediscache.Config{Namespace: "billing:v1"})
+c, err := rediscache.New(client, rediscache.Config{Namespace: "billing-v1"})
 ```
 
-The adapter borrows a go-redis client through a three-command interface (`Eval`, `Set`, `Del`). The application owns its lifecycle and must close it separately. The adapter has no Close method and never runs KEYS or FLUSHDB. A namespace of 1–512 bytes without surrounding whitespace is mandatory; physical keys are `namespace + ":" + logicalKey`. Reserve non-overlapping namespace/key combinations across applications (a namespace containing a colon is not an independently enforced Redis boundary).
+The adapter borrows a go-redis client through a three-command interface (`Eval`, `Set`, `Del`). The application owns its lifecycle and must close it separately. The adapter has no Close method and never runs KEYS or FLUSHDB. A namespace of 1–512 bytes without colons or surrounding whitespace is mandatory; physical keys are `namespace + ":" + logicalKey`. Reserve non-overlapping namespace/key combinations across applications.
 
 Reads use an atomic Lua script that checks STRLEN before GET, so a foreign oversized value is not downloaded. Oversized values report `(nil, true, cache.ErrValueTooLarge)` and remain unchanged. Wrong-type and other Redis errors are returned unchanged; only `redis.Nil` becomes a miss. Redis ACLs must permit EVAL plus STRLEN and GET. Writes use SET with the supplied TTL; zero clears an earlier expiry. Redis handles expiry itself. The same client can be shared with unrelated Redis capabilities.
 
@@ -41,7 +41,7 @@ Tests use an injected memory clock and Redis command fakes, without network list
 
 ## 业务键与失败政策
 
-按业务域统一维护 namespace、逻辑 key 和 TTL，例如 Redis namespace 为 `billing:v1`，逻辑 key 为 `profile:42`，物理 key 为 `billing:v1:profile:42`，TTL 为一分钟。namespace 的版本表示缓存数据格式；变更结构时显式选择新版本，旧键依靠已设置的 TTL 退出。它不是权限或租户隔离机制，鉴权应在读取缓存结果前完成。
+按业务域统一维护 namespace、逻辑 key 和 TTL，例如 Redis namespace 为 `billing-v1`，逻辑 key 为 `profile:42`，物理 key 为 `billing-v1:profile:42`，TTL 为一分钟。namespace 的版本表示缓存数据格式；变更结构时显式选择新版本，旧键依靠已设置的 TTL 退出。它不是权限或租户隔离机制，鉴权应在读取缓存结果前完成。
 
 业务层集中维护这些常量与 key 构造规则，将用户输入转换成业务认可的标识后再构造键。不要为每次读取新建 Redis 连接；借用同一个 Pool.Client 构造适配器并注入用例。`examples/toolkit.NewRedisCache` 使用示例 namespace `toolkit`；真实业务可直接调用上面的 `rediscache.New` 选择所属域。
 
@@ -70,9 +70,11 @@ import (
 
 // 选择所需实现，再显式传入用例；不是同时自动开启两级缓存。
 local, err := memory.New(memory.Config{Capacity: 1000})
-remote, err := rediscache.New(pool.Client, rediscache.Config{Namespace: "billing:v1"})
+remote, err := rediscache.New(pool.Client, rediscache.Config{Namespace: "billing-v1"})
 var store cache.Store = local // 或 remote
 ```
 
 示例片段省略了外围函数；实际接线须分别检查构造错误，给本地 cache 注册 Close，
 并给 Redis Pool 注册启动探活与关闭。缓存不是业务数据的唯一来源。
+
+命名空间禁止冒号，逻辑键仍可分段。缓存与锁须使用不同命名空间。更换旧缓存前缀会产生冷启动，按需预热，旧键按原 TTL 过期。
