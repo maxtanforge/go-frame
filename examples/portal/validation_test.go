@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/maxtanforge/go-frame/http/binding"
+	"github.com/maxtanforge/go-frame/http/endpoint"
+	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/validation"
+	"github.com/maxtanforge/go-frame/validation/tags"
+	"github.com/stretchr/testify/require"
+)
+
+type reportQuery struct {
+	Month *int `query:"month"`
+}
+
+func (q *reportQuery) Validate(c *validation.Context) {
+	if c.Invalid("Month") {
+		return
+	}
+	if q.Month == nil {
+		c.Add("Month", "required", "统计月份必填")
+		return
+	}
+	if _, err := time.Parse("200601", strconv.Itoa(*q.Month)); err != nil {
+		c.Add("Month", "validation", "统计月份格式错误")
+	}
+}
+
+func TestReportInputs(t *testing.T) {
+	// The worker validates the persisted filters before querying. The service
+	// still rechecks data access for the actor at execution time.
+	rules, err := tags.Prepare(reflect.TypeFor[reportQuery](), tags.Options{})
+	require.NoError(t, err)
+	page, err := binding.Query(func(_ context.Context, q *reportQuery) (*int, error) { return q.Month, nil }, binding.Options{})
+	require.NoError(t, err)
+	export, err := binding.Query(func(_ context.Context, q *reportQuery) (*string, error) { v := strconv.Itoa(*q.Month); return &v, nil }, binding.Options{})
+	require.NoError(t, err)
+	for _, tc := range []struct{ month, message string }{{"", "统计月份必填"}, {"0", "统计月份格式错误"}, {"202613", "统计月份格式错误"}, {"202612", ""}} {
+		q := reportQuery{}
+		query := ""
+		if tc.month != "" {
+			month, err := strconv.Atoi(tc.month)
+			require.NoError(t, err)
+			q.Month = &month
+			query = "?month=" + tc.month
+		}
+		taskErr := rules.Validate(&q, nil)
+		if tc.message == "" {
+			require.NoError(t, taskErr)
+		} else {
+			var issues *validation.Errors
+			require.ErrorAs(t, taskErr, &issues)
+			require.Equal(t, tc.message, issues.FirstMessage())
+		}
+		for path, handler := range map[string]http.Handler{"/page": page, "/export": export} {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest("GET", path+query, nil))
+			if tc.message == "" {
+				require.Equal(t, 200, w.Code)
+				require.Contains(t, w.Body.String(), tc.month)
+			} else {
+				require.Equal(t, 400, w.Code)
+				require.Contains(t, w.Body.String(), tc.message)
+			}
+		}
+	}
+}
+
+func TestEmbeddedInput(t *testing.T) {
+	type Fields struct {
+		Name string `json:"name" v:"required"`
+	}
+	type update struct {
+		router.Meta `method:"POST" path:"/update"`
+		Fields
+		ID string `json:"id" v:"required"`
+	}
+	g := endpoint.NewGroup("/students")
+	require.NoError(t, g.Bind(func(_ context.Context, in *update) (string, error) { return in.ID + in.Name, nil }))
+	routes, err := g.Build()
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/students/v1/update", strings.NewReader(`{"id":"01","name":"Alice"}`))
+	req.Header.Set("Content-Type", "application/json")
+	routes.Routes[0].Handler.ServeHTTP(w, req)
+	require.Equal(t, 200, w.Code)
+	require.Contains(t, w.Body.String(), "01Alice")
+	type duplicate struct {
+		router.Meta `method:"POST" path:"/update"`
+		Fields
+		Alias string `json:"name"`
+	}
+	require.Error(t, endpoint.NewGroup("/").Bind(func(context.Context, *duplicate) error { return nil }))
+}

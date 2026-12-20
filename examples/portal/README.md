@@ -1,0 +1,21 @@
+# 同仓页面与 API
+
+从框架根目录运行 `go run ./examples/portal`，访问 http://127.0.0.1:8080/ 。页面以 embed.FS 打包。只有根路径公开页面，未知 URL 保留真实 404。试填长编号，响应保留原值，操作记录仅保留末两位。下载示例直接返回文件。使用 `go test ./examples/portal` 验证分流与日志。
+
+开发时可在项目自己的 Vite 配置中加入以下代理，后端用 `go run ./cmd/frame dev --package ./examples/portal` 重启。前端继续独立热更新，保留原 Host 和 Origin，后端按开发来源白名单检查 WebSocket。
+
+```ts
+server: {
+  proxy: {
+    "^/api(?:/|$)": { target: "http://127.0.0.1:8080", ws: true }
+  }
+}
+```
+
+生产构建先产出前端静态文件，再由 Go embed 编译。同仓多页站点可直接用已有清单处理器替换 pages。路由分流不会代管浏览器缓存或 CSP。示例只提供 HTTP 页面、预览与下载，业务自行注册 WebSocket。
+
+[多入口回归](validation_test.go) 演示分页、即时导出和异步任务共享月份规则。使用指针区分缺失和显式 0，用 tags.Prepare 在任务入口执行同一 DTO 校验。匿名嵌入只复用纯字段组，绑定时检测重名并验证字段没有丢失。
+
+[认证用例](auth_test.go) 的 `portalToken` 演示在业务侧兼容旧 Access-Token。它只接受一种来源，拒绝重复凭据和冲突来源。默认提取器仍仅处理 Bearer。
+
+示例用 `app.RegisterModules` 注册报表路由，再由 app 管理服务器生命周期。访问 [/openapi.json](http://127.0.0.1:8080/openapi.json) 查看选定的预览与下载接口。示例主动公开文档，生产环境自行决定访问限制。

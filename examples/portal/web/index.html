@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>报表示例</title>
+<main>
+  <h1>报表示例</h1>
+  <form><label>编号 <input name="reference" required></label> <button>预览</button></form>
+  <p><output></output></p>
+  <a href="/api/reports/v1/download">下载示例文件</a>
+</main>
+<script>
+document.querySelector("form").onsubmit = async event => {
+  event.preventDefault()
+  const response = await fetch("/api/reports/v1/preview", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(Object.fromEntries(new FormData(event.target)))
+  })
+  const result = await response.json()
+  document.querySelector("output").textContent = result.data ?? result.message
+}
+</script>
+</html>
