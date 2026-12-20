@@ -63,7 +63,7 @@ function Assert-Exited([int]$processID) {
     throw "Fixture process $processID survived cleanup"
 }
 
-[System.IO.File]::WriteAllText((Join-Path $fixtureDir 'go.mod'), "module example.com/devsmoke`n`ngo 1.27.1`n", $utf8)
+[System.IO.File]::WriteAllText((Join-Path $fixtureDir 'go.mod'), "module example.com/devsmoke`n`ngo 1.27.5`n", $utf8)
 if (-not $FramePath) {
     $FramePath = Join-Path $fixtureDir 'frame.exe'
     Push-Location $repoRoot

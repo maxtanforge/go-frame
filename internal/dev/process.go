@@ -60,7 +60,7 @@ func waitForDrain(timeout time.Duration, empty func() (bool, error)) error {
 	}
 }
 func command(dir, program string, args []string, stdout, stderr io.Writer) *exec.Cmd {
-	cmd := exec.Command(program, args...)
+	cmd := exec.Command(program, args...) //nolint:noctx // Explicit process-group shutdown owns graceful termination before forced cleanup.
 	cmd.Dir = dir
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

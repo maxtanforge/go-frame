@@ -63,7 +63,7 @@ func main() {
 		os.Exit(1)
 	}
 	if *coverage {
-		out, err := exec.Command("go", "tool", "cover", "-func=coverage.out").CombinedOutput()
+		out, err := exec.CommandContext(context.Background(), "go", "tool", "cover", "-func=coverage.out").CombinedOutput()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "coverage summary: %v\n%s", err, out)
 			os.Exit(1)
@@ -166,6 +166,9 @@ func selectPackages(repo string, paths []string, packages []goPackage) ([]string
 		}
 		queue = append(queue, pkg)
 	}
+	if arch := byDir[filepath.Join(repo, "internal", "architecture")]; arch != "" && len(queue) > 0 {
+		queue = append(queue, arch)
+	}
 	for len(queue) > 0 {
 		pkg := queue[0]
 		queue = queue[1:]
@@ -183,7 +186,7 @@ func selectPackages(repo string, paths []string, packages []goPackage) ([]string
 }
 
 func runTests(args, packages []string, timing bool) error {
-	cmd := exec.Command("go", append(args, packages...)...)
+	cmd := exec.CommandContext(context.Background(), "go", append(args, packages...)...)
 	cmd.Stderr = os.Stderr
 	if !timing {
 		cmd.Stdout = os.Stdout

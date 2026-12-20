@@ -2,6 +2,7 @@
 package faulttest
 
 import (
+	"context"
 	"io"
 	"net"
 	"sync"
@@ -24,7 +25,7 @@ type Proxy struct {
 // NewProxy starts a loopback relay and registers cleanup with t.
 func NewProxy(t *testing.T, target string) *Proxy {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal("cannot listen for fault injection")
 	}
@@ -87,7 +88,7 @@ func (p *Proxy) relay(client net.Conn) {
 		p.mu.Unlock()
 	}()
 	var err error
-	backend, err = net.DialTimeout("tcp", p.target, time.Second)
+	backend, err = (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", p.target)
 	if err != nil || !p.track(backend) {
 		return
 	}

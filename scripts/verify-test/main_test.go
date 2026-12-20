@@ -15,6 +15,7 @@ import (
 func TestSelectPackagesIncludesTransitiveAndTestDependents(t *testing.T) {
 	root := t.TempDir()
 	packages := []goPackage{
+		{Dir: filepath.Join(root, "internal", "architecture"), ImportPath: "example/internal/architecture"},
 		{Dir: filepath.Join(root, "base"), ImportPath: "example/base"},
 		{Dir: filepath.Join(root, "service"), ImportPath: "example/service", Imports: []string{"example/base"}},
 		{Dir: filepath.Join(root, "tests"), ImportPath: "example/tests", TestImports: []string{"example/service"}},
@@ -25,7 +26,7 @@ func TestSelectPackagesIncludesTransitiveAndTestDependents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"example/base", "example/external", "example/service", "example/tests"}
+	want := []string{"example/base", "example/external", "example/internal/architecture", "example/service", "example/tests"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("packages = %v, want %v", got, want)
 	}

@@ -1,0 +1,62 @@
+name: Integration and dependency checks
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  adapters:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: frame_test
+          MYSQL_ROOT_HOST: "%"
+        ports: ["127.0.0.1:3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=4s --health-retries=30
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: frame_test
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U postgres -d frame_test"
+          --health-interval=5s --health-timeout=4s --health-retries=25
+      redis:
+        image: redis:7.4
+        ports: ["127.0.0.1:6379:6379"]
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s --health-timeout=4s --health-retries=20
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check reachable advisories
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Exercise drivers, transactions and outage recovery
+        env:
+          FRAME_TEST_MYSQL_DSN: "root@tcp(127.0.0.1:3306)/frame_test?parseTime=true"
+          FRAME_TEST_POSTGRES_DSN: "postgres://postgres@127.0.0.1:5432/frame_test?sslmode=disable"
+          FRAME_BUSINESS_TEST_POSTGRES_DSN: "postgres://postgres@127.0.0.1:5432/frame_business?sslmode=disable"
+          FRAME_TEST_REDIS_ADDR: "127.0.0.1:6379"
+          FRAME_TEST_RECOVERY: "1"
+        shell: bash
+        run: |
+          set -eo pipefail
+          docker exec "${{ job.services.postgres.id }}" createdb -U postgres frame_business
+          go test -p 1 -count=1 -v -timeout=3m ./database/mysql ./database/postgres ./redis ./cache/redis ./lock/redis ./examples/ent ./examples/records/internal/sqlstore ./examples/business/internal/category/store -run Integration | tee "$RUNNER_TEMP/integration.log"
+          for check in TestIntegration TestRecoveryIntegration TestIntegrationEnt TestAuditHistoryIntegration TestRedisIntegration TestWindowCounterIntegration TestRedisCacheIntegration TestRedisLockIntegration TestPostgresIntegration TestIntegrationPostgresPageSnapshot; do
+            grep -Fq -- "--- PASS: $check (" "$RUNNER_TEMP/integration.log"
+          done
+          if grep -q -- '--- SKIP:' "$RUNNER_TEMP/integration.log"; then exit 1; fi

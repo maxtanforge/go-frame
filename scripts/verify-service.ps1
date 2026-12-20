@@ -8,13 +8,18 @@ $workDir = Join-Path $tempRoot ('go-frame-service-' + [Guid]::NewGuid().ToString
 $oldFlags, $oldProcs, $oldCache = $env:GOFLAGS, $env:GOMAXPROCS, $env:GOCACHE
 $oldWork, $oldProxy, $oldSumDB = $env:GOWORK, $env:GOPROXY, $env:GOSUMDB
 $oldNoProxy, $oldToolchain = $env:GONOPROXY, $env:GOTOOLCHAIN
+$oldPath = $env:Path
 $pushed = $false
 try {
+    $env:GOWORK = 'off'
+    # Keep offline subprocesses on the toolchain selected by the root module.
+    $selected = go -C $repoRoot env GOROOT
+    if ($LASTEXITCODE -ne 0 -or -not $selected) { throw 'Cannot select the Go toolchain.' }
+    $env:Path = (Join-Path $selected 'bin') + [IO.Path]::PathSeparator + $oldPath
     $null = New-Item -ItemType Directory -Path $workDir
     Copy-Item -Path (Join-Path $repoRoot 'templates/service/*') -Destination $workDir -Recurse -Force
     Push-Location $workDir
     $pushed = $true
-    $env:GOWORK = 'off'
     # Verification only: the source template never receives a local replace.
     if ($PinnedBuild) {
         $module = 'github.com/maxtanforge/go-frame'
@@ -24,6 +29,10 @@ try {
     } else {
         go mod edit "-replace=github.com/maxtanforge/go-frame=$repoRoot"
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply verification-only replacement.' }
+    }
+    if (-not $PinnedBuild) {
+        go -C $repoRoot run ./cmd/frame module --dir $workDir orders
+        if ($LASTEXITCODE -ne 0) { throw 'CRUD module generation failed.' }
     }
     # Warm the dependency graph (test deps of dependencies included) with the
     # default environment; every verification step below still runs offline.
@@ -57,6 +66,7 @@ try {
         Write-Host 'Service verification passed using the local framework source.'
     }
 } finally {
+    $env:Path = $oldPath
     if ($pushed) { Pop-Location }
     $env:GOFLAGS, $env:GOMAXPROCS, $env:GOCACHE = $oldFlags, $oldProcs, $oldCache
     $env:GOWORK, $env:GOPROXY, $env:GOSUMDB = $oldWork, $oldProxy, $oldSumDB

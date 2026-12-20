@@ -31,7 +31,7 @@ func processCheck(ctx context.Context, service, root, extension string, env []st
 	if _, e := run(ctx, service, env, "go", "build", "-buildvcs=false", "-o", binary, "./cmd/acceptance"); e != nil {
 		return e
 	}
-	listener, e := net.Listen("tcp", "127.0.0.1:0")
+	listener, e := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if e != nil {
 		return e
 	}

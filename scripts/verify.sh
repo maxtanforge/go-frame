@@ -31,6 +31,8 @@ fi
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 export GOWORK=off
 command -v go >/dev/null
+selected=$(go env GOROOT)
+export PATH="$selected/bin:$PATH"
 command -v gofmt >/dev/null
 command -v git >/dev/null
 # NUL-separated paths also support repository locations/files containing spaces.
@@ -62,14 +64,18 @@ if "$race"; then set -- "$@" -race; fi
 "$@"
 go vet ./...
 if ! "$changed"; then
+    set -- go -C examples/transactions/sqlitetest test -mod=readonly -count=1 -timeout=2m
+    if "$race"; then set -- "$@" -race; fi
+    "$@" ./...
     # Pinned golangci-lint: no local install required, first run compiles via the module proxy.
     go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --allow-serial-runners
 fi
 go build -buildvcs=false ./...
 if "$bench"; then
-    go test ./concurrency ./telemetry/logger -run '^$' -bench . -benchmem "-benchtime=$bench_time"
+    go test ./concurrency ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem "-benchtime=$bench_time"
 fi
 if "$consumer"; then
+    sh scripts/verify-service.sh
     if "$race"; then
         go run ./scripts/consumer --repo . --mode workspace --budget 10m --race
     else

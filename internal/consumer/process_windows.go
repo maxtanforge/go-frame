@@ -28,7 +28,7 @@ func platformStart(dir string, env []string, out, stderr io.Writer, program stri
 		_ = windows.CloseHandle(job)
 		return nil, e
 	}
-	cmd := exec.Command(exe, append([]string{"__consumer_child", program}, args...)...)
+	cmd := exec.Command(exe, append([]string{"__consumer_child", program}, args...)...) //nolint:noctx // Explicit process-group shutdown owns graceful termination before forced cleanup.
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdout = out
@@ -99,7 +99,7 @@ func ChildMain(args []string) int {
 	if _, e := io.ReadFull(os.Stdin, token[:]); e != nil || token[0] != 1 {
 		return 2
 	}
-	cmd := exec.Command(args[0], args[1:]...)
+	cmd := exec.Command(args[0], args[1:]...) //nolint:noctx // Explicit process-group shutdown owns graceful termination before forced cleanup.
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

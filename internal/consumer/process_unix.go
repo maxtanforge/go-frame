@@ -10,7 +10,7 @@ import (
 )
 
 func platformStart(dir string, env []string, out, stderr io.Writer, program string, args []string) (*child, error) {
-	cmd := exec.Command(program, args...)
+	cmd := exec.Command(program, args...) //nolint:noctx // Explicit process-group shutdown owns graceful termination before forced cleanup.
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdout = out

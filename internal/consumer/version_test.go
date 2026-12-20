@@ -19,6 +19,7 @@ func TestReleaseVersionConsistency(t *testing.T) {
 		t.Fatalf("invalid VERSION %q", version)
 	}
 	for _, tc := range []struct{ file, pattern string }{
+		{"CHANGELOG.md", `(?m)^## \[(v[^\]]+)\]`},
 		{"templates/service/go.mod", `(?m)^\s*(?:require\s+)?github\.com/maxtanforge/go-frame\s+(\S+)`},
 		{"README.md", "当前版本为 `([^`]+)`"},
 		{"docs/verification.md", "当前版本为 `([^`]+)`"},

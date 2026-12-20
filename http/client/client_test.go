@@ -79,13 +79,13 @@ func TestCancellationAndTimeout(t *testing.T) {
 	c, _ := New(Options{Timeout: 30 * time.Millisecond})
 	defer c.CloseIdleConnections()
 	r, _ := http.NewRequest(http.MethodGet, s.URL+"?secret=hidden", nil)
-	_, err := c.Do(r)
+	_, err := c.Do(r) //nolint:bodyclose // This test injects a transport failure with no response.
 	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "hidden") {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = c.Do(r.WithContext(ctx))
+	_, err = c.Do(r.WithContext(ctx)) //nolint:bodyclose // This test injects a transport failure with no response.
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestConnectionBound(t *testing.T) {
 	<-entered
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel2()
-	_, err := c.Do(r.WithContext(ctx2))
+	_, err := c.Do(r.WithContext(ctx2)) //nolint:bodyclose // This test injects a transport failure with no response.
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestRootCAsTrustPrivateAnchor(t *testing.T) {
 	}
 	defer plain.CloseIdleConnections()
 	request, _ := http.NewRequest(http.MethodGet, server.URL, nil)
-	if _, err = plain.Do(request); err == nil {
+	if _, err = plain.Do(request); err == nil { //nolint:bodyclose // This test injects a transport failure with no response.
 		t.Fatal("self-signed anchor must not be trusted by default")
 	}
 	pool := x509.NewCertPool()
@@ -285,7 +285,7 @@ func TestOnRequestObservesCompletion(t *testing.T) {
 	closedURL := closed.URL
 	closed.Close()
 	request, _ = http.NewRequest(http.MethodGet, closedURL, nil)
-	_, _ = dead.Do(request)
+	_, _ = dead.Do(request) //nolint:bodyclose // This test injects a transport failure with no response.
 	select {
 	case e := <-events:
 		if e.Status != 0 || e.Err == nil {
@@ -305,6 +305,9 @@ func TestOnRequestObservesMissingRequestURL(t *testing.T) {
 	defer client.CloseIdleConnections()
 	request := &http.Request{Method: http.MethodGet}
 	response, err := client.Do(request)
+	if response != nil {
+		_ = response.Body.Close()
+	}
 	if response != nil || err == nil {
 		t.Fatalf("response=%v error=%v", response, err)
 	}

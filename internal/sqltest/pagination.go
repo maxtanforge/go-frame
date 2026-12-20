@@ -51,7 +51,7 @@ func exercisePagination(ctx context.Context, t *testing.T, db *database.DB, tabl
 		for rows.Next() {
 			var id int64
 			if err := rows.Scan(&id); err != nil {
-				_ = rows.Close()
+				_ = rows.Close() //nolint:sqlclosecheck // Release each page immediately on scan failure.
 				t.Fatal(err)
 			}
 			ids = append(ids, id)

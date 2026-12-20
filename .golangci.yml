@@ -12,13 +12,25 @@ linters:
     - misspell
     - copyloopvar
     - unconvert
+    - bodyclose
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
   settings:
+    revive:
+      enable-default-rules: true
+      rules:
+        - name: use-any
+        - name: context-as-argument
     staticcheck:
       # QF1001 and QF1003 suggest optional style rewrites (De Morgan and tagged switches).
       # Keep the other quick fixes, including redundant embedding and redundant types.
       checks: ["all", "-QF1001", "-QF1003"]
   exclusions:
     rules:
+      # Tests construct synthetic requests and local listeners with their own teardown.
+      - path: '_test\.go$'
+        linters: [noctx]
       # Internal packages are private to the module, so exported symbols need no public API comments.
       - path: 'internal'
         linters: [revive]

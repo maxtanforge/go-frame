@@ -14,10 +14,15 @@ if ($Changed -and ($Consumer -or $Bench -or $Coverage)) {
     throw '-Changed is a smoke mode and cannot be combined with -Consumer, -Bench, or -Coverage.'
 }
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$oldPath = $env:Path
 $oldWork = $env:GOWORK
 Push-Location $repoRoot
 try {
     $env:GOWORK = 'off'
+    # Keep offline subprocesses on the toolchain selected by the root module.
+    $selected = go -C $repoRoot env GOROOT
+    if ($LASTEXITCODE -ne 0 -or -not $selected) { throw 'Cannot select the Go toolchain.' }
+    $env:Path = (Join-Path $selected 'bin') + [IO.Path]::PathSeparator + $oldPath
     $null = Get-Command go, gofmt, git -ErrorAction Stop
     $goFiles = @(git ls-files --cached --others --exclude-standard -- '*.go')
     if ($LASTEXITCODE -ne 0) { throw 'Could not list Go source files.' }
@@ -47,6 +52,10 @@ try {
     go vet ./...
     if ($LASTEXITCODE -ne 0) { throw 'go vet failed.' }
     if (-not $Changed) {
+        $sqliteArgs = @('-C', 'examples/transactions/sqlitetest', 'test', '-mod=readonly', '-count=1', '-timeout=2m')
+        if ($Race) { $sqliteArgs += '-race' }
+        & go @sqliteArgs ./...
+        if ($LASTEXITCODE -ne 0) { throw 'SQLite transaction checks failed.' }
         # Pinned golangci-lint: no local install required, first run compiles via the module proxy.
         & go run 'github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0' run --allow-serial-runners
         if ($LASTEXITCODE -ne 0) { throw 'golangci-lint failed.' }
@@ -54,10 +63,11 @@ try {
     go build -buildvcs=false ./...
     if ($LASTEXITCODE -ne 0) { throw 'go build failed.' }
     if ($Bench) {
-        go test ./concurrency ./telemetry/logger -run '^$' -bench . -benchmem "-benchtime=$BenchTime"
+        go test ./concurrency ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem "-benchtime=$BenchTime"
         if ($LASTEXITCODE -ne 0) { throw 'Benchmarks failed.' }
     }
     if ($Consumer) {
+        & (Join-Path $PSScriptRoot 'verify-service.ps1')
         $consumerArgs = @('run', './scripts/consumer', '--repo', '.', '--mode', 'workspace', '--budget', '10m')
         if ($Race) { $consumerArgs += '--race' }
         & go @consumerArgs
@@ -69,6 +79,7 @@ try {
         Write-Host 'Verification passed.'
     }
 } finally {
+    $env:Path = $oldPath
     $env:GOWORK = $oldWork
     Pop-Location
 }

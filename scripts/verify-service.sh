@@ -8,6 +8,8 @@ case "$#:$*" in
     *) echo 'Usage: verify-service.sh [--pinned-build]' >&2; exit 2 ;;
 esac
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+selected=$(GOWORK=off go -C "$repo_root" env GOROOT)
+export PATH="$selected/bin:$PATH"
 temp_root=${TMPDIR:-/tmp}
 work_dir=$temp_root/go-frame-service-$(date +%s)-$$
 # Isolate the template build the same way the PowerShell version does: no
@@ -37,6 +39,7 @@ if [ "$pinned" = true ]; then
     [ -n "$expected" ] || { echo 'Template has no framework version.' >&2; exit 1; }
 else
     frame_go mod edit "-replace=github.com/maxtanforge/go-frame=$repo_root"
+    go -C "$repo_root" run ./cmd/frame module --dir "$work_dir" orders
 fi
 # Warm the dependency graph (test deps of dependencies included) with the
 # default environment; every verification step below still runs offline.
