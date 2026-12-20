@@ -1,5 +1,5 @@
-// Package residency updates the active stay through the caller's transaction.
-package residency
+// Package orders updates the active order through the caller's transaction.
+package orders
 
 import (
 	"context"
@@ -8,11 +8,11 @@ import (
 )
 
 // ErrConflict indicates a competing transition or a stale application.
-var ErrConflict = errors.New("stay is no longer active")
+var ErrConflict = errors.New("order is no longer active")
 
 // End accepts only a transaction. Passing a root *sql.DB does not compile.
 func End(ctx context.Context, tx *sql.Tx, id string) error {
-	result, err := tx.ExecContext(ctx, "UPDATE stays SET active = 0 WHERE id = ? AND active = 1", id)
+	result, err := tx.ExecContext(ctx, "UPDATE orders SET active = 0 WHERE id = ? AND active = 1", id)
 	if err != nil {
 		return err
 	}

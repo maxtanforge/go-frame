@@ -15,8 +15,8 @@ var ErrSubmissionConflict = errors.New("checkout request key already used with d
 // CheckoutOnce is a SQLite example. Authorize every attempt first. Use an
 // authenticated actor and a server-generated event ID for a new submission.
 // The receipt, transition and outbox rows commit together.
-func CheckoutOnce(ctx context.Context, db *database.DB, actor, key, stayID, eventID string, targets []string) (string, error) {
-	if actor == "" || key == "" || len(key) > 128 || stayID == "" || eventID == "" || len(targets) == 0 {
+func CheckoutOnce(ctx context.Context, db *database.DB, actor, key, orderID, eventID string, targets []string) (string, error) {
+	if actor == "" || key == "" || len(key) > 128 || orderID == "" || eventID == "" || len(targets) == 0 {
 		return "", errors.New("incomplete submission")
 	}
 	payload, err := json.Marshal(targets)
@@ -25,7 +25,7 @@ func CheckoutOnce(ctx context.Context, db *database.DB, actor, key, stayID, even
 	}
 	return database.WithTxResult(ctx, db, nil, func(tx *sql.Tx) (string, error) {
 		claim, err := tx.ExecContext(ctx,
-			"INSERT INTO checkout_receipts(actor,request_id,stay_id,targets,event_id) VALUES(?,?,?,?,?) ON CONFLICT(actor,request_id) DO NOTHING", actor, key, stayID, string(payload), eventID)
+			"INSERT INTO checkout_receipts(actor,request_id,order_id,targets,event_id) VALUES(?,?,?,?,?) ON CONFLICT(actor,request_id) DO NOTHING", actor, key, orderID, string(payload), eventID)
 		if err != nil {
 			return "", err
 		}
@@ -34,14 +34,14 @@ func CheckoutOnce(ctx context.Context, db *database.DB, actor, key, stayID, even
 			return "", err
 		}
 		if count == 1 {
-			return eventID, CheckoutInTx(ctx, tx, stayID, eventID, targets)
+			return eventID, CheckoutInTx(ctx, tx, orderID, eventID, targets)
 		}
-		var priorStay, priorTargets, committed string
+		var priorOrder, priorTargets, committed string
 		if err := tx.QueryRowContext(ctx,
-			"SELECT stay_id,targets,event_id FROM checkout_receipts WHERE actor=? AND request_id=?", actor, key).Scan(&priorStay, &priorTargets, &committed); err != nil {
+			"SELECT order_id,targets,event_id FROM checkout_receipts WHERE actor=? AND request_id=?", actor, key).Scan(&priorOrder, &priorTargets, &committed); err != nil {
 			return "", err
 		}
-		if priorStay != stayID || priorTargets != string(payload) {
+		if priorOrder != orderID || priorTargets != string(payload) {
 			return "", ErrSubmissionConflict
 		}
 		return committed, nil

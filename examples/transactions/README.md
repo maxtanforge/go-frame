@@ -84,7 +84,7 @@ Run `go test ./examples/transactions`. Tests check that successful commands comm
 
 ## 跨模块共享事务
 
-[Checkout](checkout.go) 在同一 SQL 事务中调用 residency.End 和 delivery.Enqueue。两个模块只接受 *sql.Tx，根连接池不能传入。状态更新必须命中一行，任意目标写入失败都会回滚。业务表按事件和接收者建组合唯一键，提交后再扫描未完成的目标并调用 Deliver。接收端仍要按同一键去重。
+[Checkout](checkout.go) 在同一 SQL 事务中调用 orders.End 和 delivery.Enqueue。两个模块只接受 *sql.Tx，根连接池不能传入。状态更新必须命中一行，任意目标写入失败都会回滚。业务表按事件和接收者建组合唯一键，提交后再扫描未完成的目标并调用 Deliver。接收端仍要按同一键去重。
 
 [回归](checkout_test.go) 使用 SQL mock 检查冲突、回滚、提交及跳过已成功的目标。另见 [设备事件](../business/internal/devicesync/README.md) 的重启重放与排空。真实数据库并发和崩溃恢复需在业务库验证。
 
@@ -92,6 +92,8 @@ Run `go test ./examples/transactions`. Tests check that successful commands comm
 
 `CheckoutInTx` 借用外层事务，`CheckoutAndSignal` 在提交成功后才唤醒工作线程。唤醒失败时非空事件 ID 表示已提交，应单独处理通知。
 
-[CheckoutOnce](replay.go) 使用 SQLite 唯一约束，在一个事务内保存按调用人和请求号区分的处理记录、住宿变更及待投递目标。同一内容重放返回原事件 ID，不同内容返回冲突。接入前必须完成身份、权限和内容校验。示例按接收者顺序比较请求，其他数据库需调整语法、隔离级别和并发处理。
+[CheckoutOnce](replay.go) 使用 SQLite 唯一约束，在一个事务内保存按调用人和请求号区分的处理记录、订单状态变更及待投递目标。同一内容重放返回原事件 ID，不同内容返回冲突。接入前必须完成身份、权限和内容校验。示例按接收者顺序比较请求，其他数据库需调整语法、隔离级别和并发处理。
 
 [ExportActive](export.go) 以唯一 ID 进行游标分批查询。`go -C examples/transactions/sqlitetest test ./... -count=10` 可运行以上提交、重放和遍历验证。
+
+[SQL 适配器](sql_repository.go) 使用 sqllog.New 包装回调中的 tx。[Ent 边界测试](sqlitetest/ent_test.go) 在独立连接上复查回滚结果，验证误用根客户端的写入会独立提交。

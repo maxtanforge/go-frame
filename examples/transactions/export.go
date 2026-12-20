@@ -16,7 +16,7 @@ func ExportActive(ctx context.Context, db database.Executor, size int64, consume
 		Key:     func(id string) string { return id },
 		Compare: strings.Compare,
 		Fetch: func(ctx context.Context, after *string, limit int64) ([]string, error) {
-			statement := "SELECT id FROM stays WHERE active = 1"
+			statement := "SELECT id FROM orders WHERE active = 1"
 			var args []any
 			if after != nil {
 				statement += " AND id > ?"

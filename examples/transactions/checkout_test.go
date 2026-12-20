@@ -7,7 +7,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/maxtanforge/go-frame/examples/transactions/internal/delivery"
-	"github.com/maxtanforge/go-frame/examples/transactions/internal/residency"
+	"github.com/maxtanforge/go-frame/examples/transactions/internal/orders"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,15 +15,15 @@ func TestCheckout(t *testing.T) {
 	svc, mock := serviceFixture(t)
 	db := svc.Transactions.(SQLTransactions).DB
 	ctx := t.Context()
-	approve := func() error { return Checkout(ctx, db, "stay", "event", []string{"a", "b"}) }
+	approve := func() error { return Checkout(ctx, db, "order", "event", []string{"a", "b"}) }
 	failure := errors.New("write failed")
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE stays").WithArgs("stay").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("UPDATE orders").WithArgs("order").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
-	require.ErrorIs(t, approve(), residency.ErrConflict)
+	require.ErrorIs(t, approve(), orders.ErrConflict)
 	for _, fail := range []bool{true, false} {
 		mock.ExpectBegin()
-		mock.ExpectExec("UPDATE stays").WithArgs("stay").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("UPDATE orders").WithArgs("order").WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec("INSERT INTO outbox").WithArgs("event", "a").WillReturnResult(sqlmock.NewResult(1, 1))
 		last := mock.ExpectExec("INSERT INTO outbox").WithArgs("event", "b")
 		if fail {
@@ -61,10 +61,10 @@ func TestSignalAfterCommit(t *testing.T) {
 	calls := 0
 	for _, commitErr := range []error{failCommit, nil} {
 		mock.ExpectBegin()
-		mock.ExpectExec("UPDATE stays").WithArgs("stay").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("UPDATE orders").WithArgs("order").WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec("INSERT INTO outbox").WithArgs("event", "a").WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit().WillReturnError(commitErr)
-		id, err := CheckoutAndSignal(t.Context(), db, "stay", "event", []string{"a"}, func(_ context.Context, key string) error {
+		id, err := CheckoutAndSignal(t.Context(), db, "order", "event", []string{"a"}, func(_ context.Context, key string) error {
 			calls++
 			require.NoError(t, mock.ExpectationsWereMet())
 			require.Equal(t, "event", key)

@@ -11,7 +11,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/database"
 	checkout "github.com/maxtanforge/go-frame/examples/transactions"
-	"github.com/maxtanforge/go-frame/examples/transactions/internal/residency"
+	"github.com/maxtanforge/go-frame/examples/transactions/internal/orders"
 	"modernc.org/sqlite"
 )
 
@@ -43,9 +43,9 @@ func TestCheckoutAtomicity(t *testing.T) {
 	}
 	defer func() { _ = reader.Close() }()
 	for _, stmt := range []string{
-		"CREATE TABLE stays(id TEXT PRIMARY KEY,active INTEGER NOT NULL)",
+		"CREATE TABLE orders(id TEXT PRIMARY KEY,active INTEGER NOT NULL)",
 		"CREATE TABLE outbox(event_id TEXT NOT NULL,target TEXT NOT NULL,delivered INTEGER DEFAULT 0,PRIMARY KEY(event_id,target))",
-		"INSERT INTO stays VALUES('a',1),('b',1)",
+		"INSERT INTO orders VALUES('a',1),('b',1)",
 	} {
 		if _, err = reader.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
@@ -54,11 +54,11 @@ func TestCheckoutAtomicity(t *testing.T) {
 	check := func(id string, active, rows int) {
 		t.Helper()
 		var a, n int
-		if err := reader.QueryRowContext(ctx, "SELECT active,(SELECT count(*) FROM outbox) FROM stays WHERE id=?", id).Scan(&a, &n); err != nil {
+		if err := reader.QueryRowContext(ctx, "SELECT active,(SELECT count(*) FROM outbox) FROM orders WHERE id=?", id).Scan(&a, &n); err != nil {
 			t.Fatal(err)
 		}
 		if a != active || n != rows {
-			t.Fatalf("stay %s: active=%d rows=%d, want %d/%d", id, a, n, active, rows)
+			t.Fatalf("order %s: active=%d rows=%d, want %d/%d", id, a, n, active, rows)
 		}
 	}
 	if err = checkout.Checkout(ctx, db, "a", "event", []string{"sms", "sms"}); err == nil {
@@ -79,11 +79,11 @@ func TestCheckoutAtomicity(t *testing.T) {
 	if (first == nil) == (second == nil) {
 		t.Fatalf("expected one commit: %v, %v", first, second)
 	}
-	if !errors.Is(errors.Join(first, second), residency.ErrConflict) {
+	if !errors.Is(errors.Join(first, second), orders.ErrConflict) {
 		t.Fatalf("unexpected concurrent failure: %v, %v", first, second)
 	}
 	check("b", 0, 3)
-	if _, err = reader.ExecContext(ctx, "INSERT INTO stays VALUES('e',1),('d',1),('c',1)"); err != nil {
+	if _, err = reader.ExecContext(ctx, "INSERT INTO orders VALUES('e',1),('d',1),('c',1)"); err != nil {
 		t.Fatal(err)
 	}
 	var seen []string
@@ -105,10 +105,10 @@ func TestPersistentReceipt(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	for _, stmt := range []string{
-		"CREATE TABLE checkout_receipts(actor TEXT, request_id TEXT, stay_id TEXT, targets TEXT,event_id TEXT UNIQUE,PRIMARY KEY(actor,request_id))",
-		"CREATE TABLE stays(id TEXT PRIMARY KEY,active INTEGER NOT NULL)",
+		"CREATE TABLE checkout_receipts(actor TEXT, request_id TEXT, order_id TEXT, targets TEXT,event_id TEXT UNIQUE,PRIMARY KEY(actor,request_id))",
+		"CREATE TABLE orders(id TEXT PRIMARY KEY,active INTEGER NOT NULL)",
 		"CREATE TABLE outbox(event_id TEXT,target TEXT,PRIMARY KEY(event_id,target))",
-		"INSERT INTO stays VALUES('a',1),('b',1)",
+		"INSERT INTO orders VALUES('a',1),('b',1)",
 	} {
 		if _, err = db.SQLDB().ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
