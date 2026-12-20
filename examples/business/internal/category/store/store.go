@@ -74,21 +74,20 @@ func (s *Store) Create(ctx context.Context, m category.Model, check func(string)
 	if err := validModel(m); err != nil {
 		return category.Model{}, err
 	}
-	var result category.Model
-	err := entdb.WithTx(ctx, s.client.Tx, func(tx *generated.Tx) error {
+	return entdb.WithTxResult(ctx, s.client.Tx, func(tx *generated.Tx) (category.Model, error) {
 		client := tx.Client()
 		parent, err := client.Book.Query().Where(book.IDEQ(m.ParentID.Int64())).ForUpdate().Only(ctx)
 		if err != nil {
-			return translated(err)
+			return category.Model{}, translated(err)
 		}
 		if err := check(parent.Owner); err != nil {
-			return err
+			return category.Model{}, err
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return category.Model{}, err
 		}
 		if m.Owner != parent.Owner {
-			return category.ErrForbidden
+			return category.Model{}, category.ErrForbidden
 		}
 		create := client.Category.Create().SetID(m.ID.Int64()).SetParentID(m.ParentID.Int64()).SetOwner(m.Owner).SetName(m.Name).SetSystem(false)
 		if m.HasNote {
@@ -96,15 +95,10 @@ func (s *Store) Create(ctx context.Context, m category.Model, check func(string)
 		}
 		v, err := create.Save(ctx)
 		if err != nil {
-			return translated(err)
+			return category.Model{}, translated(err)
 		}
-		result = snapshot(v)
-		return nil
+		return snapshot(v), nil
 	})
-	if err != nil {
-		return category.Model{}, err
-	}
-	return result, nil
 }
 
 // Update locks, runs the business callback, and persists only name and note.
@@ -177,7 +171,7 @@ func (s *Store) Delete(ctx context.Context, id category.ID, check func(category.
 // reads in ascending ID order. Count and records can see different commits.
 func (s *Store) List(ctx context.Context, parentID category.ID, offset, size int64, check func(string) error) ([]category.Model, int64, error) {
 	maxInt := int64(int(^uint(0) >> 1))
-	if !parentID.Valid() || check == nil || offset < 0 || offset > 1_000_000 || offset > maxInt || size < 1 || size > 100 || size > maxInt {
+	if !parentID.Valid() || check == nil || offset < 0 || offset > maxInt || size < 1 || size > maxInt {
 		return nil, 0, category.ErrInvalid
 	}
 	result := make([]category.Model, 0)

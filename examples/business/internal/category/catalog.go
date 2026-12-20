@@ -25,16 +25,16 @@ type Catalog struct {
 	nextID     func() (ID, error)
 }
 
-// ListQuery supplies explicit pagination values for non-HTTP callers.
+// ListQuery takes the checked window from the caller. The transport owns page limits.
 type ListQuery struct {
-	ParentID      ID
-	Current, Size int64
+	ParentID     ID
+	Offset, Size int64
 }
 
 // ListResult carries counted records; count and records may differ in snapshot.
 type ListResult struct {
-	Current, Size, Total int64
-	Records              []Model
+	Total   int64
+	Records []Model
 }
 
 // NewCatalog requires a repository and a trusted ID generator.
@@ -103,17 +103,17 @@ func (c *Catalog) List(ctx context.Context, actor string, q ListQuery) (ListResu
 	if err := input(actor, q.ParentID); err != nil {
 		return ListResult{}, err
 	}
-	if q.Current < 1 || q.Size < 1 || q.Size > 100 || q.Current-1 > 1_000_000/q.Size {
+	if q.Offset < 0 || q.Size < 1 {
 		return ListResult{}, ErrInvalid
 	}
-	rows, total, err := c.repository.List(ctx, q.ParentID, (q.Current-1)*q.Size, q.Size, c.parentCheck(ctx, actor))
+	rows, total, err := c.repository.List(ctx, q.ParentID, q.Offset, q.Size, c.parentCheck(ctx, actor))
 	if canceled := ctx.Err(); canceled != nil {
 		return ListResult{}, errors.Join(err, canceled)
 	}
 	if err != nil {
 		return ListResult{}, err
 	}
-	return ListResult{Current: q.Current, Size: q.Size, Total: total, Records: rows}, nil
+	return ListResult{Total: total, Records: rows}, nil
 }
 
 // Delete atomically checks ownership and system protection before removal.

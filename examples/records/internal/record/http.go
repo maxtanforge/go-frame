@@ -15,19 +15,15 @@ import (
 
 func Register(r chi.Router, s Service, actor audit.Actor) {
 	r.Get("/records", respond.Adapter(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		current, size, sorts, err := parseListQuery(r.URL.RawQuery)
+		window, sorts, err := parseListQuery(r.URL.RawQuery)
 		if err != nil {
 			return nil, listHTTPError(err)
 		}
-		result, err := s.List(r.Context(), current, size, sorts)
+		result, err := s.List(r.Context(), window, sorts)
 		if err != nil {
 			return nil, listHTTPError(err)
 		}
-		records := make([]recordResponse, len(result.Records))
-		for i, record := range result.Records {
-			records[i] = toRecordResponse(record)
-		}
-		return pagination.Slice[recordResponse]{Current: result.Current, Size: result.Size, HasMore: result.HasMore, Records: records}, nil
+		return pagination.MapSlice(result, func(row Record) (recordResponse, error) { return toRecordResponse(row), nil })
 	}))
 	r.Post("/records", respond.Adapter(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		input, err := request.DecodeJSON[struct {
@@ -109,10 +105,11 @@ type listQuery struct {
 	Sort    string `query:"sort"`
 }
 
-func parseListQuery(raw string) (int64, int64, []pagination.Sort, error) {
-	input, err := request.DecodeQuery(raw, listQuery{Current: 1, Size: 20})
+func parseListQuery(raw string) (pagination.Window, []pagination.Sort, error) {
+	policy := pagination.DefaultPolicy()
+	input, err := request.DecodeQuery(raw, listQuery{Current: 1, Size: policy.DefaultSize})
 	if err != nil {
-		return 0, 0, nil, err
+		return pagination.Window{}, nil, err
 	}
 	var sorts []pagination.Sort
 	if input.Sort != "" {
@@ -124,7 +121,11 @@ func parseListQuery(raw string) (int64, int64, []pagination.Sort, error) {
 			sorts = append(sorts, pagination.Sort{Field: field, Desc: desc})
 		}
 	}
-	return input.Current, input.Size, sorts, nil
+	window, err := pagination.NewWindow(input.Current, input.Size, policy.Limits)
+	if err != nil {
+		return pagination.Window{}, nil, ErrInvalid
+	}
+	return window, sorts, nil
 }
 func httpError(err error) error {
 	switch {

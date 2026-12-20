@@ -53,17 +53,17 @@ func (h Handler) List(ctx context.Context, path *createPath, q *listDTO) (*pagin
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.catalog.List(ctx, actor(ctx), category.ListQuery{ParentID: id, Current: q.Current, Size: q.Size})
+	window, err := q.Window()
+	if err != nil {
+		return nil, err
+	}
+	result, err := h.catalog.List(ctx, actor(ctx), category.ListQuery{ParentID: id, Offset: window.Offset(), Size: window.Size()})
 	if err != nil {
 		return nil, err
 	}
 	records := make([]*CategoryVO, len(result.Records))
 	for i, m := range result.Records {
 		records[i] = public(m)
-	}
-	window, err := pagination.NewWindow(result.Current, result.Size, pagination.DefaultLimits())
-	if err != nil {
-		return nil, err
 	}
 	page, err := pagination.NewPage(records, window, result.Total)
 	return &page, err

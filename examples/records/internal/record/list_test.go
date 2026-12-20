@@ -96,16 +96,24 @@ func TestListServicePolicyAndCancellation(t *testing.T) {
 		current, size int64
 		sorts         []pagination.Sort
 	}{{0, 20, nil}, {1, 0, nil}, {1, 101, nil}, {1000002, 1, nil}, {1, 20, []pagination.Sort{{Field: "secret"}}}, {1, 20, []pagination.Sort{{Field: "id"}, {Field: "id"}}}} {
-		_, err := s.List(context.Background(), input.current, input.size, input.sorts)
+		w, err := pagination.NewWindow(input.current, input.size, pagination.DefaultLimits())
+		if input.sorts == nil {
+			require.ErrorIs(t, err, pagination.ErrInvalid)
+		} else {
+			require.NoError(t, err)
+		}
+		_, err = s.List(context.Background(), w, input.sorts)
 		require.ErrorIs(t, err, ErrInvalid)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := s.List(ctx, 1, 20, nil)
+	w, err := pagination.NewWindow(1, 20, pagination.DefaultLimits())
+	require.NoError(t, err)
+	_, err = s.List(ctx, w, nil)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, f.calls)
 	f.err = errors.New("repository unavailable")
-	_, err = s.List(context.Background(), 1, 20, nil)
+	_, err = s.List(context.Background(), w, nil)
 	require.ErrorIs(t, err, f.err)
 }
 
@@ -128,9 +136,9 @@ func TestListHTTPEmptyAndCanceled(t *testing.T) {
 func TestListQueryLengthBoundary(t *testing.T) {
 	// Leading zeroes keep the integer valid while isolating the raw byte bound.
 	valid := "current=" + strings.Repeat("0", 4087) + "1"
-	_, _, _, err := parseListQuery(valid)
+	_, _, err := parseListQuery(valid)
 	require.NoError(t, err)
-	_, _, _, err = parseListQuery(valid + "0")
+	_, _, err = parseListQuery(valid + "0")
 	var oversized *httperror.Error
 	require.ErrorAs(t, err, &oversized)
 	require.Equal(t, 413, oversized.Status)

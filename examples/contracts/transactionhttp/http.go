@@ -73,17 +73,11 @@ func (p accountPath) Validate(c *validation.Context) {
 }
 
 type pageQuery struct {
-	Current int64  `d:"1" v:"gte=1"`
-	Size    int64  `d:"20" v:"gte=1,lte=100"`
-	Sort    string `d:"created_at"`
+	pagination.Input
+	Sort string `d:"created_at"`
 }
 
 func (q pageQuery) Validate(c *validation.Context) {
-	if c.Valid("Current") && c.Valid("Size") {
-		if _, err := pagination.NewWindow(q.Current, q.Size, pagination.DefaultLimits()); err != nil {
-			c.Add("Current", "window", "pagination exceeds allowed window")
-		}
-	}
 	if c.Valid("Sort") && q.Sort != "created_at" && q.Sort != "amount" {
 		c.Add("Sort", "sort", "sort must be created_at or amount")
 	}
@@ -119,7 +113,7 @@ func routes(service Service, typed bool) ([]router.Route, error) {
 		if err != nil {
 			return nil, err
 		}
-		window, err := pagination.NewWindow(input.Current, input.Size, pagination.DefaultLimits())
+		window, err := input.Window()
 		if err != nil {
 			return nil, ErrInvalid
 		}

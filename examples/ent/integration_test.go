@@ -4,15 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	entgo "entgo.io/ent"
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"errors"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	entgo "entgo.io/ent"
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/jackc/pgx/v5/pgconn"
 	appconfig "github.com/maxtanforge/go-frame/app/config"
 	entdb "github.com/maxtanforge/go-frame/database/ent"
@@ -21,7 +21,6 @@ import (
 	"github.com/maxtanforge/go-frame/examples/ent/ent/productevent"
 	"github.com/maxtanforge/go-frame/id"
 	"github.com/maxtanforge/go-frame/optional"
-	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/stretchr/testify/require"
 )
 
@@ -95,7 +94,7 @@ func TestIntegrationEnt(t *testing.T) {
 			require.Equal(t, "system", found.CreatedByKind)
 			_, err = s.Create(ctx, CreateProduct{Name: "must-rollback"})
 			require.Error(t, err)
-			page, err := s.List(ctx, ListProducts{Input: pagination.Input{Current: 1, Size: 20}})
+			page, err := s.List(ctx, ListProducts{Input: pageInput(t, 1, 20)})
 			integrationOK(t, "list", err)
 			require.Equal(t, int64(1), page.Total)
 			_, err = s.Patch(ctx, p.ID, PatchProduct{Price: optional.Field[int64]{Present: true}, Active: optional.Field[bool]{Present: true}, Note: optional.Field[string]{Present: true, Null: true}})
@@ -117,7 +116,7 @@ func TestIntegrationEnt(t *testing.T) {
 			integrationOK(t, "delete", s.Delete(ctx, p.ID))
 			_, err = s.Find(ctx, p.ID)
 			require.ErrorIs(t, err, ErrNotFound)
-			page, err = s.List(ctx, ListProducts{Input: pagination.Input{Current: 1, Size: 20}})
+			page, err = s.List(ctx, ListProducts{Input: pageInput(t, 1, 20)})
 			integrationOK(t, "empty page", err)
 			require.Empty(t, page.Records)
 			require.Zero(t, page.Total)
@@ -191,7 +190,7 @@ func TestIntegrationPostgresPageSnapshot(t *testing.T) {
 	s, err := NewService(client)
 	integrationOK(t, "construct service", err)
 	active := true
-	in := ListProducts{Input: pagination.Input{Current: 1, Size: 20}, Active: &active}
+	in := ListProducts{Input: pageInput(t, 1, 20), Active: &active}
 	page, err := s.List(ctx, in)
 	integrationOK(t, "read first page", err)
 	require.True(t, inserted)

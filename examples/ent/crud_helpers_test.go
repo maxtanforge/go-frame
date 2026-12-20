@@ -25,7 +25,7 @@ func TestListFiltersAndWhitelistedOrder(t *testing.T) {
 	m.ExpectQuery("SELECT .* FROM `products` WHERE NOT `products`.`active` ORDER BY `products`.`price` DESC, `products`.`id` LIMIT 2$").WithoutArgs().WillReturnRows(sqlmock.NewRows([]string{"id", "price", "active"}).AddRow(2, 90, false).AddRow(3, 90, false))
 	active := false
 	m.ExpectCommit()
-	page, err := s.List(context.Background(), ListProducts{Input: pagination.Input{Current: 1, Size: 2}, Active: &active, Sort: "price", Desc: true})
+	page, err := s.List(context.Background(), ListProducts{Input: pageInput(t, 1, 2), Active: &active, Sort: "price", Desc: true})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), page.Total)
 	require.Len(t, page.Records, 2)
@@ -33,7 +33,7 @@ func TestListFiltersAndWhitelistedOrder(t *testing.T) {
 }
 func TestListRejectsUnknownSortBeforeSQL(t *testing.T) {
 	s, _ := testService(t)
-	_, err := s.List(context.Background(), ListProducts{Input: pagination.Input{Current: 1, Size: 20}, Sort: "password"})
+	_, err := s.List(context.Background(), ListProducts{Input: pageInput(t, 1, 20), Sort: "password"})
 	require.ErrorIs(t, err, ErrInvalid)
 	r := chi.NewRouter()
 	require.NoError(t, Register(r, s))

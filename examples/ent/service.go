@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	entsql "entgo.io/ent/dialect/sql"
 	"errors"
 
-	entsql "entgo.io/ent/dialect/sql"
 	entdb "github.com/maxtanforge/go-frame/database/ent"
 	"github.com/maxtanforge/go-frame/examples/ent/ent"
 	"github.com/maxtanforge/go-frame/examples/ent/ent/product"
@@ -121,7 +121,7 @@ func (s Service) Delete(ctx context.Context, id int64) error {
 	})
 }
 func (s Service) List(ctx context.Context, in ListProducts) (pagination.Page[*ent.Product], error) {
-	w, err := pagination.NewWindow(in.Current, in.Size, pagination.DefaultLimits())
+	w, err := in.Window()
 	if err != nil {
 		return pagination.Page[*ent.Product]{}, ErrInvalid
 	}
@@ -171,7 +171,7 @@ func mapNotFound(err error) error {
 // a following page exists. Large tables where COUNT dominates latency use this
 // instead of List; a unique stable order (id by default) is required either way.
 func (s Service) Scroll(ctx context.Context, in ListProducts) (pagination.Slice[*ent.Product], error) {
-	w, err := pagination.NewWindow(in.Current, in.Size, pagination.DefaultLimits())
+	w, err := in.Window()
 	if err != nil {
 		return pagination.Slice[*ent.Product]{}, ErrInvalid
 	}

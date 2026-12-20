@@ -31,12 +31,11 @@ type Repository interface {
 }
 
 // List owns this feature's pagination policy; callers must supply explicit values.
-func (s Service) List(ctx context.Context, current, size int64, sorts []pagination.Sort) (pagination.Slice[Record], error) {
+func (s Service) List(ctx context.Context, w pagination.Window, sorts []pagination.Sort) (pagination.Slice[Record], error) {
 	if err := ctx.Err(); err != nil {
 		return pagination.Slice[Record]{}, err
 	}
-	w, err := pagination.NewWindow(current, size, pagination.DefaultLimits())
-	if err != nil {
+	if err := w.Validate(); err != nil {
 		return pagination.Slice[Record]{}, ErrInvalid
 	}
 	if err := pagination.ValidateSort(sorts, []string{"id", "title"}); err != nil {

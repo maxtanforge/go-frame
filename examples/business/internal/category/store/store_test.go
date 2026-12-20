@@ -2,11 +2,11 @@ package store
 
 import (
 	"context"
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"errors"
 	"testing"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/maxtanforge/go-frame/examples/business/internal/category"
 	generated "github.com/maxtanforge/go-frame/examples/business/internal/ent"
@@ -182,7 +182,7 @@ func TestListAuthorizationPredicatesAndPaging(t *testing.T) {
 }
 func TestListForbiddenAndInvalid(t *testing.T) {
 	s, m := fixture(t, dialect.Postgres)
-	for _, args := range [][2]int64{{-1, 1}, {0, 0}, {0, 101}, {1000001, 1}} {
+	for _, args := range [][2]int64{{-1, 1}, {0, 0}, {0, -1}, {-1, 2000}} {
 		_, _, err := s.List(context.Background(), ident(1), args[0], args[1], func(string) error { return nil })
 		if !errors.Is(err, category.ErrInvalid) {
 			t.Fatal(err)
@@ -191,7 +191,7 @@ func TestListForbiddenAndInvalid(t *testing.T) {
 	m.ExpectBegin()
 	m.ExpectQuery(`SELECT .*business_books.*`).WillReturnRows(bookRow())
 	m.ExpectRollback()
-	_, _, err := s.List(context.Background(), ident(1), 0, 10, func(string) error { return category.ErrForbidden })
+	_, _, err := s.List(context.Background(), ident(1), 1000001, 2000, func(string) error { return category.ErrForbidden })
 	if !errors.Is(err, category.ErrForbidden) {
 		t.Fatal(err)
 	}

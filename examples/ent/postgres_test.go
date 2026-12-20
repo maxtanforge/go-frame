@@ -8,7 +8,6 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	entdb "github.com/maxtanforge/go-frame/database/ent"
-	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,7 +24,7 @@ func TestPostgresFilteredPage(t *testing.T) {
 	m.ExpectQuery(`SELECT .* FROM "products" WHERE NOT "products"."active" ORDER BY "products"."price" DESC, "products"."id" LIMIT 2`).WithoutArgs().WillReturnRows(sqlmock.NewRows([]string{"id", "price", "active"}).AddRow(1, 90, false).AddRow(2, 80, false))
 	active := false
 	m.ExpectCommit()
-	result, err := service.List(context.Background(), ListProducts{Input: pagination.Input{Current: 1, Size: 2}, Active: &active, Sort: "price", Desc: true})
+	result, err := service.List(context.Background(), ListProducts{Input: pageInput(t, 1, 2), Active: &active, Sort: "price", Desc: true})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), result.Total)
 	require.Len(t, result.Records, 2)

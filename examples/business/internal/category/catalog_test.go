@@ -62,11 +62,14 @@ func TestCatalogRules(t *testing.T) {
 	if _, err = c.Service().Find(ctx, "alice", id); err != nil {
 		t.Fatal(err)
 	}
-	page, err := c.List(ctx, "alice", ListQuery{ParentID: parent, Current: 2, Size: 20})
+	page, err := c.List(ctx, "alice", ListQuery{ParentID: parent, Offset: 20, Size: 20})
 	if err != nil || page.Total != 1 || r.offset != 20 || r.size != 20 {
 		t.Fatalf("%+v %v", page, err)
 	}
-	for _, q := range []ListQuery{{parent, 0, 20}, {parent, 1, 101}, {parent, 9223372036854775807, 100}} {
+	if _, err = c.List(ctx, "alice", ListQuery{parent, 2000, 2000}); err != nil || r.offset != 2000 || r.size != 2000 {
+		t.Fatalf("custom window: %v", err)
+	}
+	for _, q := range []ListQuery{{parent, -1, 20}, {parent, 0, 0}, {parent, 0, -1}} {
 		before := r.calls
 		if _, err = c.List(ctx, "alice", q); !errors.Is(err, ErrInvalid) || r.calls != before {
 			t.Fatalf("invalid query touched storage: %v", err)
@@ -87,7 +90,7 @@ func TestCatalogRules(t *testing.T) {
 	if _, err = c.Create(ctx, "bob", parent, "ok"); !errors.Is(err, ErrForbidden) {
 		t.Fatal(err)
 	}
-	if _, err = c.List(ctx, "bob", ListQuery{parent, 1, 20}); !errors.Is(err, ErrForbidden) {
+	if _, err = c.List(ctx, "bob", ListQuery{parent, 0, 20}); !errors.Is(err, ErrForbidden) {
 		t.Fatal(err)
 	}
 	r.model.System = true
@@ -107,7 +110,7 @@ func TestCatalogRules(t *testing.T) {
 	if _, err = c.Create(cancelCtx, "alice", parent, "ok"); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err = c.List(cancelCtx, "alice", ListQuery{parent, 1, 20}); !errors.Is(err, context.Canceled) {
+	if _, err = c.List(cancelCtx, "alice", ListQuery{parent, 0, 20}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if err = c.Delete(cancelCtx, "alice", id); !errors.Is(err, context.Canceled) || r.calls != before {

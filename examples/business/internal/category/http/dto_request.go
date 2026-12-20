@@ -3,6 +3,7 @@ package categoryhttp
 import (
 	"github.com/maxtanforge/go-frame/examples/business/internal/category"
 	"github.com/maxtanforge/go-frame/optional"
+	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/maxtanforge/go-frame/validation"
 )
 
@@ -43,13 +44,4 @@ type createDTO struct {
 	Name string `json:"name" v:"present"`
 }
 
-type listDTO struct {
-	Current int64 `query:"current" d:"1" v:"gte=1"`
-	Size    int64 `query:"size" d:"20" v:"gte=1,lte=100"`
-}
-
-func (q listDTO) Validate(c *validation.Context) {
-	if c.Valid("Current") && c.Valid("Size") && q.Size > 0 && q.Current-1 > 1_000_000/q.Size {
-		c.Add("Current", "offset", "category offset exceeds limit")
-	}
-}
+type listDTO struct{ pagination.Input }
