@@ -71,11 +71,7 @@ func (e *Executor) Execute(ctx context.Context, fn func(context.Context) error) 
 	e.inflight++
 	e.mu.Unlock()
 	defer e.finish()
-	waitCtx, cancelWait := context.WithCancel(ctx)
-	if e.opts.WaitTimeout > 0 {
-		cancelWait()
-		waitCtx, cancelWait = context.WithTimeout(ctx, e.opts.WaitTimeout)
-	}
+	waitCtx, cancelWait := executionContext(ctx, e.opts.WaitTimeout)
 	stopWait := context.AfterFunc(e.admission, cancelWait)
 	release, err := e.limiter.Acquire(waitCtx)
 	stopWait()
@@ -97,11 +93,7 @@ func (e *Executor) Execute(ctx context.Context, fn func(context.Context) error) 
 	if closed {
 		return ErrClosed
 	}
-	runCtx, cancelRun := context.WithCancel(ctx)
-	if e.opts.RunTimeout > 0 {
-		cancelRun()
-		runCtx, cancelRun = context.WithTimeout(ctx, e.opts.RunTimeout)
-	}
+	runCtx, cancelRun := executionContext(ctx, e.opts.RunTimeout)
 	defer cancelRun()
 	stopRun := context.AfterFunc(e.running, cancelRun)
 	defer stopRun()
@@ -169,3 +161,10 @@ func (e *Executor) Close() error { e.stop(); e.stopRunning(); return nil }
 
 // Stats reports capacity, waiting callers and cumulative overload rejections.
 func (e *Executor) Stats() LimiterStats { return e.limiter.Stats() }
+
+func executionContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout > 0 {
+		return context.WithTimeout(ctx, timeout)
+	}
+	return context.WithCancel(ctx)
+}

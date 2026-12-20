@@ -186,41 +186,53 @@ func (g *Group) Shutdown(ctx context.Context) error {
 }
 
 func (g *Group) waitForDrain(ctx context.Context) error {
-	return g.drain(ctx, nil)
-}
-
-// drain stops the group and waits for its members within ctx. ancestors holds
-// the groups already waiting on this call higher in the member chain, so the
-// cyclic membership tolerated by Close and diagnostics cannot block a worker
-// on an ancestor that is waiting for that same worker.
-func (g *Group) drain(ctx context.Context, ancestors map[*Group]bool) error {
-	if g.runDone == nil {
-		return errGroupNotConstructed
-	}
-	if ancestors[g] {
-		return nil
-	}
-	g.stop()
-	g.shutdownOnce.Do(func() {
-		var wg sync.WaitGroup
-		for i, m := range g.members {
-			wg.Go(func() {
-				err := runSafely(func() error { return drainMember(ctx, m.Service, g, ancestors) })
-				if err != nil {
-					g.mu.Lock()
-					g.shutdownErrors[i] = fmt.Errorf("app: shutdown %s: %w", m.Name, err)
-					g.mu.Unlock()
-					g.forceMember(i)
-				}
-				g.mu.Lock()
-				g.shutdownFinished[i] = true
-				g.mu.Unlock()
-			})
+	// A per-waiter traversal keeps shutdown workers independent. Simultaneous
+	// roots in a cycle never wait on one another's shutdownOnce.
+	seen := map[*Group]bool{}
+	queue := []*Group{g}
+	var waits []<-chan struct{}
+	var errs []error
+	for len(queue) > 0 {
+		group := queue[0]
+		queue = queue[1:]
+		if seen[group] {
+			continue
 		}
-		go func() { wg.Wait(); close(g.shutdownDone) }()
-	})
-	var waitErr error
-	for _, done := range []<-chan struct{}{g.shutdownDone, g.runDone} {
+		seen[group] = true
+		if group.runDone == nil {
+			errs = append(errs, errGroupNotConstructed)
+			continue
+		}
+		group.stop()
+		group.shutdownOnce.Do(func() {
+			var wg sync.WaitGroup
+			for i, m := range group.members {
+				if _, ok := m.Service.(*Group); ok {
+					continue
+				}
+				wg.Go(func() {
+					err := runSafely(func() error { return drainService(ctx, m.Service) })
+					if err != nil {
+						group.mu.Lock()
+						group.shutdownErrors[i] = fmt.Errorf("app: shutdown %s: %w", m.Name, err)
+						group.mu.Unlock()
+						group.forceMember(i)
+					}
+					group.mu.Lock()
+					group.shutdownFinished[i] = true
+					group.mu.Unlock()
+				})
+			}
+			go func() { wg.Wait(); close(group.shutdownDone) }()
+		})
+		for _, m := range group.members {
+			if nested, ok := m.Service.(*Group); ok {
+				queue = append(queue, nested)
+			}
+		}
+		waits = append(waits, group.shutdownDone, group.runDone)
+	}
+	for _, done := range waits {
 		select {
 		case <-done:
 			continue
@@ -229,25 +241,21 @@ func (g *Group) drain(ctx context.Context, ancestors map[*Group]bool) error {
 		select {
 		case <-done:
 		case <-ctx.Done():
-			waitErr = ctx.Err()
-		}
-		if waitErr != nil {
-			break
+			return errors.Join(append(errs, ctx.Err())...)
 		}
 	}
-	return waitErr
+	return errors.Join(errs...)
 }
-
 func (g *Group) diagnostics(reportedRunErr error) error {
 	return g.collectDiagnostics(reportedRunErr, make(map[*Group]bool), false)
 }
 
-func (g *Group) collectDiagnostics(reportedRunErr error, parents map[*Group]bool, onlyClose bool) error {
-	if parents[g] {
+func (g *Group) collectDiagnostics(reportedRunErr error, seen map[*Group]bool, onlyClose bool) error {
+	if seen[g] {
 		return nil
 	}
-	parents[g] = true
-	defer delete(parents, g)
+	seen[g] = true
+
 	g.mu.Lock()
 	errs := append([]error(nil), g.closeErrors...)
 	var runErrors []error
@@ -267,7 +275,7 @@ func (g *Group) collectDiagnostics(reportedRunErr error, parents map[*Group]bool
 			}
 		}
 		if child, ok := member.Service.(*Group); ok {
-			if childErr := child.collectDiagnostics(errors.Unwrap(runErr), parents, onlyClose); childErr != nil {
+			if childErr := child.collectDiagnostics(errors.Unwrap(runErr), seen, onlyClose); childErr != nil {
 				errs = append(errs, fmt.Errorf("app: group %s: %w", member.Name, childErr))
 			}
 		}
@@ -335,19 +343,4 @@ func (g *Group) closeMember(i int) {
 			g.mu.Unlock()
 		}
 	})
-}
-
-// drainMember drains one member. A nested group inherits the current chain of
-// draining groups; other members keep the shared drain dispatch.
-func drainMember(ctx context.Context, member Service, parent *Group, ancestors map[*Group]bool) error {
-	nested, ok := member.(*Group)
-	if !ok {
-		return drainService(ctx, member)
-	}
-	inherited := make(map[*Group]bool, len(ancestors)+1)
-	for group := range ancestors {
-		inherited[group] = true
-	}
-	inherited[parent] = true
-	return nested.drain(ctx, inherited)
 }

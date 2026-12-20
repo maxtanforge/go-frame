@@ -91,11 +91,11 @@ func formatValue(v reflect.Value, secret bool) string {
 		return "[custom]"
 	}
 	if v.Type() == durationType {
-		return strconv.Quote(time.Duration(v.Int()).String())
+		return quoteJSON(time.Duration(v.Int()).String())
 	}
 	switch v.Kind() {
 	case reflect.String:
-		return strconv.Quote(v.String())
+		return quoteJSON(v.String())
 	case reflect.Bool:
 		return strconv.FormatBool(v.Bool())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -105,18 +105,20 @@ func formatValue(v reflect.Value, secret bool) string {
 	case reflect.Float32, reflect.Float64:
 		return strconv.FormatFloat(v.Float(), 'g', -1, v.Type().Bits())
 	case reflect.Slice:
-		s := "["
+		var s strings.Builder
+		s.WriteByte('[')
 		for i := 0; i < v.Len(); i++ {
 			if i > 0 {
-				s += ","
+				s.WriteByte(',')
 			}
 			item := formatValue(v.Index(i), false)
 			if item == "[custom]" {
-				item = strconv.Quote(item)
+				item = quoteJSON(item)
 			}
-			s += item
+			s.WriteString(item)
 		}
-		return s + "]"
+		s.WriteByte(']')
+		return s.String()
 	}
 	return "[unsupported]"
 }
@@ -145,4 +147,14 @@ func expectedType(t reflect.Type) string {
 		return "duration"
 	}
 	return t.Kind().String()
+}
+
+func quoteJSON(s string) string {
+	var b strings.Builder
+	encoder := json.NewEncoder(&b)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(s); err != nil {
+		return "[unsupported]"
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }
