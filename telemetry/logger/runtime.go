@@ -195,7 +195,11 @@ func (r *Runtime) Rotate() error {
 
 // Close releases the active file and drains all queued maintenance. Concurrent
 // and repeated callers receive the same result. It does not close stdout.
-func (r *Runtime) Close() error {
+func (r *Runtime) Close() error { return r.closeOutputs(true) }
+
+// Children share the parent's callback. Notify only after the entire tree is
+// closed so a callback may safely call Close on its owner.
+func (r *Runtime) closeOutputs(notify bool) error {
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -215,11 +219,16 @@ func (r *Runtime) Close() error {
 		pending = r.file.pendingMaintenanceError()
 	}
 	for _, child := range r.categories {
-		err = errors.Join(err, child.Close())
+		err = errors.Join(err, child.closeOutputs(false))
+	}
+	if !notify {
+		err = errors.Join(err, pending)
 	}
 	r.closeErr = err
 	close(r.closeDone)
-	r.report(errors.Join(err, pending))
+	if notify {
+		r.report(errors.Join(err, pending))
+	}
 	return err
 }
 

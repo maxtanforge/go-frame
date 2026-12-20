@@ -154,7 +154,7 @@ func TestRuntimeIndependentSinksAndReentrantReport(t *testing.T) {
 	require.Contains(t, good.String(), "outer")
 	require.Contains(t, good.String(), "recursive")
 }
-func TestRotationFailureDoesNotExceedLimit(t *testing.T) {
+func TestRotationFailureAppendsWithinEmergencyLimit(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "app.log")
 	r, e := Open(RuntimeOptions{File: &FileOptions{Path: p, MaxSizeMB: 1}, OnError: func(error) {}})
 	require.NoError(t, e)
@@ -164,7 +164,8 @@ func TestRotationFailureDoesNotExceedLimit(t *testing.T) {
 	r.Logger().Info(strings.Repeat("b", 700000))
 	s, e := os.Stat(p)
 	require.NoError(t, e)
-	require.LessOrEqual(t, s.Size(), int64(1024*1024))
+	require.Greater(t, s.Size(), int64(1024*1024))
+	require.LessOrEqual(t, s.Size(), int64(2*1024*1024))
 	require.Equal(t, uint64(1), r.ErrorCount())
 }
 func TestCompressionFailurePreservesOriginal(t *testing.T) {

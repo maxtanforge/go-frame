@@ -131,3 +131,30 @@ func TestCategoryMaskRunsOnceBeforeFanout(t *testing.T) {
 		}
 	}
 }
+
+func TestReopenRemovesOnlyOwnedEmptyReservations(t *testing.T) {
+	dir := t.TempDir()
+	stale := filepath.Join(dir, ".service.log.logger-reserve-145")
+	other := filepath.Join(dir, ".other.log.logger-reserve-145")
+	occupied := filepath.Join(dir, ".service.log.logger-reserve-999")
+	for path, value := range map[string]string{stale: "", other: "", occupied: "keep"} {
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Open(RuntimeOptions{File: &FileOptions{Path: filepath.Join(dir, "service.log")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale reservation left: %v", err)
+	}
+	for _, path := range []string{other, occupied} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

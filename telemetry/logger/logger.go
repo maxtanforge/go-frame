@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"io"
 	"log/slog"
 	"os"
@@ -199,7 +200,7 @@ func ErrAttrs(err error) []slog.Attr {
 	}
 	return []slog.Attr{
 		slog.String("error_name", fmt.Sprintf("%T", err)),
-		slog.String("error_message", err.Error()),
+		slog.String("error_message", errdetail.Message(err)),
 	}
 }
 

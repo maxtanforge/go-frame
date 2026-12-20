@@ -52,7 +52,7 @@ For the four-field SLS JSON format, use `Options.Format: "sls"` or
 and stack blocks (escaped inside one JSON line); `level` is uppercase and `pid`
 is a decimal string. `Options.Environment` supplies `env`, defaulting to
 `production` for direct logger construction. Service configuration supplies
-`APP_ENV` verbatim (`dev`, `test`, `prod`). Application fields cannot override
+`APP_ENV` verbatim (for example `dev`, `staging`, `prod`). Application fields cannot override
 the four SLS fields; they remain in the formatted message. Use `json` when
 individual application fields must remain separate structured JSON properties.
 SLS format emits the content object for a collector, not the API request envelope.
@@ -83,9 +83,14 @@ explicit zero retention means unlimited, and explicit false disables gzip.
 Count and age limits both apply: an archive is removed when either limit excludes
 it. These settings do not impose a hard disk quota: rotation and compression need
 temporary disk space, including space for the original and compressed archive.
-Timezone accepts IANA names; timezone data is embedded for portable operation.
+Timezone accepts IANA names. Provide zoneinfo on the host or embed time/tzdata
+in the application entry point.
 Parent directories are created automatically. A single encoded record larger
 than the file size limit is rejected without truncating it.
+If rotation fails while the active file remains writable, the writer continues
+appending up to twice the configured file limit and retries rotation after
+one second. ErrorCount and OnError still report the failure. Beyond that limit
+writes fail until recovery. The maximum size of an individual record is unchanged.
 Relative file paths are resolved to absolute paths when opened, so later working
 directory changes do not redirect rotation or maintenance.
 
@@ -171,3 +176,9 @@ logging path with stack capture.
 
 
 分流依据脱敏前的顶层 kind。即使规则删除该字段，记录仍写到原定文件。通过 With 预先绑定的字段在绑定时执行一次脱敏，同一份处理结果供各输出使用。分组中的同名字段不会改变分流。
+
+启动时清理当前文件名下符合轮换占位格式的空文件。运行中的归档维护保留在用占位文件。应用可直接使用 [startup.LogSettings](../../app/startup/README.md) 配置业务字段策略与分类文件。
+
+## 诊断与关闭
+
+ErrAttrs 的错误文本最多保留 2048 字节，内部错误仍需避免包含敏感值。分类文件关闭期间统一收集错误，父级完成关闭并通知等待者后执行回调。回调应快速返回，并使用独立的故障报告通道。

@@ -47,4 +47,4 @@ They must retain the same single-owner reporting and cleanup responsibility.
 
 ## 日志扩展
 
-LoggerOptions 将 log.interval 传给文件输出。需要业务脱敏与分类输出时，在返回的 RuntimeOptions 设置 Redaction、AccessFile 和 OperationFile，再显式调用 logger.Open 并管理关闭。
+`LogSettings.Redaction` 接收业务编译好的字段策略。`Run` 负责日志生命周期。使用 `LOG_OUTPUT=file`、`LOG_SPLIT=true`、`LOG_INTERVAL=daily` 时，实例目录内的 service.log、access.log、operation.log 各自按大小和自然日轮换。分流只处理已产生的事件。请将同一策略传入操作记录器，见 [服务模板](../../templates/service/internal/bootstrap/http.go)。

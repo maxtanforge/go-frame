@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"log/slog"
 	"maps"
 	"reflect"
@@ -219,6 +220,18 @@ func (p *Policy) Event(e operation.Event) operation.Event {
 					*ptr = ""
 				} else {
 					*ptr = mask(rule, *ptr)
+					limit := 128
+					switch k {
+					case "actor_issuer":
+						limit = 256
+					case "description":
+						limit = 512
+					case "path":
+						limit = 2048
+					}
+					if !operation.TextValid(*ptr, limit) {
+						*ptr = hidden
+					}
 				}
 			}
 		}
@@ -307,6 +320,9 @@ func (h handler) attr(a slog.Attr, b *budget, depth int) (slog.Attr, bool) {
 		h.path = join(h.path, a.Key)
 		return slog.GroupAttrs(a.Key, h.attrs(v.Group(), b, depth+1)...), true
 	case slog.KindAny:
+		if err, ok := v.Any().(error); ok {
+			return slog.String(a.Key, errdetail.Message(err)), true
+		}
 		if e, ok := v.Any().(operation.Event); ok {
 			if h.safe.policy == h.p && reflect.DeepEqual(h.safe.event, e) {
 				return slog.Any(a.Key, e), true

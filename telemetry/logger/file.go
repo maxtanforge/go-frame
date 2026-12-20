@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 	// 日志时间戳格式化依赖本地时区数据库;嵌入 tzdata 使容器无需系统 tzdata。
-	_ "time/tzdata" //nolint:revive // blank import embeds the tz database
 )
 
 // FileOptions controls size rotation. Pointer fields distinguish defaults from
@@ -28,6 +27,8 @@ type fileWriter struct {
 	interval       string
 	now            func() time.Time
 	last           time.Time
+	retryAt        time.Time
+	rotationErr    error
 	path           string
 	max            int64
 	backups, age   int
@@ -137,9 +138,21 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 	if w.now != nil {
 		now = w.now()
 	}
-	if w.size+int64(len(p)) > w.max || w.size > 0 && w.crossed(now) {
-		maintenance = errors.Join(maintenance, w.rotate())
-		if w.f == nil || w.size+int64(len(p)) > w.max || w.size > 0 && w.crossed(now) {
+	if w.rotationErr != nil || w.size+int64(len(p)) > w.max || w.size > 0 && w.crossed(now) {
+		if w.rotationErr == nil || !now.Before(w.retryAt) {
+			rotationErr := w.rotate()
+			w.rotationErr = nil
+			if rotationErr != nil && (w.f == nil || w.size > 0) {
+				w.rotationErr = rotationErr
+				w.retryAt = now.Add(time.Second)
+			} else {
+				maintenance = errors.Join(maintenance, rotationErr)
+			}
+		}
+		maintenance = errors.Join(maintenance, w.rotationErr)
+		// Bound emergency append to one extra segment. Keep retrying time
+		// rotation even when a fallback write has moved the last-write time.
+		if w.f == nil || w.size-w.max > w.max-int64(len(p)) {
 			return 0, maintenance
 		}
 	}

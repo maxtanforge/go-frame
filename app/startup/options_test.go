@@ -130,3 +130,24 @@ func TestOptionsRejectInvalidOutputWithoutEchoingInput(t *testing.T) {
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "secret-output")
 }
+
+func TestLogCategorySettings(t *testing.T) {
+	values := map[string]string{"LOG_DIR": t.TempDir(), "LOG_OUTPUT": "file", "LOG_SPLIT": "true", "LOG_INTERVAL": "hourly"}
+	cfg, err := appconfig.LoadFrom(lookup(values))
+	require.NoError(t, err)
+	opts, err := startup.LoggerOptions(startup.LogSettings{Service: cfg.Service, Log: cfg.Log})
+	require.NoError(t, err)
+	require.NotNil(t, opts.AccessFile)
+	require.NotNil(t, opts.OperationFile)
+	require.NotEqual(t, opts.File.Path, opts.AccessFile.Path)
+	require.NotEqual(t, opts.AccessFile.Path, opts.OperationFile.Path)
+	require.Equal(t, "hourly", opts.OperationFile.Interval)
+	require.Equal(t, opts.File.MaxSizeMB, opts.AccessFile.MaxSizeMB)
+}
+func TestRejectIgnoredFileSettings(t *testing.T) {
+	for _, kv := range []map[string]string{{"LOG_INTERVAL": "hourly"}, {"LOG_SPLIT": "true"}} {
+		kv["LOG_OUTPUT"] = "stdout"
+		_, err := appconfig.LoadFrom(lookup(kv))
+		require.Error(t, err)
+	}
+}

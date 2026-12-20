@@ -73,8 +73,15 @@ func (w *fileWriter) maintain() error {
 	}
 	var files []archive
 	var errs []error
+	// Only at open, before rotation can reserve another name. A maintenance
+	// pass on a live writer must never remove a reservation in flight.
+	var reservation *regexp.Regexp
+	if w.maintenance == nil {
+		reservation = regexp.MustCompile(`^\.` + regexp.QuoteMeta(filepath.Base(w.path)) + `\.logger-reserve-[0-9]+$`)
+	}
 	for _, entry := range entries {
-		isTemp := w.tempPattern.MatchString(entry.Name())
+		reserved := reservation != nil && reservation.MatchString(entry.Name())
+		isTemp := reserved || w.tempPattern.MatchString(entry.Name())
 		if (!w.archivePattern.MatchString(entry.Name()) && !isTemp) || entry.IsDir() {
 			continue
 		}
@@ -83,7 +90,7 @@ func (w *fileWriter) maintain() error {
 			errs = append(errs, e)
 			continue
 		}
-		if !info.Mode().IsRegular() {
+		if !info.Mode().IsRegular() || reserved && info.Size() != 0 {
 			continue
 		}
 		if isTemp {
