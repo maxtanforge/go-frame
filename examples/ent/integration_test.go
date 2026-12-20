@@ -63,10 +63,10 @@ func TestIntegrationEnt(t *testing.T) {
 			}
 			if engine == dialect.Postgres {
 				for i, action := range []string{"created", "updated", "deleted"} {
-					_, err = conn.ExecContext(ctx, `INSERT INTO product_events (id, created_at, created_by, created_by_kind, product_id, action) VALUES ($1, NOW(), 'test', 'system', $2, $3)`, -int64(i+1), -int64(i+1), action)
+					_, err = conn.ExecContext(ctx, `INSERT INTO product_events (id, created_at, created_by, created_by_kind, created_by_name, product_id, action) VALUES ($1, NOW(), 'test', 'system', '', $2, $3)`, -int64(i+1), -int64(i+1), action)
 					integrationOK(t, "insert allowed event action", err)
 				}
-				_, err = conn.ExecContext(ctx, `INSERT INTO product_events (id, created_at, created_by, created_by_kind, product_id, action) VALUES (-10, NOW(), 'test', 'system', -10, 'archived')`)
+				_, err = conn.ExecContext(ctx, `INSERT INTO product_events (id, created_at, created_by, created_by_kind, created_by_name, product_id, action) VALUES (-10, NOW(), 'test', 'system', '', -10, 'archived')`)
 				var pgErr *pgconn.PgError
 				if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "product_events_action_enum" {
 					t.Fatalf("invalid action must fail the PostgreSQL enum constraint")
