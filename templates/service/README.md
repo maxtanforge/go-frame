@@ -14,7 +14,7 @@ SQL/Redis 默认关闭，认证按业务需要显式接入。业务按功能聚�
 把本目录复制到新仓库，使用 Go 1.27.1。它是独立模块；框架仓库根目录的
 `go test ./...` 不会包含这里。
 
-本目录是工程参考，不提供生成命令；由业务或 AI 根据实际需求复制并调整模块路径。
+复制模板后先调整模块路径。在框架仓库执行 `go run ./cmd/frame module --dir ../myservice orders`，可选生成 `internal/orders`。实现生成的 Service 接口，在启动处调用 Register，再将根组 Build 的结果交给 NewAuthenticated。已有目录不会被覆盖。
 
 Dockerfile、编排清单和发布流程由业务工程按实际环境维护；本模板只提供应用代码和开发入口。
 
@@ -22,7 +22,7 @@ Dockerfile、编排清单和发布流程由业务工程按实际环境维护；�
 生成器在启动时创建并复用，日志、响应头和响应包络使用同一个十进制字符串 traceId。
 普通请求写访问日志。需要操作记录的路由显式声明 `Operation.Mode: operationhttp.Enabled` 和业务 `Action`，如 `greeting.create`。query、路径参数和 JSON body 默认关闭。沿用旧模板的服务升级框架后仍使用原有审计策略；采用新模板策略前，应逐条确认需要保留的操作。
 需要留痕的接口显式开启对应来源并选择字段白名单。
-自定义脱敏名单与内置、上层名单累加。模板固定 v0.2.7，与当前包布局和启动 API 一致。
+自定义脱敏名单与内置、上层名单累加。模板固定 v0.3.0，与当前包布局和启动 API 一致。
 字段选择、内置脱敏和大小限制见 [操作日志](../../telemetry/operation/README.md)。
 
 普通 router 使用 With 声明策略；NewAuthenticated 使用 Route.Operation。
@@ -48,12 +48,12 @@ HTTP 使用 `request.ClientIP(r)` 取得已解析的地址，此接入属于v0.1
 1. 将 `go.mod` 的 `example.com/service` 改为业务仓库模块路径。
 2. 同步修改 `cmd/api` 和 `internal` 下所有 Go 文件中的
    `example.com/service/internal/...` 导入路径。
-3. 使用模板固定的 v0.2.7，运行 `go mod tidy`。如果 GitHub 仓库为私有，请使用本机 Git 凭据，并将该模块加入 GOPRIVATE。
+3. 正式标签发布前使用下文的本地工作区方式。标签可用后，使用模板固定的 v0.3.0，运行 `go mod tidy`。如果 GitHub 仓库为私有，请使用本机 Git 凭据，并将该模块加入 GOPRIVATE。
 
 在复制后的业务目录执行：
 
 ```powershell
-go get github.com/maxtanforge/go-frame@v0.2.7
+go get github.com/maxtanforge/go-frame@v0.3.0
 go mod tidy
 ```
 
@@ -67,7 +67,7 @@ go mod tidy
 路径替换成自己的框架目录；发布业务前删除本地 replace 并固定所选版本。
 在框架仓库运行 `./scripts/verify-service.ps1 -PinnedBuild` 或 `sh scripts/verify-service.sh --pinned-build` 可按本模板声明的版本编译测试、执行 vet 并构建服务。
 工作区验收只在临时副本内添加 replace。远程模式验证 GitHub 上实际可读取的版本。
-部署时从对应发布标签复制模板。模板与框架均使用 v0.2.7，开启指标后可在 /metrics 查看按状态类别汇总的 HTTP 请求数。
+部署时从对应发布标签复制模板。模板与框架均使用 v0.3.0，开启指标后可在 /metrics 查看按状态类别汇总的 HTTP 请求数。
 
 ## 开发、检查和构建
 

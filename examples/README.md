@@ -24,11 +24,15 @@ PostgreSQL 为默认推荐，驱动和连接地址由业务选择。业务只复
 | 档案授权与设备同步 | [profile](business/internal/profile/README.md)、[devicesync](business/internal/devicesync/README.md) | 强类型下游、嵌套更新、可靠接收、失败重放与有界调度；不默认挂载到分类服务 |
 | 协议、后台与工具组合 | [protocols](protocols/README.md)、[background](background/README.md)、[toolkit](toolkit/README.md) | 各自能力边界的专项示例 |
 
+## DTO 路由与同仓站点
+
+[portal](portal/README.md) 将 Meta、字段转换、文件响应、脱敏操作事件与 embed 页面接入同一个服务。
+
 ## 入口实验
 
 [contracts](contracts/README.md) 比较类型化组合助手与现有 binding 的声明方式；
 [transactions](transactions/README.md) 中的 Meta 扫描也是比较原型。实验入口仅存在于示例内，未发布为公共 API。
-业务常规入口使用公开的 binding 和 router.Route.Bind/Collect，签名以所选版本源码为准。
+新模块使用公开的 endpoint 和 router.Meta，已有业务也可继续使用 binding 和 router.Route.Bind/Collect，签名以所选版本源码为准。
 
 ## 验证范围
 

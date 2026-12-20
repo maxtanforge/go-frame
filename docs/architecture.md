@@ -14,6 +14,9 @@
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配所有权，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动只消费身份与日志设置 |
 | HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配；出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
+| 公开接口文档 | http/openapi | 只读取已编译的路由快照，独立生成 JSON。路由、请求和业务包不需要依赖生成器 |
+| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验，request 通过独立的 pagination 值模型生成窗口，业务显式注入方法。site 只依赖处理器和路径匹配能力 |
+| 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用 |
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
 | 身份与观测 | auth、telemetry | 值模型与适配隔离，关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证不选择 token 实现 |
@@ -37,7 +40,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 热重载只更新显式允许的快照字段，不自动重建连接池。
 
 `templates/service` 是独立消费 module。验收复制模板，在受控临时副本接入工作区代码。
-框架不规定业务必须采用哪种目录，也不提供工程生成器。开发 CLI 和 Ent 代码生成属于
+业务可选择目录布局，frame module 只生成可编辑的功能骨架。开发 CLI 和 Ent 代码生成属于
 工程工具；只有依赖成本或发布周期实际分化时才拆 module。
 
 ### 装配与依赖边界的验证
@@ -55,6 +58,19 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 配置预检与解码 | `config.Prepare`、`Prepared.Decode`、`config.Decode` | 预检结构与默认值；来源合并后应用声明的 `default_cap`，再执行业务 Validate |
 | 启动来源组合 | `config/loader.New`、`Load` | 显式文件、环境快照与 CLI；不启动资源、不修改进程环境 |
 | 启动日志所有权 | `app/startup.Run` | 共用加载、日志创建、错误记录与关闭；业务持有资源装配 |
+| 接口文档 | `openapi.Generate`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，文档访问由应用控制 |
+| 注册与依赖 | `app.RegisterModules`、`app.Module` | 共享 Hook 依赖顺序，注册失败丢弃构建对象，运行时资源由 Start 和 Stop 持有 |
+| HTTP 流量及文件 | `middleware.RateLimit`、`RejectConcurrent`、`binding.WithStagedFiles` | 单进程限流及并发防重，上传完成校验后同步保存，回收临时文件 |
+| 依赖追踪 | `telemetry.Adapter.TraceDependency` | 显式连接 SQL 和缓存跨度，底层通用包无需依赖 OTel |
+| 顺序遍历 | `pagination.CursorQuery.Page`、`Walk`、`CursorPage` | 以独立唯一键续页，不执行 COUNT |
+| 分页与公开目录 | `endpoint.Group.Pagination`、`request.Schema.Pagination`、`router.Declared.Describe`、`Authenticated.Describe` | 请求与目录共享策略。公开描述按操作 ID 选择，内部快照保留规则与类型 |
+| DTO 路由组 | `endpoint.NewGroup`、`Group.Bind/Build`、`router.Meta`、`NewDeclared/NewAuthenticated` | 启动编译，默认 v1。已声明路由提供 Policies、Contract 和中间件执行顺序 |
+| 身份与单资源授权 | `auth.Bearer`、`WithIdentity`、`Identity[T]`、`AccessFunc` | 一次验证，独立资源策略不产生用户身份 |
+| DTO 与错误 | `request.PrepareType`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.WriteFile` | 输入策略逐字段声明，业务映射错误，框架负责输出和错误观察 |
+| 同端口分流 | `site.New`、`MatchesPath` | API、探针、站点分别交给原处理器，保留错误方法语义 |
+| 事务结果与分页转换 | `database.WithTxResult`、`entdb.WithTxResult`、`pagination.Map`、`MapSlice` | 不返回未提交的结果或部分映射记录 |
+| 字段与输出分类 | `redact.New`、`Policy.Wrap/Event/ProtectEvent`、`logger.Open` | 自定义 Sink 前过滤，独立文件按容量、时间、份数和天数管理 |
+| 生成模块 | `frame module` | 显式创建尚不存在的模块目录，不自动装配 |
 | 声明式请求 DTO | `request.Prepare`、`binding.Query/JSON/Path/JSONWithPath` | 编译输入名称/默认值/状态，组合值规则和强类型 handler；不扫描控制器 |
 | HTTP 入口声明 | `router.Route.Bind`、`Collect`、`NewAuthenticated` | 保留构造错误；启动前拒绝同方法的重复路径与等价模式覆盖，合并模块后再检查；不同匹配器的语义交集由应用评审 |
 | 表单与流式文件 | `binding.Form`、`binding.PrepareMultipart`、`request.StreamMultipart` | 字段复用声明式校验；文件由每请求业务回调暂存，完整校验后提交；请求错误时业务负责回滚 |
@@ -62,10 +78,10 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 低层 query/path DTO | `request.DecodeQuery`、`DecodePath` | 显式平铺标签，不自动执行 d/v |
 | 请求 JSON 解码、大小限制、验证 | `request.DecodeJSON` | 入站协议工具；业务约束仍由业务决定 |
 | 运行时配置快照 | `config/reload.Manager`、`Watch` | 消费方声明动态字段、克隆和校验规则,可选 `Diff` 声明路径词汇、`Update` 返回变更路径集；只监听显式文件，不自动重建连接池 |
-| 独立业务工程 | `templates/service` | 业务或 AI 调整 module/import 和具体框架版本；独立 module 验收，不提供工程生成器 |
+| 独立业务工程 | `templates/service` | 业务或 AI 调整 module/import 和具体框架版本；独立 module 验收，先复制模板再按需生成模块 |
 | 开发代码重启 | `cmd/frame dev` | 构建成功后切换进程；开发工具隔离在 `internal/dev`，不进入业务运行时依赖 |
 | 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
-| 分页请求与结果 | `pagination.NewWindow`、`NewPage`、`NewSlice` | 普通 Page 固定五个字段；无总数使用独立 Slice，多查一条 |
+| 分页请求与结果 | `pagination.DefaultPolicy`、`Policy.Validate/Bind`、`Input.Window`、`NewWindow`、`NewPage`、`NewSlice` | 普通 Page 固定五个字段；无总数使用独立 Slice，多查一条 |
 | 创建/更新审计元数据 | `audit.New`、`Fields.WithUpdate` | 显式 Actor 与 UTC 毫秒时间；不处理权限、事务、完整审计历史或并发版本 |
 | SQL 排序与分页后缀 | `database/query.OrderBy`、`LimitOffset` | 严格列白名单、显式方言和参数起点；业务负责查询主体和唯一排序声明 |
 | 数据库事务 | `database.DB.WithTx`、`database/ent.WithTx` | 显式 SQL/Ent 事务；成功提交，错误／panic 回滚；不做事务自动重试 |
@@ -99,7 +115,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 请求关联 ID | `trace.Middleware`、`WithGenerator`、`WithErrorWriter` | 生成器接收请求 context；路由层负责生成失败的公开响应 |
 | 有序整数 ID | `id.NewSnowflake`、`NextContext` | 显式配置 ID_NODE 并保证节点唯一；records 使用 BIGINT，JSON 输出字符串；见 [节点部署约束](../id/README.md) |
 
-通用能力须有明确的复用场景、输入限制、取消语义、资源所有权和独立消费验证。OpenAPI 契约、SDK、权限模型、补偿策略与持久化任务状态由业务工程维护。
+通用能力须有明确的复用场景、输入限制、取消语义、资源所有权和独立消费验证。OpenAPI 发布与业务扩展、SDK、权限模型、补偿策略与持久化任务状态由业务工程维护。
 
 ## 核心依赖与声明所有权
 
@@ -149,7 +165,7 @@ request.Prepared、tags.Prepared 和 binding handler 在启动时准备并复用
 | 请求取消/超时 | 请求自身取消不追加写出；请求自身超时在未提交时为 504，已提交不追加包络 |
 | 特殊输出 | XML、文件和流式输出使用专用入口，不强制 JSON 信封 |
 
-router.NewAuthenticated 默认 fail-closed。其健康探针需显式公开 GET/HEAD，仍受保护时启动告警；router.New 本身不添加认证。普通认证服务由各 feature 返回 Route.Bind/Collect 声明，在 bootstrap 汇总后通过 NewAuthenticated 的 Routes/Groups 一次编译，并在开始服务前完成注册。后补和嵌套挂载作为原生组合入口仍受政策检查，但后补路由不进入启动目录；需要完整命名阶段与操作元数据的业务入口使用声明路径。路由声明的公开性不等同于业务授权，Service 仍保护非 HTTP 调用的权限、状态和业务不变量。
+router.NewAuthenticated 默认 fail-closed。其健康探针需显式公开 GET/HEAD，仍受保护时启动告警；router.New 本身不添加认证。认证服务由各 feature 返回 endpoint 分组或 Route.Bind/Collect 声明，在 bootstrap 汇总后通过 NewAuthenticated 的 Routes/Groups 一次编译，并在开始服务前完成注册。后补和嵌套挂载作为原生组合入口仍受政策检查，但后补路由不进入启动目录；需要完整命名阶段与操作元数据的业务入口使用声明路径。路由声明的公开性不等同于业务授权，Service 仍保护非 HTTP 调用的权限、状态和业务不变量。
 
 Prepared JSON 不承诺调用 DTO 的自定义 UnmarshalJSON；低层 DecodeJSON 保留原生自定义解码，并共享重复键与结构预算预检。原始格式、跨字段规则和业务授权分别由合适的输入校验与 Service 负责。
 

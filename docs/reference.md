@@ -6,6 +6,17 @@
 
 | 包 | 业务项目可以复用的能力 |
 |---|---|
+| [endpoint](../http/endpoint/README.md) 与 [router](../http/router/README.md) | 默认 v1、多级路由组、Meta 声明、按阶段注入函数、校验后拦截、内部快照和按操作 ID 选取的公开描述 |
+| [openapi](../http/openapi/README.md) | 显式选取已编译操作，生成 OpenAPI 3.1 JSON |
+| [app](../app/README.md) 与 [middleware](../http/middleware/README.md) | 模块注册与依赖顺序，限流和在途防重 |
+| [binding](../http/binding/README.md) 与 [数据库](../database/README.md) | 有界临时文件、显式共享 SQL 事务和提交后结果 |
+| [OTel](../telemetry/otel/README.md) | 关联请求、SQL 和缓存操作的客户端跨度 |
+| [site](../http/site/README.md) | 同端口 API、健康检查、站点和 WebSocket 分流 |
+| [redact](../telemetry/redact/README.md) 与 [logger](../telemetry/logger/README.md) | 结构化字段规则、操作快照、分类文件和时间轮换 |
+| [auth](../auth/http/README.md) 与 [respond](../http/respond/README.md) | 业务身份、专用资源授权、错误映射与终态观察、流式文件 |
+| [request](../http/request/README.md) | 显式空值、数字、字符串和时间策略，默认严格解码 |
+| [分页](../pagination/README.md) 与 [Ent](../database/ent/README.md) | 分组策略、已绑定窗口、Page 与 Slice 转换、游标分页与分批遍历、提交成功后返回值 |
+| [模块生成](../cmd/frame/README.md) | 在已有 Go 工程里生成可编辑的 CRUD 路由和测试 |
 | [`app`](../app/README.md) | 资源生命周期、命名服务组合、可取消后台任务、按成员排空与启动回滚 |
 | [`concurrency`](../concurrency/README.md) | 有序批处理、进程内准入及共享执行预算，调用方通过 `Execute` 执行任务、`Shutdown` 排空 |
 | [`app/resource`](../app/resource/README.md) | 通用资源装配：延迟创建、可选探活、带 context 的清理、部分初始化回滚 |

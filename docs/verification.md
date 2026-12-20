@@ -85,7 +85,7 @@ tidy/test/vet/build 与综合认证测试。选择 race 时同时将 `--race` �
 
 runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译时需要已缓存的工具依赖或可访问的模块代理。消费验收的依赖预热方式见[独立消费工程验收](#独立消费工程验收)。
 
-当前版本为 `v0.2.7`；发布前说明所选提交的变更与支持范围，发布后使用新标签执行远程消费验收。版本声明与标签检查见[发布一致性](#发布一致性)。
+当前版本为 `v0.3.0`；发布前说明所选提交的变更与支持范围，发布后使用新标签执行远程消费验收。版本声明与标签检查见[发布一致性](#发布一致性)。
 
 ## 独立服务模板
 
@@ -181,3 +181,18 @@ Linux 上运行脚本才是 Linux 执行验证。在 Windows 上设置 GOOS=linu
 发布版本以根目录 VERSION 为准，workspace 消费验收读取该文件。版本一致性测试检查 README、本文及服务模板依赖；升级时须同步更新这些声明。
 
 解析器 fuzz 在本地显式执行：`go test ./http/request -run '^$' -fuzz '^FuzzJSONPreflight$' -fuzztime=15s -parallel=2`。另两个目标为 FuzzXMLPreflight / FuzzStreamMultipart，分别执行同样命令并替换目标名称。
+
+## 分页、事务和接口比较
+
+```powershell
+go test ./http/endpoint -run '^$' -bench BenchmarkQueryHandler -benchmem -count=3
+go -C examples/transactions/sqlitetest test ./... -count=5
+go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
+./scripts/api-diff.ps1 -Base v0.2.7
+```
+
+基准使用相同 DTO、分页查询、处理函数和响应写入，包含 httptest 请求与记录器开销。SQLite 测试使用独立模块，标准库 database/sql 不含驱动，测试驱动不会进入框架依赖。它检查本地文件库中的事务可见性，生产方言和隔离级别需另测。
+
+比较脚本要求 apidiff 在 PATH 内，也可用 -ApiDiff 传可执行文件绝对路径。脚本从本地 Git 标签导出源码，与当前工作目录分别生成模块 API，在临时目录保留结果。命令输出供审阅，不判定业务行为兼容性。
+
+从仓库根目录运行 `go test ./http/openapi ./examples/portal` 验证文档选择、分页、转换、表单、文件及路由。执行 `go test ./http/middleware ./app ./telemetry/otel ./examples/protocols` 覆盖流量、模块依赖、调用链路和暂存文件清理。独立 SQLite 模块另测重复请求、事务回滚及游标导出。
