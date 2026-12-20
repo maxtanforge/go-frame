@@ -38,7 +38,7 @@ func TestHTTPFailurePrivacyAndStreaming(t *testing.T) {
 			t.Error("URL changed")
 		}
 		return nil, failure
-	})).RoundTrip(req)
+	})).RoundTrip(req) //nolint:bodyclose // Injected failure returns no response.
 	if !errors.Is(err, failure) {
 		t.Fatal("error identity changed")
 	}
@@ -242,5 +242,35 @@ func TestInstrumentationPrivacy(t *testing.T) {
 				t.Fatal(a)
 			}
 		}
+	}
+}
+
+func TestHTTPSpanAllowsOnlyProtocolAttributes(t *testing.T) {
+	rec := tracetest.NewSpanRecorder()
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(rec))
+	defer func() { _ = provider.Shutdown(t.Context()) }()
+	a, err := New(Options{TracerProvider: provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "http://example.test/users/42", nil)
+	req.Header.Set("X-Forwarded-For", "192.0.2.1")
+	req.Header.Set("User-Agent", "private-client")
+	a.Handler("api", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })).ServeHTTP(httptest.NewRecorder(), req)
+	if len(rec.Ended()) != 1 {
+		t.Fatal("missing span")
+	}
+	seen := false
+	for _, attr := range rec.Ended()[0].Attributes() {
+		switch attr.Key {
+		case "http.request.method":
+			seen = true
+		case "http.response.status_code", "http.route", "url.scheme":
+		default:
+			t.Errorf("unexpected HTTP attribute %s", attr.Key)
+		}
+	}
+	if !seen {
+		t.Fatal("missing method")
 	}
 }

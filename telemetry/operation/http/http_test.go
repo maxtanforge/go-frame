@@ -128,3 +128,18 @@ func TestExpiredContextDoesNotReportCompleted(t *testing.T) {
 		t.Fatalf("%+v", event)
 	}
 }
+
+func TestExplicitOperationMode(t *testing.T) {
+	count := 0
+	rec, err := operationhttp.New(operation.SinkFunc(func(context.Context, operation.Event) error { count++; return nil }), operationhttp.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []operationhttp.Mode{operationhttp.Inherit, operationhttp.Disabled, operationhttp.Enabled} {
+		h := operationhttp.With(operationhttp.Metadata{Mode: mode})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
+		operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Disabled})(rec.Middleware(h)).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+	}
+	if count != 1 {
+		t.Fatal(count)
+	}
+}

@@ -25,7 +25,7 @@ func TestDeclaredInterfacesControlRequestLogging(t *testing.T) {
 	recorder, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, event operation.Event) error {
 		events = append(events, event)
 		return nil
-	}), operationhttp.Options{})
+	}), operationhttp.Options{Request: operationhttp.RequestOptions{Query: operationhttp.Enabled, Body: operationhttp.Enabled, Params: operationhttp.Enabled}})
 	require.NoError(t, err)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
@@ -78,7 +78,7 @@ func TestDeclaredInterfacesControlRequestLogging(t *testing.T) {
 
 func TestRequestPoliciesAreIndependentSnapshots(t *testing.T) {
 	var event operation.Event
-	rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { event = e; return nil }), operationhttp.Options{})
+	rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { event = e; return nil }), operationhttp.Options{Request: operationhttp.RequestOptions{Query: operationhttp.Enabled, Body: operationhttp.Enabled, Params: operationhttp.Enabled}})
 	require.NoError(t, err)
 	options := operationhttp.RequestOptions{Query: operationhttp.Enabled, QueryFields: []string{"phone"}, SensitiveFields: []string{"phone"}}
 	routes, err := router.NewAuthenticated(slog.New(slog.NewTextHandler(io.Discard, nil)), router.AuthenticatedOptions{
@@ -108,7 +108,7 @@ func TestRequestDurationExcludesOperationSinkWork(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		sinkWork = time.Since(started)
 		return nil
-	}), operationhttp.Options{})
+	}), operationhttp.Options{Request: operationhttp.RequestOptions{Query: operationhttp.Enabled, Body: operationhttp.Enabled, Params: operationhttp.Enabled}})
 	require.NoError(t, err)
 	routes := router.New(slog.New(slog.NewTextHandler(io.Discard, nil)), router.Options{
 		Middleware: []func(http.Handler) http.Handler{rec.Middleware},
@@ -147,7 +147,7 @@ func TestRouteParamsCaptureBeforeAndAfterAuthentication(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var event operation.Event
-			rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { event = e; return nil }), operationhttp.Options{})
+			rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { event = e; return nil }), operationhttp.Options{Request: operationhttp.RequestOptions{Query: operationhttp.Enabled, Body: operationhttp.Enabled, Params: operationhttp.Enabled}})
 			require.NoError(t, err)
 			routes, err := router.NewAuthenticated(slog.New(slog.NewTextHandler(io.Discard, nil)), router.AuthenticatedOptions{
 				Verifier: auth.VerifyFunc(func(context.Context, string) (principal.Principal, error) {
@@ -177,7 +177,7 @@ func TestRouteParamsCaptureBeforeAndAfterAuthentication(t *testing.T) {
 
 func TestMountedRouteParamsAndOversizedValues(t *testing.T) {
 	var event operation.Event
-	rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { event = e; return nil }), operationhttp.Options{})
+	rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { event = e; return nil }), operationhttp.Options{Request: operationhttp.RequestOptions{Query: operationhttp.Enabled, Body: operationhttp.Enabled, Params: operationhttp.Enabled}})
 	require.NoError(t, err)
 	routes := router.New(slog.New(slog.NewTextHandler(io.Discard, nil)), router.Options{Middleware: []func(http.Handler) http.Handler{rec.Middleware}})
 	routes.Route("/teams/{team}", func(child chi.Router) {

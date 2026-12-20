@@ -26,9 +26,7 @@ handler 可使用 `SetResource(ctx, kind, id)` 和 `SetFields(ctx, fields)` 显�
 该检查确认 recorder 已接入，是否输出仍遵循 Mode，持久化结果仍由 Sink 决定。
 Fields 最多 16 个标量，键最多 64 字节、字符串值最多 512 字节；禁止嵌套对象、保留字段
 和常见凭证键。输入 map 被复制。校验不能识别任意秘密内容，调用者仍需选择安全字段。
-Recorder 默认采集 query / params / JSON body 的全部字段；接口元数据可选择字段或分别关闭采集，
-`Options.Request` 可覆盖 recorder 默认策略，
-日志格式配置与参数采集策略分别设置。
+Recorder 默认记录事件元数据。query、params 和 JSON body 三种来源均关闭。只在确需采集的接口上启用相应来源，同时配置允许字段。开启来源但省略字段列表时会采集该来源下所有可用字段。日志输出格式与是否采集请求内容相互独立。
 
 ```go
 router.Route{
@@ -48,7 +46,7 @@ router.Route{
 
 挂载 `Recorder.Middleware` 后，也可使用 `operationhttp.With(metadata)` 声明路由组或
 单个接口。Query / Params / Body 的 Inherit 保留外层声明，Enabled 开启，Disabled 显式关闭；
-没有外层声明时继承 recorder 策略，默认开启。参数输出在 `event.request.query` / `event.request.params` / `event.request.body`。
+没有外层声明时继承 recorder 策略，默认关闭。参数输出在 `event.request.query` / `event.request.params` / `event.request.body`。
 QueryFields / ParamsFields / BodyFields 按原始键名精确选择顶层字段；nil 继承外层配置，未声明时保留全部
 字段，显式空切片只输出空对象。BodyFields 要求 JSON 顶层为对象，否则记录 `not_object`。
 SensitiveFields 添加按键名匹配的自定义脱敏字段，递归作用于对象和数组；同样忽略大小写、

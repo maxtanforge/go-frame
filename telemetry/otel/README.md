@@ -1,7 +1,7 @@
 # Explicit HTTP telemetry
 
-This optional adapter uses official `otelhttp v0.71.0` with OpenTelemetry API/SDK
-`v1.46.0`, resolved from the module registry. See the official
+This optional adapter uses official `otelhttp v0.72.0` with OpenTelemetry API/SDK
+`v1.47.0`, resolved from the module registry. See the official
 [Go instrumentation guide](https://opentelemetry.io/docs/languages/go/instrumentation/)
 and [otelhttp API](https://pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/http/otelhttp).
 
@@ -43,11 +43,12 @@ loggers with WithGroup; fields follow the handler's current group. Standard slog
 level filtering, attributes and groups remain available. These IDs are correlation
 metadata, not trusted user identity.
 
-The HTTP adapter omits known full-URL/query/legacy-target and exception-message
-attributes; it clears span status descriptions and replaces recorded HTTP error
-text. Requests are not rewritten. Paths, event names, custom attributes and
-application-selected headers still need application privacy rules. This is a
-narrow HTTP instrumentation filter, not a general exporter redaction boundary.
+The HTTP span and event attribute allowlist contains only `http.request.method`,
+`http.response.status_code`, `http.route` and `url.scheme`. Raw paths, client and
+server addresses, user-agent strings and query data are omitted. HTTP errors
+use a fixed message and status descriptions are cleared. This applies to spans
+created by this adapter. Review custom telemetry, event names and exporter
+configuration separately.
 
 SDK/exporter construction, resources, sampling, flushing and shutdown belong to
 the application. To flush after other resources, register the SDK provider's

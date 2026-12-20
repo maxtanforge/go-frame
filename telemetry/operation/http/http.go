@@ -43,7 +43,7 @@ type Metadata struct {
 }
 
 // RequestOptions lets each interface select query, route params and JSON body logging.
-// Inherit preserves surrounding metadata; the recorder default is Enabled.
+// Inherit preserves surrounding metadata; the recorder disables every request source by default.
 type RequestOptions struct {
 	Query  Mode `json:"query"`
 	Body   Mode `json:"body"`
@@ -87,8 +87,7 @@ func (m Metadata) Validate() error {
 // Options bounds sink execution and observes its failures.
 type Options struct {
 	Redaction *logredact.Policy
-	// Request configures default capture. Zero values enable all query/params/JSON body
-	// fields; route metadata may select fields or disable either source.
+	// Request sources are disabled unless explicitly enabled here or per route.
 	Request RequestOptions
 	// Timeout bounds cooperative sink work; zero defaults to 100ms.
 	Timeout time.Duration
@@ -117,7 +116,7 @@ func New(sink operation.Sink, o Options) (*Recorder, error) {
 	if o.Timeout == 0 {
 		o.Timeout = 100 * time.Millisecond
 	}
-	o.Request = mergeRequest(RequestOptions{Query: Enabled, Body: Enabled, Params: Enabled}, o.Request)
+	o.Request = mergeRequest(RequestOptions{Query: Disabled, Body: Disabled, Params: Disabled}, o.Request)
 	metadata := Metadata{Request: o.Request}.Clone()
 	if err := metadata.Validate(); err != nil {
 		return nil, err
@@ -188,10 +187,11 @@ func ensure(ctx context.Context) (context.Context, *state) {
 // an additional event. Invalid metadata fails before invoking the handler.
 func With(m Metadata) func(http.Handler) http.Handler {
 	m = m.Clone()
+	validationErr := m.Validate()
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if err := m.Validate(); err != nil {
-				respond.WriteError(w, r, err)
+			if validationErr != nil {
+				respond.WriteError(w, r, validationErr)
 				return
 			}
 			ctx, s := ensure(r.Context())

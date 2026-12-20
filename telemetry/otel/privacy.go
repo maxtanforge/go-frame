@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// This narrowly filters known HTTP URL and error fields emitted by otelhttp.
+// Keep only protocol and route-template attributes from HTTP instrumentation.
 // It is not a general redaction boundary for arbitrary application telemetry.
 type safeProvider struct{ trace.TracerProvider }
 
@@ -53,10 +53,9 @@ func safeAttributes(attrs []attribute.KeyValue) []attribute.KeyValue {
 	out := make([]attribute.KeyValue, 0, len(attrs))
 	for _, a := range attrs {
 		switch string(a.Key) {
-		case "url.full", "url.query", "http.url", "http.target", "exception.message", "exception.stacktrace", "error.message":
-			continue
+		case "http.request.method", "http.response.status_code", "http.route", "url.scheme":
+			out = append(out, a)
 		}
-		out = append(out, a)
 	}
 	return out
 }

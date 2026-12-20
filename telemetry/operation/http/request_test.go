@@ -114,9 +114,9 @@ func TestInterfaceRequestCaptureDefaultsAndOverrides(t *testing.T) {
 		outer, inner operationhttp.RequestOptions
 		wantRequest  string
 	}{
-		{"default", operationhttp.RequestOptions{}, operationhttp.RequestOptions{}, `{"query":{"page":["1"]},"body_omitted":"not_read"}`},
-		{"query only", operationhttp.RequestOptions{}, operationhttp.RequestOptions{Body: operationhttp.Disabled}, `{"query":{"page":["1"]}}`},
-		{"inherit", operationhttp.RequestOptions{Body: operationhttp.Disabled}, operationhttp.RequestOptions{}, `{"query":{"page":["1"]}}`},
+		{"default", operationhttp.RequestOptions{}, operationhttp.RequestOptions{}, ""},
+		{"query only", operationhttp.RequestOptions{}, operationhttp.RequestOptions{Query: operationhttp.Enabled}, `{"query":{"page":["1"]}}`},
+		{"inherit", operationhttp.RequestOptions{Query: operationhttp.Enabled}, operationhttp.RequestOptions{}, `{"query":{"page":["1"]}}`},
 		{"disable", operationhttp.RequestOptions{}, operationhttp.RequestOptions{Query: operationhttp.Disabled, Body: operationhttp.Disabled}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -195,7 +195,7 @@ func TestChunkedBodyIsNotDrainedForLogging(t *testing.T) {
 	})))
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	require.Equal(t, 1, source.reads)
-	require.JSONEq(t, `{"query":{},"body_omitted":"incomplete"}`, string(event.Request))
+	require.JSONEq(t, `{"body_omitted":"incomplete"}`, string(event.Request))
 }
 
 func TestRecorderCaptureDefaultsAndOverrides(t *testing.T) {
@@ -226,7 +226,7 @@ func TestSensitiveFieldsAccumulateAcrossCapturePolicies(t *testing.T) {
 		t.Run(strings.Join(inner, ","), func(t *testing.T) {
 			var event operation.Event
 			rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { event = e; return nil }), operationhttp.Options{
-				Request: operationhttp.RequestOptions{SensitiveFields: []string{"phone"}},
+				Request: operationhttp.RequestOptions{Query: operationhttp.Enabled, Body: operationhttp.Enabled, SensitiveFields: []string{"phone"}},
 			})
 			require.NoError(t, err)
 			h := rec.Middleware(operationhttp.With(operationhttp.Metadata{Request: operationhttp.RequestOptions{SensitiveFields: []string{"contact"}}})(
