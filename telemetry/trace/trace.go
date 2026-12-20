@@ -67,6 +67,7 @@ func WithErrorWriter(fn func(http.ResponseWriter, *http.Request, error)) Option 
 // rejects the request without running the handler and never switches node or
 // algorithm.
 func Middleware(options ...Option) func(http.Handler) http.Handler {
+	header := http.CanonicalHeaderKey(HeaderTraceID)
 	var o settings
 	for _, opt := range options {
 		if opt != nil {
@@ -75,7 +76,7 @@ func Middleware(options ...Option) func(http.Handler) http.Handler {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tid := r.Header.Get(HeaderTraceID)
+			tid := r.Header.Get(header)
 			if !ValidID(tid) {
 				var err error
 				tid, err = generate(r.Context(), o.generator)
@@ -91,7 +92,7 @@ func Middleware(options ...Option) func(http.Handler) http.Handler {
 					return
 				}
 			}
-			w.Header().Set(HeaderTraceID, tid)
+			w.Header().Set(header, tid)
 			next.ServeHTTP(w, r.WithContext(IntoContext(r.Context(), tid)))
 		})
 	}

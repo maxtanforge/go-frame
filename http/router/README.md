@@ -1,5 +1,8 @@
 # HTTP router
 
+**新接口**　从 [DTO 路由组](../endpoint/README.md) 开始，调用 Bind 和 Build 后把组交给 NewDeclared 或 NewAuthenticated。前者用于公开服务，后者统一认证。已有原生处理器和特殊协议可继续通过 Route 或底层 chi 路由接入。每条请求链只挂载一次框架路由器。
+
+
 For typed business handlers, use `Route{Method, Path, Public, Operation}.Bind(...)`
 with the `(http.Handler, error)` returned by binding, then call
 `Collect(module, declarations...)`. Collection checks declarations before
@@ -148,3 +151,5 @@ if err != nil {
 ```
 
 描述包含方法、路径模板、版本、摘要、标签、访问模式、参数名和来源、可空及默认值标记、分页策略与响应状态等。只选择允许公开的接口，并审查其静态标题和标签。不会输出默认值原文、校验参数、反射类型、业务标签、中间件或审计配置。访问模式为 `public`、`authenticated` 或 `resource`。该方法不挂载 HTTP 路由。生成 OpenAPI JSON 请用 [openapi.Generate](../openapi/README.md)。`Contract.BodySource` 和 `IgnoreUnknown` 描述请求体及未知字段策略，`Parameter.WireType` 仅在进程内提供。
+
+`Parameter.Required()` 表示内置规则会否拒绝省略字段。路径总是必填，present 要求传入非 null。可选字段的 required 只约束有效输入。dive 后的规则属于元素。手工编写的多字段业务校验仍由服务端执行。

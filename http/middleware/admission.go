@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"errors"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"net/http"
 	"time"
 
@@ -81,13 +82,7 @@ func Admission(limiter *concurrency.Limiter, opts AdmissionOptions) (func(http.H
 }
 
 func admissionContextError(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-		return context.DeadlineExceeded
-	}
-	return nil
+	return errdetail.ContextError(ctx)
 }
 
 func observeAdmission(ctx context.Context, f func(context.Context, AdmissionEvent), event AdmissionEvent) {

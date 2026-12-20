@@ -52,12 +52,14 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 			if opts.RedactPath != nil && opts.RedactPath(r) {
 				ctx = requestmeta.WithRedactedPath(ctx)
 			}
-			r = r.WithContext(ctx)
 			l := base
 			if id := trace.FromContext(ctx); id != "" {
 				l = l.With("trace_id", id)
 			}
-			r = r.WithContext(logger.IntoContext(r.Context(), l))
+			if logger.FromContextOr(ctx, nil) != l {
+				ctx = logger.IntoContext(ctx, l)
+			}
+			r = r.WithContext(ctx)
 			start := time.Now()
 			path := requestmeta.Path(r)
 			rw := &accessWriter{ResponseWriter: w}
@@ -93,22 +95,16 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 				event := RequestEvent{Method: r.Method, MetricMethod: MetricMethod(r.Method), Route: route, Path: path, Status: status, Bytes: rw.BytesWritten(), Duration: finished.Sub(start), Canceled: canceled, Aborted: failure != nil, TimedOut: timedOut}
 				event.OperationID, event.Module, event.Version = requestmeta.Operation(r.Context())
 				completionCtx := r.Context()
-				if id := requestmeta.TraceID(completionCtx); id != "" {
-					l = base.With("trace_id", id)
-					completionCtx = logger.IntoContext(trace.IntoContext(completionCtx, id), l)
-				}
-				if actor, ok := requestmeta.Actor(completionCtx); ok {
-					l = l.With("actor_id", actor.ID, "actor_name", actor.Name, "actor_issuer", actor.Issuer)
-					completionCtx = principal.IntoContext(completionCtx, actor)
-				}
-				if event.OperationID != "" {
-					l = l.With("operation_id", event.OperationID)
-				}
-				if event.Module != "" {
-					l = l.With("module", event.Module)
-				}
-				if event.Version != "" {
-					l = l.With("version", event.Version)
+				id := requestmeta.TraceID(completionCtx)
+				actor, hasActor := requestmeta.Actor(completionCtx)
+				if opts.OnRequest != nil {
+					if id != "" {
+						l = base.With("trace_id", id)
+						completionCtx = logger.IntoContext(trace.IntoContext(completionCtx, id), l)
+					}
+					if hasActor {
+						completionCtx = principal.IntoContext(completionCtx, actor)
+					}
 				}
 				successful := status >= 200 && status < 400 && failure == nil && finishErr == nil && !rw.Hijacked()
 				if !(opts.QuietHealth && successful && requestmeta.IsHealthProbe(r.Method, quietPath)) {
@@ -116,10 +112,30 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 					if status >= 500 || event.Aborted || event.TimedOut {
 						level = slog.LevelError
 					}
-					if timedOut {
-						l = l.With("timed_out", true)
+					if l.Enabled(completionCtx, level) {
+						var storage [18]slog.Attr
+						attrs := storage[:0]
+						if id != "" && opts.OnRequest == nil {
+							attrs = append(attrs, slog.String("trace_id", id))
+						}
+						if hasActor {
+							attrs = append(attrs, slog.String("actor_id", actor.ID), slog.String("actor_name", actor.Name), slog.String("actor_issuer", actor.Issuer))
+						}
+						if event.OperationID != "" {
+							attrs = append(attrs, slog.String("operation_id", event.OperationID))
+						}
+						if event.Module != "" {
+							attrs = append(attrs, slog.String("module", event.Module))
+						}
+						if event.Version != "" {
+							attrs = append(attrs, slog.String("version", event.Version))
+						}
+						if timedOut {
+							attrs = append(attrs, slog.Bool("timed_out", true))
+						}
+						attrs = append(attrs, slog.String("kind", "access"), slog.String("method", event.Method), slog.String("path", event.Path), slog.String("route", event.Route), slog.Int("status", event.Status), slog.Int64("bytes", event.Bytes), slog.Float64("duration_ms", float64(event.Duration)/float64(time.Millisecond)), slog.Bool("canceled", event.Canceled), slog.Bool("aborted", event.Aborted))
+						l.LogAttrs(completionCtx, level, "request completed", attrs...)
 					}
-					l.Log(completionCtx, level, "request completed", "kind", "access", "method", event.Method, "path", event.Path, "route", event.Route, "status", event.Status, "bytes", event.Bytes, "duration_ms", float64(event.Duration)/float64(time.Millisecond), "canceled", event.Canceled, "aborted", event.Aborted)
 				}
 				if opts.OnRequest != nil {
 					observe(completionCtx, l, opts.OnRequest, event)

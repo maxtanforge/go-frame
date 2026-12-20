@@ -88,7 +88,8 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 			ctx := req.Context()
 			id := trace.FromContext(ctx)
 			requestmeta.PublishTraceID(ctx, id)
-			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(ctx, lg.With("trace_id", id))))
+			handler := lg.Handler().WithAttrs([]slog.Attr{slog.String("trace_id", id)})
+			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(ctx, slog.New(handler))))
 		})
 	})
 	for _, m := range opts.Middleware {
