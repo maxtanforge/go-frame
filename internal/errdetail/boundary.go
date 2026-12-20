@@ -1,0 +1,48 @@
+package errdetail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime/debug"
+	"time"
+)
+
+// PanicError retains the recovered value and stack for trusted diagnostics.
+type PanicError struct {
+	value any
+	stack []byte
+}
+
+func Capture(value any) *PanicError { return &PanicError{value: value, stack: debug.Stack()} }
+func (e *PanicError) Error() string { return fmt.Sprintf("panic: %v", e.value) }
+func (e *PanicError) Stack() []byte { return append([]byte(nil), e.stack...) }
+func (e *PanicError) Value() any    { return e.value }
+func (e *PanicError) Unwrap() error { cause, _ := e.value.(error); return cause }
+
+// Only accepts a single wrapping chain. Joins and recovered panics are diagnostic failures.
+func Only(err, sentinel error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if _, ok := err.(interface {
+			Stack() []byte
+			Value() any
+		}); ok { //nolint:errorlint // Each wrapping layer must be checked before descending.
+			return false
+		}
+		if err == sentinel { //nolint:errorlint // Exact sentinel identity is intentional.
+			return true
+		}
+	}
+	return false
+}
+
+// ContextError includes a deadline whose timer callback has not run yet.
+func ContextError(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}

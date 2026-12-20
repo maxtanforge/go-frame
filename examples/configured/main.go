@@ -23,6 +23,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/server"
 	"github.com/maxtanforge/go-frame/id"
 	"github.com/maxtanforge/go-frame/telemetry/logger"
+	"github.com/maxtanforge/go-frame/telemetry/redact"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
@@ -72,7 +73,11 @@ func serve(ctx context.Context, c settings, in *settingsInputs) (runErr error) {
 	if err != nil {
 		return err
 	}
-	opts, err := startup.LoggerOptions(startup.LogSettings{Service: c.Framework.Service, Log: c.Framework.Log})
+	policy, err := redact.New(redact.Rule{Path: "customer_reference", Suffix: 4})
+	if err != nil {
+		return err
+	}
+	opts, err := startup.LoggerOptions(startup.LogSettings{Service: c.Framework.Service, Log: c.Framework.Log, Redaction: policy})
 	if err != nil {
 		return err
 	}
@@ -110,7 +115,11 @@ func serve(ctx context.Context, c settings, in *settingsInputs) (runErr error) {
 		if err != nil {
 			return err
 		}
-		group, err := app.NewGroup(app.NamedService{Name: "http", Service: s}, app.NamedService{Name: "config-watch", Service: task})
+		workers, err := app.NewGroup(app.NamedService{Name: "config-watch", Service: task})
+		if err != nil {
+			return err
+		}
+		group, err := app.NewGroup(app.NamedService{Name: "http", Service: s}, app.NamedService{Name: "workers", Service: workers})
 		if err != nil {
 			return err
 		}

@@ -51,7 +51,7 @@ func compileHooks(hooks []Hook) ([]Hook, error) {
 			}
 		}
 		if selected < 0 {
-			return nil, errors.New("app: hook dependency cycle")
+			return nil, cycleError(hooks, indices, done)
 		}
 		done[selected] = true
 		h := hooks[selected]
@@ -62,4 +62,28 @@ func compileHooks(hooks []Hook) ([]Hook, error) {
 		}
 	}
 	return ordered, nil
+}
+
+// At a stalled topological sort every remaining hook has an unfinished
+// dependency. Follow one such path until it repeats, dropping blocked callers.
+func cycleError(hooks []Hook, indices map[string]int, done []bool) error {
+	var path []string
+	seen := map[int]int{}
+	i := 0
+	for done[i] {
+		i++
+	}
+	for {
+		if start, ok := seen[i]; ok {
+			return fmt.Errorf("app: hook dependency cycle: %s", strings.Join(append(path[start:], hooks[i].Name), " -> "))
+		}
+		seen[i] = len(path)
+		path = append(path, hooks[i].Name)
+		for _, dep := range hooks[i].DependsOn {
+			if next := indices[dep]; !done[next] {
+				i = next
+				break
+			}
+		}
+	}
 }

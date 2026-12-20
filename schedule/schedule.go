@@ -5,14 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/maxtanforge/go-frame/app"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"log/slog"
 	"math"
-	"runtime/debug"
+
 	"strings"
 	"sync"
 	"time"
 	// 嵌入时区数据库:Cron 任务声明 IANA 时区,容器内无需系统 tzdata。
-	_ "time/tzdata" //nolint:revive // blank import embeds the tz database
 
 	"github.com/robfig/cron/v3"
 )
@@ -238,42 +239,35 @@ func (s *Scheduler) execute(entry *registration) {
 
 // pureCancellation retains joined errors and panic diagnostics as failures.
 // Only a single-cause chain ending in the cancellation sentinel is expected stop.
-func pureCancellation(err error) bool {
-	for err != nil {
-		if _, ok := err.(*PanicError); ok { //nolint:errorlint // 逐层排除 panic 诊断
-			return false
-		}
-		if err == context.Canceled { //nolint:errorlint // 刻意只匹配哨兵身份
-			return true
-		}
-		wrapped, ok := err.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		err = wrapped.Unwrap()
+func pureCancellation(err error) bool { return errdetail.Only(err, context.Canceled) }
+
+// PanicError retains scheduled task failures and supports the app diagnostic contract.
+type PanicError errdetail.PanicError
+
+func (e *PanicError) Error() string { return fmt.Sprintf("schedule: task panic: %v", e.Value()) }
+
+// Value returns the recovered value.
+func (e *PanicError) Value() any { return (*errdetail.PanicError)(e).Value() }
+
+// Stack returns a copy of the diagnostic stack.
+func (e *PanicError) Stack() []byte { return (*errdetail.PanicError)(e).Stack() }
+
+// Unwrap retains a panic value implementing error.
+func (e *PanicError) Unwrap() error { return (*errdetail.PanicError)(e).Unwrap() }
+
+// As exposes a task panic through the application-wide diagnostic type.
+func (e *PanicError) As(target any) bool {
+	p, ok := target.(**app.PanicError)
+	if ok {
+		*p = (*app.PanicError)(e)
 	}
-	return false
+	return ok
 }
-
-// PanicError retains a task panic and its stack for trusted observability sinks.
-type PanicError struct {
-	value any
-	stack []byte
-}
-
-func (e *PanicError) Error() string { return fmt.Sprintf("schedule: task panic: %v", e.value) }
-
-// Value returns the original panic payload, not necessarily an error.
-func (e *PanicError) Value() any { return e.value }
-
-// Stack returns an independent copy of the captured stack.
-func (e *PanicError) Stack() []byte { return append([]byte(nil), e.stack...) }
-func (e *PanicError) Unwrap() error { err, _ := e.value.(error); return err }
 
 func invoke(ctx context.Context, fn func(context.Context) error) (err error) {
 	defer func() {
 		if value := recover(); value != nil {
-			err = &PanicError{value: value, stack: debug.Stack()}
+			err = (*PanicError)(errdetail.Capture(value))
 		}
 	}()
 	return fn(ctx)

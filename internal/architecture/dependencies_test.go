@@ -33,6 +33,33 @@ func TestConfigDecoderHasNoDeploymentDependencies(t *testing.T) {
 
 // Inspect production transitive dependencies. Test helpers and optional adapters
 // must not accidentally force infrastructure into otherwise independent cores.
+// Direct external imports are opt-in. Drivers and exporters stay in their
+// adapters. chi supplies routing and route templates. validation/tags reuses
+// validator's rule engine; generic validation remains standard-library only.
+// The logger uses isatty for console selection. Other exceptions implement
+// JOSE, bounded LRU, YAML and cron grammars absent from the standard library.
+var externalImports = map[string]map[string]bool{
+	"auth/token":               {"github.com/go-jose/go-jose/v4": true},
+	"cache/memory":             {"github.com/hashicorp/golang-lru/v2": true},
+	"cache/redis":              {"github.com/redis/go-redis/v9": true},
+	"config/yaml":              {"go.yaml.in/yaml/v3": true},
+	"database/ent":             {"entgo.io/ent": true, "entgo.io/ent/dialect": true, "entgo.io/ent/dialect/entsql": true, "entgo.io/ent/dialect/sql": true, "entgo.io/ent/schema/field": true, "entgo.io/ent/schema/mixin": true},
+	"database/mysql":           {"github.com/go-sql-driver/mysql": true},
+	"database/postgres":        {"github.com/jackc/pgx/v5": true, "github.com/jackc/pgx/v5/stdlib": true},
+	"http/endpoint":            {"github.com/go-chi/chi/v5": true},
+	"http/middleware":          {"github.com/go-chi/chi/v5": true},
+	"http/router":              {"github.com/go-chi/chi/v5": true},
+	"lock/redis":               {"github.com/redis/go-redis/v9": true},
+	"redis":                    {"github.com/redis/go-redis/v9": true},
+	"schedule":                 {"github.com/robfig/cron/v3": true},
+	"telemetry/logger":         {"github.com/mattn/go-isatty": true},
+	"telemetry/metric/otel":    {"go.opentelemetry.io/otel/attribute": true, "go.opentelemetry.io/otel/metric": true},
+	"telemetry/metric/redis":   {"github.com/redis/go-redis/v9": true},
+	"telemetry/operation/http": {"github.com/go-chi/chi/v5": true},
+	"telemetry/otel":           {"github.com/go-chi/chi/v5": true, "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp": true, "go.opentelemetry.io/otel/attribute": true, "go.opentelemetry.io/otel/codes": true, "go.opentelemetry.io/otel/metric": true, "go.opentelemetry.io/otel/metric/noop": true, "go.opentelemetry.io/otel/propagation": true, "go.opentelemetry.io/otel/trace": true},
+	"validation/tags":          {"github.com/go-playground/validator/v10": true},
+}
+
 func TestCoreDependencies(t *testing.T) {
 	// The whole-module graph competes with parallel test builds on cold caches.
 	// Keep a bounded budget below verify's five-minute package test timeout.
@@ -49,6 +76,7 @@ func TestCoreDependencies(t *testing.T) {
 	type pkg struct {
 		ImportPath string
 		Standard   bool
+		Imports    []string
 		Deps       []string
 	}
 	packages := map[string]pkg{}
@@ -69,12 +97,31 @@ func TestCoreDependencies(t *testing.T) {
 			t.Errorf("public capability omitted from dependency inspection: %s", name)
 		}
 	}
-	// Inspect every discovered public package, including future top-level packages.
+	// A private helper reachable from a public package must obey the same rules.
+	checked := make(map[string]bool)
+	checkImports := func(name string) {
+		if checked[name] {
+			return
+		}
+		checked[name] = true
+		for _, imp := range packages[name].Imports {
+			if packages[imp].Standard || strings.HasPrefix(imp, module) || imp == "C" {
+				continue
+			}
+			if !externalImports[strings.TrimPrefix(name, module)][imp] {
+				t.Errorf("unapproved third-party import %s from %s", imp, name)
+			}
+		}
+	}
 	for name, p := range packages {
 		if !strings.HasPrefix(name, module) || excludedPackage(strings.TrimPrefix(name, module)) {
 			continue
 		}
+		checkImports(name)
 		for _, dep := range p.Deps {
+			if strings.HasPrefix(dep, module+"internal/") {
+				checkImports(dep)
+			}
 			if dep == strings.TrimSuffix(module, "/") || strings.HasPrefix(dep, module+"examples/") || strings.HasPrefix(dep, module+"cmd/") || strings.HasPrefix(dep, module+"scripts/") || strings.HasPrefix(dep, module+"internal/dev") || strings.HasPrefix(dep, module+"internal/consumer") {
 				t.Errorf("public package %s imports assembly or tooling dependency %s", name, dep)
 			}
@@ -110,7 +157,7 @@ func TestCoreDependencies(t *testing.T) {
 				// Cores may share the dependency-free typed-nil guard, and the
 				// two public sorters may share the sort-whitelist algorithm
 				// without importing an adapter.
-				if dep == module+"internal/isnil" || dep == module+"internal/sortspec" {
+				if dep == module+"internal/errdetail" || dep == module+"internal/isnil" || dep == module+"internal/sortspec" {
 					continue
 				}
 				// The prepared adapter binds protocol-independent bounded windows.

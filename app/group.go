@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -24,19 +25,19 @@ type NamedService struct {
 // to return so its owner can call Shutdown. Run alone does not drain siblings.
 // Child Shutdown and Close callbacks must cooperate with the Service contract.
 type Group struct {
-	members          []NamedService
-	mu               sync.Mutex
-	started, stopped bool
-	runDone          chan struct{}
-	first            chan error
-	runErrors        []error
-	runFinished      []bool
-	shutdownOnce     sync.Once
-	shutdownDone     chan struct{}
-	shutdownErrors   []error
-	shutdownFinished []bool
-	closeOnce        []sync.Once
-	closeErrors      []error
+	members                    []NamedService
+	mu                         sync.Mutex
+	reserved, started, stopped bool
+	runDone                    chan struct{}
+	first                      chan error
+	runErrors                  []error
+	runFinished                []bool
+	shutdownOnce               sync.Once
+	shutdownDone               chan struct{}
+	shutdownErrors             []error
+	shutdownFinished           []bool
+	closeOnce                  []sync.Once
+	closeErrors                []error
 }
 
 // NewGroup validates and copies uniquely named services. It may start empty so
@@ -50,12 +51,19 @@ func NewGroup(members ...NamedService) (*Group, error) {
 	return g, nil
 }
 
+// Pointer identity distinguishes instances. Distinct zero-sized objects
+// may share an address, and service values need not be comparable.
+func hasIdentity(s Service) bool {
+	t := reflect.TypeOf(s)
+	return t.Kind() == reflect.Pointer && t.Elem().Size() > 0
+}
+
 func validateGroupMembers(existing, members []NamedService) error {
 	names := make(map[string]bool, len(existing)+len(members))
-	children := make(map[*Group]string)
+	instances := make(map[Service]string)
 	for _, m := range existing {
-		if child, ok := m.Service.(*Group); ok {
-			children[child] = m.Name
+		if hasIdentity(m.Service) {
+			instances[m.Service] = m.Name
 		}
 		names[m.Name] = true
 	}
@@ -66,11 +74,11 @@ func validateGroupMembers(existing, members []NamedService) error {
 		if isnil.Check(m.Service) {
 			return fmt.Errorf("app: service %q is required", m.Name)
 		}
-		if child, ok := m.Service.(*Group); ok {
-			if previous, exists := children[child]; exists {
-				return fmt.Errorf("app: child group %q already registered as %q", m.Name, previous)
+		if hasIdentity(m.Service) {
+			if previous, exists := instances[m.Service]; exists {
+				return fmt.Errorf("app: service %q already registered as %q", m.Name, previous)
 			}
-			children[child] = m.Name
+			instances[m.Service] = m.Name
 		}
 		names[m.Name] = true
 	}
@@ -90,7 +98,7 @@ func (g *Group) Add(members ...NamedService) error {
 	if g.runDone == nil {
 		return errGroupNotConstructed
 	}
-	if g.started || g.stopped {
+	if g.reserved || g.started || g.stopped {
 		return errors.New("app: group registration is closed")
 	}
 	if err := validateGroupMembers(g.members, members); err != nil {
@@ -115,28 +123,77 @@ func (g *Group) Add(members ...NamedService) error {
 // Run starts every member and returns its first exit. A nil early exit is an
 // error because each member is critical. Later errors are retained by Shutdown.
 func (g *Group) Run() error {
-	if g.runDone == nil {
-		return errGroupNotConstructed
+	if err := g.reserveTree(); err != nil {
+		return err
 	}
+	return g.runReserved()
+}
+
+// Freeze registration one node at a time before launching any worker. Never
+// hold two group mutexes, even if two callers start overlapping graphs.
+func (g *Group) reserveTree() error {
+	type node struct {
+		group *Group
+		path  string
+	}
+	queue := []node{{g, "root"}}
+	paths := map[Service]string{g: "root"}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		current := n.group
+		current.mu.Lock()
+		if current.runDone == nil {
+			current.mu.Unlock()
+			return errGroupNotConstructed
+		}
+		if current.reserved {
+			current.mu.Unlock()
+			return fmt.Errorf("app: %s: group Run may only be called once", n.path)
+		}
+		current.reserved = true
+		stopped := current.stopped
+		members := current.members
+		current.mu.Unlock()
+		if stopped {
+			continue
+		}
+		if len(members) == 0 {
+			return fmt.Errorf("app: %s: group requires services before Run", n.path)
+		}
+		for _, m := range members {
+			if !hasIdentity(m.Service) {
+				continue
+			}
+			path := n.path + "/" + m.Name
+			if first, ok := paths[m.Service]; ok {
+				return fmt.Errorf("app: service has multiple owners: %s and %s", first, path)
+			}
+			paths[m.Service] = path
+			if child, ok := m.Service.(*Group); ok {
+				queue = append(queue, node{child, path})
+			}
+		}
+	}
+	return nil
+}
+
+func (g *Group) runReserved() error {
 	g.mu.Lock()
-	if g.started {
-		g.mu.Unlock()
-		return errors.New("app: group Run may only be called once")
-	}
 	g.started = true
 	if g.stopped {
 		g.mu.Unlock()
 		return nil
 	}
-	if len(g.members) == 0 {
-		close(g.runDone)
-		g.mu.Unlock()
-		return errors.New("app: group requires services before Run")
-	}
+
 	var wg sync.WaitGroup
 	for i, m := range g.members {
 		wg.Go(func() {
-			err := runSafely(m.Service.Run)
+			run := m.Service.Run
+			if child, ok := m.Service.(*Group); ok {
+				run = child.runReserved
+			}
+			err := runSafely(run)
 			g.mu.Lock()
 			if err != nil {
 				err = fmt.Errorf("app: run %s: %w", m.Name, err)
@@ -185,38 +242,60 @@ func (g *Group) Shutdown(ctx context.Context) error {
 	return errors.Join(g.waitForDrain(ctx), g.diagnostics(nil))
 }
 
-func (g *Group) waitForDrain(ctx context.Context) error {
-	// A per-waiter traversal keeps shutdown workers independent. Simultaneous
-	// roots in a cycle never wait on one another's shutdownOnce.
-	seen := map[*Group]bool{}
+type stopNode struct {
+	group  *Group
+	leaves []int
+}
+
+// Shutdown and Close use the same breadth-first ownership order, including
+// when a malformed graph is unwound before any worker has started.
+func (g *Group) stopPlan() []stopNode {
+	seen := map[Service]bool{g: true}
 	queue := []*Group{g}
-	var waits []<-chan struct{}
-	var errs []error
+	var plan []stopNode
 	for len(queue) > 0 {
 		group := queue[0]
 		queue = queue[1:]
-		if seen[group] {
-			continue
+		group.stop()
+		node := stopNode{group: group}
+		for i, m := range group.members {
+			if hasIdentity(m.Service) {
+				if seen[m.Service] {
+					continue
+				}
+				seen[m.Service] = true
+			}
+			if child, ok := m.Service.(*Group); ok {
+				queue = append(queue, child)
+			} else {
+				node.leaves = append(node.leaves, i)
+			}
 		}
-		seen[group] = true
+		plan = append(plan, node)
+	}
+	return plan
+}
+
+func (g *Group) waitForDrain(ctx context.Context) error {
+	var waits []<-chan struct{}
+	var errs []error
+	for _, node := range g.stopPlan() {
+		group := node.group
 		if group.runDone == nil {
 			errs = append(errs, errGroupNotConstructed)
 			continue
 		}
-		group.stop()
 		group.shutdownOnce.Do(func() {
 			var wg sync.WaitGroup
-			for i, m := range group.members {
-				if _, ok := m.Service.(*Group); ok {
-					continue
-				}
+			for _, i := range node.leaves {
+				m := group.members[i]
 				wg.Go(func() {
 					err := runSafely(func() error { return drainService(ctx, m.Service) })
 					if err != nil {
 						group.mu.Lock()
 						group.shutdownErrors[i] = fmt.Errorf("app: shutdown %s: %w", m.Name, err)
 						group.mu.Unlock()
-						group.forceMember(i)
+						group.closeMember(i)
 					}
 					group.mu.Lock()
 					group.shutdownFinished[i] = true
@@ -225,11 +304,6 @@ func (g *Group) waitForDrain(ctx context.Context) error {
 			}
 			go func() { wg.Wait(); close(group.shutdownDone) }()
 		})
-		for _, m := range group.members {
-			if nested, ok := m.Service.(*Group); ok {
-				queue = append(queue, nested)
-			}
-		}
 		waits = append(waits, group.shutdownDone, group.runDone)
 	}
 	for _, done := range waits {
@@ -284,41 +358,21 @@ func (g *Group) collectDiagnostics(reportedRunErr error, seen map[*Group]bool, o
 }
 
 // On budget exhaustion, only members that still have work in flight need Close.
-func (g *Group) closePending() {
+func (g *Group) closePending() { g.closeMembers(true) }
+
+func (g *Group) closeMembers(pendingOnly bool) {
 	var wg sync.WaitGroup
-	g.closeMembers(&wg, make(map[*Group]bool), true)
+	for _, node := range g.stopPlan() {
+		group := node.group
+		group.mu.Lock()
+		for _, i := range node.leaves {
+			if !pendingOnly || !group.runFinished[i] || !group.shutdownFinished[i] {
+				wg.Go(func() { group.closeMember(i) })
+			}
+		}
+		group.mu.Unlock()
+	}
 	wg.Wait()
-}
-
-func (g *Group) closeMembers(wg *sync.WaitGroup, seen map[*Group]bool, pendingOnly bool) {
-	if seen[g] {
-		return
-	}
-	seen[g] = true
-	g.stop()
-	g.mu.Lock()
-	var pending []int
-	for i := range g.members {
-		if !pendingOnly || !g.runFinished[i] || !g.shutdownFinished[i] {
-			pending = append(pending, i)
-		}
-	}
-	g.mu.Unlock()
-	for _, i := range pending {
-		if child, ok := g.members[i].Service.(*Group); ok {
-			child.closeMembers(wg, seen, pendingOnly)
-		} else {
-			wg.Go(func() { g.closeMember(i) })
-		}
-	}
-}
-
-func (g *Group) forceMember(i int) {
-	if child, ok := g.members[i].Service.(*Group); ok {
-		child.closePending()
-		return
-	}
-	g.closeMember(i)
 }
 
 // Close calls each child's immediate Close at most once and caches all errors,
@@ -328,9 +382,7 @@ func (g *Group) Close() error {
 	if g.runDone == nil {
 		return errGroupNotConstructed
 	}
-	var wg sync.WaitGroup
-	g.closeMembers(&wg, make(map[*Group]bool), false)
-	wg.Wait()
+	g.closeMembers(false)
 	return g.collectDiagnostics(nil, make(map[*Group]bool), true)
 }
 

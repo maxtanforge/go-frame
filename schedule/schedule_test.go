@@ -166,6 +166,8 @@ func TestTimeoutAndPanicEvents(t *testing.T) {
 		require.ErrorIs(t, terminal["timeout"].Err, context.DeadlineExceeded)
 		require.EqualValues(t, 5, terminal["timeout"].DurationMS)
 		require.ErrorIs(t, terminal["panic"].Err, cause)
+		var boundary *app.PanicError
+		require.ErrorAs(t, terminal["panic"].Err, &boundary)
 		var panicErr *PanicError
 		require.ErrorAs(t, terminal["panic"].Err, &panicErr)
 		require.NotEmpty(t, panicErr.Stack())

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"sync"
 )
 
@@ -117,19 +118,4 @@ func (t *Task) Close() error {
 
 // pureCancellation intentionally does not use errors.Is: a matching leaf in a
 // joined error or PanicError must not erase the rest of the diagnostic.
-func pureCancellation(err error) bool {
-	for err != nil {
-		if _, ok := err.(*PanicError); ok { //nolint:errorlint // 手动逐层解包,逐层类型匹配即预期语义
-			return false
-		}
-		if err == context.Canceled { //nolint:errorlint // 手动逐层解包,逐层哨兵匹配即预期语义
-			return true
-		}
-		wrapped, ok := err.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		err = wrapped.Unwrap()
-	}
-	return false
-}
+func pureCancellation(err error) bool { return errdetail.Only(err, context.Canceled) }

@@ -53,3 +53,5 @@ check := health.Check{
     Optional: true,
 }
 ```
+
+排空状态优先返回 `draining`。其他状态下缺少上下文会返回 `unavailable`，在 Failures 中标记 context，不启动探针。

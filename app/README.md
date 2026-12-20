@@ -92,7 +92,7 @@ Add them before returning. Run on a still-empty group fails immediately and
 leaves Shutdown/Close safe to call. This removes the need for a custom lazy
 service wrapper or a preconstructed outer HTTP router.
 
-同一父组重复注册同一个子组时，`NewGroup` 和 `Add` 返回包含两个成员名称的错误，整批注册保持原子性。
+同组重复注册同一非零大小的服务指针时，`NewGroup` 和 `Add` 返回包含两个名称的错误，整批注册保持原子性。`Run` 在启动任何服务前冻结注册并检查整棵树。共享子组、循环、空子组和跨分支重复服务都会导致启动失败。失败后按正常流程清理并重新构造。框架无法凭值判断不同包装器是否借用同一资源，调用方需保证单一所有者。
 
 A zero `Group` or `Task` carries no lifecycle state: `Run`, `Shutdown` and
 `Close` return an error instead of panicking, so construct them with `NewGroup`
@@ -192,8 +192,12 @@ Task 停机后仅将直接取消或单条 `Unwrap() error` 链最终指向
 `context.Canceled` 的错误视为正常完成。复合错误（包括只有取消的 errors.Join）
 和 `PanicError` 始终保留，避免吞掉清理失败与 panic 栈；自定义 Is 匹配不用于此归一化。
 
-服务组共享同一个子组时，每轮收集关闭或排空错误只遍历该子组一次。错误路径采用首次到达的成员名，重复调用 Close 仍能取得缓存的错误。
+对尚未启动或装配失败的图，Shutdown 和 Close 仍可处理环与共享子组。同一根组下按广度优先顺序为服务指针选择一次清理路径。错误路径采用首次到达的成员名，重复调用 Close 仍能取得缓存的错误。
 
 ## 业务模块装配
 
 `app.RegisterModules` 先检查每个 `Module.Hook` 的名称和 DependsOn 依赖，按依赖顺序调用 Register，返回可直接交给 `app.New` 的 hooks。仅声明路由时只需 Hook.Name 和 Register。注册步骤只修改新建的装配对象，失败后丢弃未完成的对象。需要释放的资源在 Start 获取、Stop 释放，以沿用启动回滚和逆序关闭。见 [portal](../examples/portal/main.go)。
+
+## 服务组的实际组合
+
+[配置热加载示例](../examples/configured/main.go) 在根组下挂载 HTTP 服务和 workers 子组，子组拥有配置监听任务。子组可以作为单元复用启停逻辑，每个实例只能有一个所有者。只有一个后台任务并且没有单独分组需求时，直接注册到根组即可。

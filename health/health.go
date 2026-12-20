@@ -3,7 +3,9 @@ package health
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -95,6 +97,9 @@ type result struct {
 func (c *Checker) Readiness(parent context.Context) Report {
 	if !c.ready.Load() {
 		return Report{Status: "draining"}
+	}
+	if parent == nil {
+		return Report{Status: "unavailable", Failures: []Failure{{Name: "context", Err: errors.New("health: readiness context is required")}}}
 	}
 	ctx, cancel := context.WithTimeout(parent, c.timeout)
 	defer cancel()
@@ -216,11 +221,5 @@ func probe(ctx context.Context, f func(context.Context) error) (err error) {
 // absolute deadline as well as Err so a late successful callback cannot be
 // advertised as healthy during that cancellation-publication window.
 func probeContextError(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-		return context.DeadlineExceeded
-	}
-	return nil
+	return errdetail.ContextError(ctx)
 }

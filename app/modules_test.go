@@ -31,3 +31,13 @@ func TestRegisterModules(t *testing.T) {
 	_, err = app.RegisterModules(store)
 	require.Error(t, err)
 }
+
+func TestCycleIdentifiesDependencies(t *testing.T) {
+	module := func(name, dep string) app.Module {
+		return app.Module{Hook: app.Hook{Name: name, DependsOn: []string{dep}}, Register: func() error { return nil }}
+	}
+	_, err := app.RegisterModules(module("blocked", "db"), module("db", "cache"), module("cache", "db"))
+	require.ErrorContains(t, err, "db")
+	require.ErrorContains(t, err, "cache")
+	require.NotContains(t, err.Error(), "blocked")
+}

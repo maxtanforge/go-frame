@@ -1,38 +1,28 @@
 package app
 
-import (
-	"fmt"
-	"runtime/debug"
-)
+import "github.com/maxtanforge/go-frame/internal/errdetail"
 
 // PanicError retains a panic recovered at an App/Group Run/Shutdown/Close,
 // Task, Hook, Cleanup, or OnShutdown boundary. Use
 // errors.As to obtain the diagnostic through service names and joined errors.
 // Stack and Value may contain application data; choose an appropriate log sink.
-type PanicError struct {
-	value any
-	stack []byte
-}
+type PanicError errdetail.PanicError
 
-// Error reports the panic value without automatically including the stack.
-func (e *PanicError) Error() string { return fmt.Sprintf("panic: %v", e.value) }
+func (e *PanicError) Error() string { return (*errdetail.PanicError)(e).Error() }
 
-// Value returns the original panic value. Treat any referenced data as read-only.
-func (e *PanicError) Value() any { return e.value }
+// Value returns the recovered value.
+func (e *PanicError) Value() any { return (*errdetail.PanicError)(e).Value() }
 
-// Stack returns a copy of the stack captured at recovery, including the panic site.
-func (e *PanicError) Stack() []byte { return append([]byte(nil), e.stack...) }
+// Stack returns a copy of the diagnostic stack.
+func (e *PanicError) Stack() []byte { return (*errdetail.PanicError)(e).Stack() }
 
-// Unwrap preserves errors.Is when the recovered value implements error.
-func (e *PanicError) Unwrap() error {
-	cause, _ := e.value.(error)
-	return cause
-}
+// Unwrap retains a panic value implementing error.
+func (e *PanicError) Unwrap() error { return (*errdetail.PanicError)(e).Unwrap() }
 
 func runSafely(run func() error) (err error) {
 	defer func() {
 		if value := recover(); value != nil {
-			err = &PanicError{value: value, stack: debug.Stack()}
+			err = (*PanicError)(errdetail.Capture(value))
 		}
 	}()
 	return run()
