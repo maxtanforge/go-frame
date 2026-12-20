@@ -45,3 +45,11 @@ validated on the target platform.
 
 Child output goes directly to the supplied stdout/stderr (terminal by default).
 No shell evaluates user flags or application arguments.
+
+## 按需生成业务模块
+
+从框架根目录执行 `go run ./cmd/frame module --dir ../myservice orders`。目标必须已有 go.mod，名称以小写字母开头，仅含小写英文字母或数字。生成 internal/orders 下的 router.go、handler.go、model/dto.go、model/vo.go 和路由测试。
+
+实现 Service 后显式调用 Register。生成的组要求认证，不自动注册、不写数据库、不修改 go.mod。已存在的模块目录会报错。若写入过程中出现磁盘错误，检查并处理新建目录中的部分文件后再运行。
+
+脚手架包含创建、详情、更新、删除和列表五条路由。列表 DTO 嵌入 pagination.Input，Service.List 接收已验证的 Window，Handler 使用 Map 输出公开 VO。生成的测试覆盖路由认证声明、正常分页和非法大小。

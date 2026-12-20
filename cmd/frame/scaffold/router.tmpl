@@ -1,0 +1,7 @@
+// Package @name@ binds routes to application use cases.
+package @name@
+import ("errors";"github.com/maxtanforge/go-frame/http/endpoint")
+func Register(parent *endpoint.Group,service Service)error{
+ if parent==nil||service==nil{return errors.New("@name@: group and service required")}
+ return parent.Group("/@name@").RequireAuth().Bind(&Handler{service:service})
+}

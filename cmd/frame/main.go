@@ -26,6 +26,13 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "module" {
+		if err := generateModule(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "frame module:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) < 2 || os.Args[1] != "dev" {
 		_ = printUsage(os.Stderr)
 		os.Exit(2)
@@ -50,7 +57,7 @@ func main() {
 }
 
 func printUsage(w io.Writer) error {
-	_, err := fmt.Fprintln(w, "usage: frame dev [--dir directory] [--package package] [--interval 500ms] [--debounce 300ms] [--stop-timeout 12s] [-- app arguments]")
+	_, err := fmt.Fprintln(w, "usage: frame dev [--dir directory] [--package package] [--interval 500ms] [--debounce 300ms] [--stop-timeout 12s] [-- app arguments]\n       frame module [--dir service] name")
 	return err
 }
 func parseDev(args []string) (dev.Options, error) {

@@ -1,0 +1,28 @@
+// Package model describes transport data for @name@.
+package model
+import (
+"github.com/maxtanforge/go-frame/http/router"
+"github.com/maxtanforge/go-frame/pagination"
+)
+type CreateReq struct{
+ router.Meta `method:"POST" path:"/create" operationId:"@name@.create"`
+ Name string `json:"name" input:"trim" v:"required"`
+}
+type DetailReq struct{
+ router.Meta `method:"GET" path:"/{id}" operationId:"@name@.detail"`
+ ID string `path:"id" v:"required"`
+}
+type UpdateReq struct{
+ router.Meta `method:"PUT" path:"/{id}" operationId:"@name@.update" status:"204"`
+ ID string `path:"id" v:"required"`
+ Body struct{ Name string `json:"name" input:"trim" v:"required"` }
+}
+type DeleteReq struct{
+ router.Meta `method:"DELETE" path:"/{id}" operationId:"@name@.delete" status:"204"`
+ ID string `path:"id" v:"required"`
+}
+
+type ListReq struct {
+ router.Meta `method:"GET" path:"/list" operationId:"@name@.list"`
+ pagination.Input
+}

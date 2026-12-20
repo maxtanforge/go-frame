@@ -1,0 +1,27 @@
+package @name@
+import("context";"github.com/maxtanforge/go-frame/pagination";"@module@/internal/@name@/model")
+
+type Item struct{ID,Name string}
+type Service interface{
+ List(ctx context.Context,window pagination.Window)(pagination.Page[Item],error)
+ Create(ctx context.Context,name string)(string,error)
+ Name(ctx context.Context,id string)(string,error)
+ Update(ctx context.Context,id,name string)error
+ Delete(ctx context.Context,id string)error
+}
+type Handler struct{service Service}
+func(h *Handler)Create(ctx context.Context,in *model.CreateReq)(string,error){return h.service.Create(ctx,in.Name)}
+func(h *Handler)Detail(ctx context.Context,in *model.DetailReq)(model.DetailVO,error){
+ name,err:=h.service.Name(ctx,in.ID)
+ return model.DetailVO{ID:in.ID,Name:name},err
+}
+func(h *Handler)Update(ctx context.Context,in *model.UpdateReq)error{return h.service.Update(ctx,in.ID,in.Body.Name)}
+func(h *Handler)Delete(ctx context.Context,in *model.DeleteReq)error{return h.service.Delete(ctx,in.ID)}
+
+func(h *Handler)List(ctx context.Context,in *model.ListReq)(pagination.Page[model.DetailVO],error){
+ window,err:=in.Window()
+ if err!=nil{return pagination.Page[model.DetailVO]{},err}
+ page,err:=h.service.List(ctx,window)
+ if err!=nil{return pagination.Page[model.DetailVO]{},err}
+ return pagination.Map(page,func(row Item)(model.DetailVO,error){return model.DetailVO{ID:row.ID,Name:row.Name},nil})
+}

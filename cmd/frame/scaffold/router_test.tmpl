@@ -1,0 +1,31 @@
+package @name@
+import("testing";"context";"net/http/httptest";"strings";"github.com/maxtanforge/go-frame/pagination";"github.com/maxtanforge/go-frame/http/endpoint")
+type stub struct{Service}
+func(stub)List(_ context.Context,window pagination.Window)(pagination.Page[Item],error){
+ return pagination.NewPage([]Item{{ID:"42",Name:"example"}},window,21)
+}
+func TestRoutes(t *testing.T){
+ g:=endpoint.NewGroup("/api")
+ if err:=Register(g,stub{});err!=nil{t.Fatal(err)}
+ group,err:=g.Build()
+ if err!=nil{t.Fatal(err)}
+ if len(group.Routes)!=5{t.Fatal("expected five routes")}
+ for _,r:=range group.Routes{if !r.RequireAuth||r.Contract==nil{t.Fatal(r.Path)}}
+}
+
+func TestList(t *testing.T){
+ g:=endpoint.NewGroup("/api")
+ if err:=Register(g,stub{});err!=nil{t.Fatal(err)}
+ group,err:=g.Build()
+ if err!=nil{t.Fatal(err)}
+ for _,route:=range group.Routes{
+ if route.Contract.OperationID!="@name@.list"{continue}
+ for _,tc:=range []struct{query string;status int}{{"?current=2",200},{"?size=0",400}}{
+ w:=httptest.NewRecorder()
+ route.Handler.ServeHTTP(w,httptest.NewRequest("GET",route.Path+tc.query,nil))
+ if w.Code!=tc.status || w.Code==200 && (!strings.Contains(w.Body.String(),`"current":2`)|| !strings.Contains(w.Body.String(),`"id":"42"`)){t.Fatal(w.Code,w.Body.String())}
+ }
+ return
+ }
+ t.Fatal("missing list route")
+}
