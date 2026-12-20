@@ -9,7 +9,8 @@ import (
 
 type wroteTracker struct {
 	http.ResponseWriter
-	wrote bool
+	wrote  bool
+	status int
 }
 
 func (t *wroteTracker) WriteHeader(code int) {
@@ -19,9 +20,16 @@ func (t *wroteTracker) WriteHeader(code int) {
 	t.ResponseWriter.WriteHeader(code)
 	if code >= 200 || code == http.StatusSwitchingProtocols {
 		t.wrote = true
+		t.status = code
 	}
 }
-func (t *wroteTracker) Write(b []byte) (int, error) { t.wrote = true; return t.ResponseWriter.Write(b) }
+func (t *wroteTracker) Write(b []byte) (int, error) {
+	if !t.wrote {
+		t.status = http.StatusOK
+	}
+	t.wrote = true
+	return t.ResponseWriter.Write(b)
+}
 
 // Flush implements http.Flusher, whose signature cannot report errors. Use
 // http.NewResponseController(w).Flush() when the caller needs the flush error.
@@ -31,6 +39,9 @@ func (t *wroteTracker) Flush() { _ = t.FlushError() }
 func (t *wroteTracker) FlushError() error {
 	err := http.NewResponseController(t.ResponseWriter).Flush()
 	if !errors.Is(err, http.ErrNotSupported) {
+		if !t.wrote {
+			t.status = http.StatusOK
+		}
 		t.wrote = true
 	}
 	return err

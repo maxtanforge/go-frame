@@ -52,6 +52,7 @@ func Adapter(h Handler) http.HandlerFunc {
 		data, err := h(rw, r)
 		if rw.wrote {
 			if err != nil {
+				note(r.Context(), "stream", err)
 				logError(r.Context(), "handler error after write", err)
 			}
 			return
@@ -80,6 +81,7 @@ func Recoverer(next http.Handler) http.Handler {
 				if rec == http.ErrAbortHandler { //nolint:errorlint // panic 载荷身份比较,中止协议为精确匹配
 					panic(rec)
 				}
+				note(r.Context(), "panic", errors.New("request panic"))
 				logger.FromContext(r.Context()).ErrorContext(r.Context(), "panic recovered", "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 				if rw.wrote {
 					panic(http.ErrAbortHandler)
@@ -104,7 +106,9 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, err error, logCause bool) {
-	if rw, ok := w.(*wroteTracker); ok && rw.wrote {
+	f := current(r.Context())
+	if rw, ok := w.(*wroteTracker); ok && rw.wrote || f != nil && f.writer.wrote {
+		note(r.Context(), "after_write", err)
 		if err != nil && logCause {
 			logError(r.Context(), "error after write", err)
 		}
@@ -114,6 +118,12 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, logCause bool
 	// Only request cancellation means the client can no longer receive a
 	// response. Cancellation of a child operation must not turn into empty 200.
 	contextErr := requestContextError(ctx)
+	if contextErr != nil {
+		note(ctx, "context", contextErr)
+	} else {
+		note(ctx, "handler", err)
+		err = applyPolicy(ctx, err)
+	}
 	if errors.Is(contextErr, context.Canceled) {
 		if logCause {
 			if err != nil {
@@ -235,6 +245,7 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, env Envelope)
 	ctx := r.Context()
 	payload, err := json.Marshal(env)
 	if err != nil {
+		note(ctx, "marshal", err)
 		logError(ctx, "response marshal failed", err)
 		status = 500
 		// The fallback has nil Data and only built-in scalar fields, so JSON
@@ -254,8 +265,15 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, env Envelope)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Del("Content-Length")
+	if f := current(ctx); f != nil && status >= 400 {
+		f.event.Code = env.Code
+		if status != env.Code && status == 504 && contextErr != nil {
+			f.event.Code = status
+		}
+	}
 	w.WriteHeader(status)
 	if _, err = w.Write(payload); err != nil {
+		note(ctx, "write", err)
 		logError(ctx, "response write failed", err)
 	}
 }

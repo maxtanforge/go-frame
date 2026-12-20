@@ -55,3 +55,9 @@ HTTP 边界统一使用 `httperror.Error`。
 请求取消、deadline 和显式公开错误的优先级仍按上面的契约执行。
 
 响应映射与序列化失败的处理见[输入输出与失败契约](../../docs/architecture.md#输入输出与失败契约)。
+
+## 错误策略与流式下载
+
+在 router.Options.Errors 配置 `ErrorPolicy`。MapError 将业务错误转成带公开提示的 httperror.Error，业务码由调用方定义。已分类的绑定、认证、上下文错误走原有处理。OnError 在请求结束时观察一次终态，包含 HTTP 状态、业务码、阶段、接口标识、trace ID 与内部原因。直接写出的错误状态也会触发观察，但可能没有 Go 错误。
+
+`WriteFile` 接管 File.Body，取消时 Close 必须能打断 Read。首次读取失败可返回标准错误。开始发送后只记录失败，不追加 JSON。名称使用文件名，不允许路径。示例见 [portal](../../examples/portal/main.go)。
