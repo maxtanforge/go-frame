@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/maxtanforge/go-frame/database"
+	"github.com/maxtanforge/go-frame/database/sqllog"
 )
 
 // SQLRepository uses explicit executors for reads and writes. This example uses
@@ -29,5 +30,11 @@ type SQLTransactions struct{ DB *database.DB }
 
 // WithTx adapts the SQL transaction to this consumer's transaction contract.
 func (s SQLTransactions) WithTx(ctx context.Context, opts *sql.TxOptions, fn func(database.Executor) error) error {
-	return s.DB.WithTx(ctx, opts, func(tx *sql.Tx) error { return fn(tx) })
+	return s.DB.WithTx(ctx, opts, func(tx *sql.Tx) error {
+		exec, err := sqllog.New(tx, sqllog.Options{})
+		if err != nil {
+			return err
+		}
+		return fn(exec)
+	})
 }
