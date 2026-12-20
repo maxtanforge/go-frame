@@ -78,3 +78,13 @@ if err != nil { return err }
 handler, err := binding.Query(callback)
 if err != nil { return err }
 ```
+
+## 与声明路由共用校验
+
+`ValidateDecoded` 将 Schema 的字段状态、绑定错误与预编译规则组合。常规业务直接选用现有强类型适配器或 [endpoint](../endpoint/README.md)。校验工作量超限返回 400，传输体积超限保留 413。
+
+## 临时文件托管
+
+`binding.WithStagedFiles(w, r, decoder, privateDir, save)` 使用 PrepareMultipart 编译的规则。按流写入应用提供的私有目录，完整请求与 DTO 通过校验后才调用 save。`StagedFile` 的 Path 由服务端生成，Filename 和 MediaType 来自客户端，不可直接用于目标路径或信任判定。
+
+save 在返回前完成内容检查与持久化。所有临时文件在调用结束时清理，包含读取异常、超限、取消和 panic 路径。清理失败与原错误合并。持久化成功后的清理错误不能视为业务未提交。对象存储等自定义适配可以继续使用 `MultipartDecoder.Decode`。见[上传示例](../../examples/protocols/upload.go)。

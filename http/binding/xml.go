@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/validation"
@@ -99,9 +98,6 @@ func (d *XMLDecoder[T]) Decode(w http.ResponseWriter, r *http.Request) (T, error
 	err = d.rules.Validate(&out, nil)
 	if e := r.Context().Err(); e != nil {
 		return out, e
-	}
-	if errors.Is(err, tags.ErrLimit) {
-		return out, &httperror.Error{Status: 413, Message: "请求参数过多", Err: err}
 	}
 	return out, customValidationError(err)
 }

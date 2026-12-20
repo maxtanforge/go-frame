@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+
+	"github.com/maxtanforge/go-frame/http/binding"
 )
 
 type panicUploadReader struct{ prefix []byte }
@@ -23,7 +25,7 @@ func (r *panicUploadReader) Read(p []byte) (int, error) {
 
 func TestUploadClosesAndRemovesStagingAfterReaderPanic(t *testing.T) {
 	dir := t.TempDir()
-	h, err := NewUploadHandler(dir, func(context.Context, UploadInput, []StagedFile) (any, error) {
+	h, err := NewUploadHandler(dir, func(context.Context, UploadInput, []binding.StagedFile) (any, error) {
 		t.Fatal("save called for incomplete upload")
 		return nil, nil
 	})
@@ -50,15 +52,16 @@ func TestUploadCleanupAndValidation(t *testing.T) {
 	for _, valid := range []bool{false, true} {
 		dir := t.TempDir()
 		called := false
-		h, e := NewUploadHandler(dir, func(_ context.Context, in UploadInput, files []StagedFile) (any, error) {
+		h, e := NewUploadHandler(dir, func(_ context.Context, in UploadInput, files []binding.StagedFile) (any, error) {
 			called = true
 			if in.Title != "report" || len(files) != 1 {
 				t.Fatalf("%+v %v", in, files)
 			}
 			raw, e := os.ReadFile(files[0].Path)
-			if e != nil || string(raw) != "data" {
+			if e != nil || string(raw) != "data" || files[0].Size != 4 || files[0].Field != "file" {
 				t.Fatalf("%q %v", raw, e)
 			}
+			files[0].Path = "" // Changing the public slice must not break cleanup.
 			return struct{ Saved bool }{true}, nil
 		})
 		if e != nil {

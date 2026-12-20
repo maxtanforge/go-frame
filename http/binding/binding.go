@@ -33,6 +33,7 @@ func mapCallbackError(ctx context.Context, err error, mapper func(error) error) 
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+	err = respond.Failure(ctx, "handler", err)
 	mapped := mapper(err)
 	if mapped == nil {
 		return err
@@ -119,44 +120,50 @@ func (d *decoder[T]) decode(w http.ResponseWriter, r *http.Request) (T, error) {
 }
 
 func (d *decoder[T]) validate(ctx context.Context, out T, states map[string]validation.FieldState, err error) (T, error) {
+	return out, ValidateDecoded(ctx, &out, states, err, d.input.Schema, d.rules)
+}
+
+// ValidateDecoded applies the same issue ordering, limits and custom
+// validation as static binding to a dynamically compiled request.
+func ValidateDecoded(ctx context.Context, out any, states map[string]validation.FieldState, err error, input *request.Schema, rules *tags.Prepared) error {
+	if input == nil || rules == nil {
+		return validation.ErrSchema
+	}
 	bound, isBound := err.(*validation.Errors) //nolint:errorlint // 输入来自框架解码器,不含业务包装
 	if err != nil && (!isBound || errors.Is(err, validation.ErrSchema)) {
-		return out, err
+		return err
 	}
 	issues := []validation.Issue{}
 	if bound != nil {
 		issues = append(issues, bound.Issues()...)
 	}
-	fieldErr, customErr := d.rules.Collect(&out, states)
+	fieldErr, customErr := rules.Collect(out, states)
 	if err := ctx.Err(); err != nil {
-		return out, err
+		return err
 	}
 	err = fieldErr
-	if errors.Is(err, tags.ErrLimit) {
-		return out, &httperror.Error{Status: 413, Message: "请求参数过多", Err: err}
-	}
 	checked, isChecked := err.(*validation.Errors) //nolint:errorlint // 同上:框架解码器输出
 	if err != nil && (!isChecked || errors.Is(err, validation.ErrSchema)) {
-		return out, err
+		return err
 	}
 	if checked != nil {
 		issues = append(issues, checked.Issues()...)
 	}
-	issues = d.input.OrderIssues(issues)
+	issues = input.OrderIssues(issues)
 	custom, isCustom := customErr.(*validation.Errors) //nolint:errorlint // 同上:校验引擎输出
 	if customErr != nil && (!isCustom || errors.Is(customErr, validation.ErrSchema)) {
-		return out, customValidationError(customErr)
+		return customValidationError(customErr)
 	}
 	if custom != nil {
 		issues = append(issues, custom.Issues()...)
 	}
 	if err := ctx.Err(); err != nil {
-		return out, err
+		return err
 	}
 	if len(issues) > 0 {
-		return out, validation.NewErrors(issues...)
+		return validation.NewErrors(issues...)
 	}
-	return out, nil
+	return nil
 }
 func prepare[Req, Res any](source request.Source, handler func(context.Context, *Req) (*Res, error), options ...Options) (http.Handler, error) {
 	if handler == nil {
