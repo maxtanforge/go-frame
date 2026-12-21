@@ -22,6 +22,36 @@ type reportQuery struct {
 	Month *int `query:"month"`
 }
 
+func TestReportHistory(t *testing.T) {
+	type history struct {
+		router.Meta `method:"GET" path:"/{id}/history" operationId:"report.history"`
+		ID          int64     `path:"id" v:"gte=1" label:"报表编号"`
+		Since       time.Time `query:"since" input:"time=date" d:"2026-01-01"`
+	}
+	g := endpoint.NewGroup("/reports")
+	require.NoError(t, g.Bind(func(_ context.Context, q *history) (string, error) {
+		return q.Since.Format(time.DateOnly), nil
+	}))
+	group, err := g.Build()
+	require.NoError(t, err)
+	api, err := router.NewDeclared(nil, router.DeclaredOptions{Groups: []router.Group{group}})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		path   string
+		status int
+		want   string
+	}{
+		{"1/history", 200, "2026-01-01"},
+		{"1/history?since=2026-02-01", 200, "2026-02-01"},
+		{"0/history?since=bad", 400, "报表编号"},
+	} {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest("GET", "/reports/v1/"+tc.path, nil))
+		require.Equal(t, tc.status, w.Code)
+		require.Contains(t, w.Body.String(), tc.want)
+	}
+}
+
 func (q *reportQuery) Validate(c *validation.Context) {
 	if c.Invalid("Month") {
 		return

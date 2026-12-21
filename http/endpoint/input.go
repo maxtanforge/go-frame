@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -190,6 +191,7 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, erro
 func (d *decoder) decode(w http.ResponseWriter, r *http.Request) (any, error) {
 	out := reflect.New(d.typ)
 	var states map[string]validation.FieldState
+	var pathIssues *validation.Errors
 	if d.path != nil {
 		params := map[string]string{}
 		for _, key := range d.keys {
@@ -199,7 +201,11 @@ func (d *decoder) decode(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		fields, err := d.path.DecodeInto(w, r, params, out.Interface())
 		if err != nil {
-			return nil, err
+			var ok bool
+			pathIssues, ok = err.(*validation.Errors) //nolint:errorlint // Collect direct decoder issues only.
+			if d.main == nil || !ok || errors.Is(err, validation.ErrSchema) {
+				return nil, err
+			}
 		}
 		states = fields
 	}
@@ -224,8 +230,40 @@ func (d *decoder) decode(w http.ResponseWriter, r *http.Request) (any, error) {
 			maps.Copy(states, fields)
 		}
 	}
-	if err := binding.ValidateDecoded(r.Context(), out.Interface(), states, bindErr, schema, d.rules); err != nil {
+	err := binding.ValidateDecoded(r.Context(), out.Interface(), states, bindErr, schema, d.rules)
+	if d.path != nil && d.main != nil && (pathIssues != nil || err != nil) {
+		err = d.orderIssues(pathIssues, err)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return out.Interface(), nil
+}
+
+// Only a direct issue collection is safe to merge. Hard errors and wrapped
+// diagnostics retain their original status and disclosure policy.
+func (d *decoder) orderIssues(pathIssues *validation.Errors, err error) error {
+	all, ok := err.(*validation.Errors) //nolint:errorlint // Never promote a wrapped cause to a public issue.
+	if err != nil && (!ok || errors.Is(err, validation.ErrSchema)) {
+		return err
+	}
+	paths := pathIssues.Issues()
+	other := all.Issues()
+	// Source names are disjoint by construction. Keep the main schema's
+	// field, array and custom issue ordering intact.
+	other = slices.DeleteFunc(other, func(issue validation.Issue) bool {
+		if len(issue.Path) == 0 {
+			return false
+		}
+		name, _ := issue.Path[0].(string)
+		if !slices.Contains(d.keys, name) {
+			return false
+		}
+		paths = append(paths, issue)
+		return true
+	})
+	if len(paths) == 0 {
+		return err
+	}
+	return validation.NewErrors(append(d.path.OrderIssues(paths), other...)...)
 }
