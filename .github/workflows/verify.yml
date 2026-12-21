@@ -60,6 +60,9 @@ jobs:
         run: sh scripts/verify-service.sh
       - name: Test independent consumers on a fresh runner
         run: go run ./scripts/consumer --repo . --mode workspace --network --race --budget 10m
+      - name: Check query allocations and record benchmark samples without race instrumentation
+        run: |
+          go test ./http/endpoint -run '^TestQueryHandlerAllocationBudget$' -bench '^BenchmarkQueryHandler$' -benchmem -benchtime=250ms -count=3 -v
       - name: Fuzz bounded request and configuration parsers
         run: |
           go test ./http/request -run '^$' -fuzz '^FuzzPreparedJSON$' -fuzztime 15s
