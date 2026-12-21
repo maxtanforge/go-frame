@@ -17,7 +17,8 @@ PostgreSQL 为默认推荐，驱动和连接地址由业务选择。业务只复
 
 | 目标 | 入口 | 组织方式 |
 | --- | --- | --- |
-| 配置与生命周期 | [configured](configured/main.go)、[transactions](transactions/README.md) | 配置组合与显式事务注入示例 |
+| 配置与生命周期 | [configured](configured/README.md) | 配置来源优先级、配置检查与重载 |
+| 跨模块事务与重放 | [transactions](transactions/README.md) | 商品和事件原子写入、订单结算、提交后通知及重放 |
 | SQL 仓储、分页与事务 | [records](records/README.md) | 业务服务与 SQL 适配；运行前按说明配置存储 |
 | Ent Schema 与生成客户端 | [ent](ent/README.md) | 保持 Ent 生成目录，业务工程可按功能抽出适配 |
 | 认证与观测 | [authenticated](authenticated/README.md)、[observability](observability/README.md) | 身份、路由政策与遥测装配 |
@@ -36,4 +37,4 @@ PostgreSQL 为默认推荐，驱动和连接地址由业务选择。业务只复
 
 ## 验证范围
 
-根目录 `go test ./... -count=1` 覆盖 examples 的测试与编译；templates/service 是嵌套独立 module，需通过 `scripts/verify-service.ps1` 或 `scripts/consumer` 单独验收。测试通过不表示真实数据库、Redis 或遥测服务已经连通。
+根目录 `go test ./... -count=1` 覆盖 examples 的测试与编译；templates/service 是嵌套独立 module，需通过 `scripts/verify-service.ps1` 或 `scripts/consumer` 单独验收。[SQLite 事务测试](transactions/README.md)也是独立模块。真实数据库与 Redis 需按[实库验收说明](../docs/integration-testing.md)单独验证。

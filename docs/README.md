@@ -21,24 +21,29 @@
 
 ## v0.3.0 接入
 
-| 升级时检查 | 推荐操作 |
-|---|---|
-| 工具链 | 使用根模块声明的 Go 1.27.5 或更新的兼容补丁。在构建机和运行测试的机器上分别核对 go version |
-| 请求 DTO | GET 和 HEAD 的普通字段默认从 query 取值，JSON 标签可提供外部名称。路径与正文同时存在时用 Body。省略和显式 null 分开测试。时间默认值应匹配声明格式，多来源字段问题按路径优先返回 |
-| 访问与操作记录 | 访问日志不包含 query 或 body。操作事件的 query、params 和 JSON body 默认关闭。确需采集时为指定接口开启并选择字段 |
-| 分页 | 用 `Policy.Bind` 构造输入，使用已绑定的 `Window()`。前端直接传 0 会被拒绝 |
-| 配置 | 清理显式 dotenv 中未声明的键。检查带前导零的标量。精简镜像由应用提供时区数据 |
-| Redis | 锁和缓存使用不同且无冒号的命名空间。更名前处理存量租约，避免两个名称同时生效 |
-| 下载 | 客户端必须检查读完正文时的错误，已收到 200 仍可能发生中断 |
+从 v0.2.7 升级时，先核对下表中的行为变化。已有路由可以保留显式声明。新模块参考 [DTO 路由组](../http/endpoint/README.md) 和 [portal](../examples/portal/README.md)，多个模块共享 URL 前缀时用 `BuildNamed` 区分。
 
-完整变更见 [更新日志](../CHANGELOG.md)。
+| 检查项 | 升级动作 | 验证重点 |
+|---|---|---|
+| 工具链 | 开发机和构建机都执行 `go version`，使用 Go 1.27.5 或更高兼容版本 | 显式使用的 `go.work` 满足各模块版本要求。精简镜像提供命名时区数据 |
+| [请求 DTO](../http/request/README.md) | GET、HEAD 普通字段默认从 query 读取，可用 JSON 标签命名。路径和正文共存时使用 `Body` | 分别测试缺失、显式 null、非法输入和日期默认值。多来源可合并问题先报告路径字段 |
+| [分页](../pagination/README.md) | 手工输入用 `Policy.Bind`，嵌入 `pagination.Input` 后使用 `Window()` | 分别测试省略、显式传 0 和超过最大页大小 |
+| [配置](../config/loader/README.md) | 清理显式 dotenv 中未声明的键，检查 YAML 数字原文 | 验证前导零和部署时使用的真实环境名 |
+| [Redis](../lock/redis/README.md) | 为锁、缓存分配不同且无冒号的命名空间 | 切换前处理存量租约，避免新旧锁名同时生效 |
+| [日志](../telemetry/logger/README.md) | 仅输出到 stdout 时移除文件轮转和分流配置 | 验证启动配置。启用文件分流时检查访问与操作日志去向 |
+| [操作事件](../telemetry/operation/README.md) | 按接口显式开启需要的 query、路径参数或 JSON 正文，设置字段白名单 | 检查默认不采集、敏感字段遮盖和修改事件后的重新脱敏 |
+| [上传与下载](../http/binding/README.md) | 暂存回调使用 `binding.StagedFile`，下载处理函数返回 [`respond.File`](../http/respond/README.md) 值 | 暂存路径仅在回调内使用。客户端收到 200 后仍须检查读完正文时的错误 |
 
-新模块可从 [DTO 路由组](../http/endpoint/README.md) 或 [同仓服务](../examples/portal/README.md) 开始。旧路由继续使用显式声明。共用 URL 前缀的独立模块可通过 BuildNamed 区分组标识。由 v0.2.6 升级时，将 `budget.Do(ctx, fn)` 改为 `budget.Execute(ctx, fn)`，这是 v0.2.7 已有的变化。使用自定义请求 ID 生成器的项目应按 [trace](../telemetry/trace/README.md) 的 context 签名更新。业务负责错误码、权限、签名和具体投递流程。
+升级后在业务模块内运行 `go test ./...`。完整变更见[更新日志](../CHANGELOG.md)。从 v0.2.6 跨版本升级还需把 `budget.Do(ctx, fn)` 改为 `budget.Execute(ctx, fn)`，并按 [trace](../telemetry/trace/README.md) 检查自定义请求 ID 生成器的 context 签名。
 
 ## 交付与验证边界
 
-框架交付按操作 ID 选择的路由描述、[分页策略](../pagination/README.md)、字段策略、文件输出、分类日志轮换、[原生 SQL 日志](../database/sqllog/README.md)、站点分流和可选 CRUD 骨架。[OpenAPI 生成器](../http/openapi/README.md) 可导出显式选中的 DTO 接口。文档发布与权限、前端构建链、外部转换服务与业务数据库并发验证分别由下游接入。
+框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
 
-框架交付可导入的 Go 能力包。业务服务负责授权、数据迁移和部署，服务模板演示依赖装配与资源所有权，开启指标后可查看请求延迟和 HTTP 状态分类计数。
-
-独立 SQLite 测试覆盖跨模块事务回滚、并发竞争、请求重放和游标分批读取。根模块测试覆盖能力包和 `examples/`。`templates/service` 是独立模块，按工作区源码验证运行行为，按模板声明的版本检查编译兼容性。真实数据库、Redis、并发竞争和远程标签消费各有独立的验收入口。[验证说明](verification.md)
+| 想确认什么 | 验收入口 |
+|---|---|
+| 能力包和示例是否通过测试 | [根模块验证](verification.md) |
+| 跨模块事务回滚、并发竞争和重放 | [独立 SQLite 测试](../examples/transactions/README.md#跨模块共享事务) |
+| 业务工程能否编译和运行 | [模板验证](verification.md#独立服务模板) · [独立消费验收](verification.md#独立消费工程验收) |
+| 真实依赖与断连恢复 | [实库测试](integration-testing.md#真实依赖) |
+| 指定版本是否已发布且能下载 | [发布后验收](releases.md#发布后验收) |

@@ -37,5 +37,4 @@ token.Result 的 ExpiresAt 是 time.Time；不能直接把其默认 JSON 日期�
 示例通过命名 `Response` 阶段设置 Cache-Control；401/403 同样经过此阶段。
 自定义权限使用 AuthenticatedPhase，处理已绑定 DTO/结果使用 binding.Intercept。
 重定向直接返回 301/302 与 Location，不修改匹配请求再进入 next。
-独立 service 模板固定 v0.2.2，包含当前导入路径和启动 API。
-本地联调可显式 replace 到框架工作区。
+独立服务可参考[模板的认证与操作日志接线](../../templates/service/README.md#可选认证和操作日志)。依赖版本以[模板 go.mod](../../templates/service/go.mod) 为准，本地联调方式见[模板说明](../../templates/service/README.md#本地联调)。

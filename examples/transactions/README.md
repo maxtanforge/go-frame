@@ -1,15 +1,17 @@
-# Explicit business transactions
+# 业务事务、订单结算与重放
 
-This package demonstrates a business service depending on its own narrow `Transactions` and `ProductStore` interfaces. Startup supplies a `SQLTransactions` adapter around its owned SQL pool; repositories borrow `database.Executor`. The product insert and event insert share one SQL transaction. The HTTP adapter maps tagged DTOs to plain business commands and maps business errors at the transport boundary.
+本目录有两条可独立阅读的路径。商品示例展示 HTTP 到 SQL 的调用链。订单示例展示跨模块共享事务、提交后通知和重放。
 
-The example separates responsibilities by file:
+| 想验证的行为 | 从框架根目录运行 |
+|---|---|
+| 商品创建、路由、事务提交与回滚、投递去重 | `go test ./examples/transactions -count=1` |
+| SQLite 文件库并发、订单重放、游标分批读取和 Ent 事务边界 | `go -C examples/transactions/sqlitetest test ./... -count=1` |
 
-- `service.go`: business commands, capability interfaces and service rules.
-- `http.go`: transport DTOs, typed handlers and explicit response mapping.
-- `routes.go`: explicit route declarations with authentication and operation policy.
-- `meta.go`: an HTTP startup scanning prototype for comparison, not a framework API.
-- `sql_repository.go`: SQL data access through the borrowed executor.
-- `service_test.go`: transaction and HTTP integration checks without remote resources.
+第二条命令针对独立 Go 模块。两组测试都不需要连接外部数据库。上线前仍需验证所选数据库方言、并发写入和故障恢复。
+
+## 商品创建与列表
+
+[业务服务](service.go)只依赖 `Transactions` 和 `ProductStore`。入口持有连接池，向服务注入 [SQL 适配器](sql_repository.go)。创建商品前校验业务命令，写入商品与事件共用一个事务。适配器用 `sqllog.New` 包装当前事务，仓储只在回调期间借用 `database.Executor`。
 
 ```go
 service := transactionexample.Service{
@@ -23,48 +25,37 @@ httpRouter, err := router.NewAuthenticated(log, router.AuthenticatedOptions{
     Verifier: verifier,
 })
 if err != nil { return err }
-// Supply httpRouter to the startup-owned HTTP server.
+// 将 httpRouter 传给由启动入口持有的 HTTP 服务。
 ```
 
-`db` is an existing startup-owned resource. The example does not connect to remote resources, migrate schemas or create tables. SQL uses MySQL placeholders; adapt queries to the application's dialect. Product and event tables are application schema, not framework models.
+上面的 `db`、`listProducts`、`log` 和 `verifier` 由业务入口提供。[路由声明](routes.go)中的两条路由默认都需要认证。
 
-For listing, `ListHandler` accepts a business function and a router path extractor. It uses `binding.PathWithQuery` to map a category path and pagination query to `ListQuery`. `Routes` supplies chi extraction and collects construction errors once. Both endpoints remain protected by default; configure `verifier` using the application's authentication implementation. Binding validates DTOs once; `Service.Create` independently protects its business invariants for non-HTTP callers.
+| 接口 | [HTTP 适配](http.go) |
+|---|---|
+| `POST /products` | `CreateHandler` 将请求映射为 `CreateCommand`。`binding.Options.MapError` 映射回调错误，保留原始原因。输入校验错误和请求取消不经过业务映射 |
+| `GET /categories/{category}/products` | `ListHandler` 使用 `binding.PathWithQuery` 合并分类路径与查询字段，将 `ListQuery` 传给业务函数 |
 
-The declaration keeps business policy visible:
+[MetaRoutes](meta.go) 仅演示如何在启动期扫描工厂字段，与 [Routes](routes.go) 的显式声明对照。新模块使用公开的 [endpoint.Group 与 router.Meta](../../http/endpoint/README.md)。
 
-```go
-return router.Collect("products",
-    router.Route{
-        Method: "POST", Path: "/products",
-        Operation: operationhttp.Metadata{Action: "product.create"},
-    }.Bind(CreateHandler(service)),
-)
-```
+## 跨模块共享事务
 
-`CreateHandler` returns `(http.Handler, error)`, so its result feeds directly into `Bind`. A bad schema stops startup and retains its cause alongside the module, method and path. The business application tests its rules, DTO mappings and selected authorization policies; generic decoding and route mechanism tests belong to Frame.
+[Checkout](checkout.go) 在一个 SQL 事务中调用 [orders.End](internal/orders/orders.go) 和 [delivery.Enqueue](internal/delivery/outbox.go)。两者只接受 `*sql.Tx`。订单状态更新必须命中一行，任一接收目标写入失败都会回滚。
 
-`CreateHandler` supplies its `productError` function through `binding.Options.MapError`.
-Its callback returns the business error directly; binding applies the module mapper
-only to callback failures and keeps the original cause. Input validation errors and
-context cancellation do not pass through the mapper.
+| 场景 | 应用如何处理 |
+|---|---|
+| 已有外层事务 | 调用 `CheckoutInTx`，把错误返回事务所有者，由它决定提交或回滚 |
+| 提交后通知 | `CheckoutAndSignal` 在提交成功后才唤醒工作线程。唤醒失败且事件 ID 非空表示事务已提交，只重试通知 |
+| 接收者重试 | 为 `(event_id, target)` 建组合唯一键，提交后扫描未完成的目标并调用 `Deliver`。接收端按同一个键去重，覆盖发送成功但确认失败的情况 |
+| 同一请求重放 | [CheckoutOnce](replay.go) 在同一事务内记录调用人、请求号、订单变更与投递目标。内容相同返回原事件 ID，内容不同返回冲突。示例比较接收者顺序，调用前仍需校验身份、权限和内容 |
+| 批量导出 | [ExportActive](export.go) 按唯一 ID 做游标分批查询 |
 
-Keep these files within a business feature such as `internal/product/`; avoid global `dto`, `vo` and `entity` directories. `createDTO` and `productResponse` describe HTTP contracts. `CreateCommand`, `ListQuery` and `Product` describe business inputs and outputs without transport or persistence tags. When a domain requires money, a canonical identifier or a state transition, add a value type with a constructor and business invariants in that feature. Do not create an empty VO layer solely to rename DTOs. Persistence records or generated Ent entities stay with the store and are mapped at its boundary. Larger features can split commands and models into separate files without changing package dependencies.
+[SQL mock 测试](checkout_test.go)核对冲突、回滚和已完成目标的跳过逻辑。[SQLite 测试](sqlitetest/checkout_test.go)用独立读取连接核对写入结果。[Ent 测试](sqlitetest/ent_test.go)展示误用根客户端时写入会独立提交，仓储应接收当前事务的客户端。
 
-`MetaRoutes` declares the same two endpoints using factory fields with tags. It scans only during startup and builds the same typed handlers; no reflection runs while handling requests. Tests compare policy declarations and execute both paths. The prototype requires factory closures, tag parsing and signature checks, so it does not presently reduce complexity enough to replace `Routes`. It does not scan arbitrary methods, expose unannotated dependencies, or define a gRPC entry point. Keep the explicit declaration as the primary example until more business cases justify a broader Meta contract.
+## 数据库和缓存边界
 
-Existing code can continue passing `db.SQLDB()` to query repositories or Ent's SQL driver. Existing Ent clients keep their native `client.Tx(ctx)` / `tx.Commit()` / `tx.Rollback()` APIs; an Ent transaction must explicitly pass its transaction client to Ent repositories. The SQL executor callback is intended for standard SQL repositories, not as an adapter for Ent transactions.
+商品示例使用 MySQL 占位符，重放示例使用 SQLite 唯一约束。生产表结构、迁移、隔离级别和方言适配由业务负责。重启恢复与排空另见[设备事件示例](../business/internal/devicesync/README.md)。
 
-Native Redis integration stays explicit:
-
-```go
-// cachePool is explicitly injected by startup.
-cacheClient := cachePool.Client
-value, err := cacheClient.Get(ctx, cacheKey).Result()
-```
-
-A SQL transaction does not make Redis updates atomic. The application decides when and how to refresh cache data.
-
-For fixed-window counting, startup can inject a prepared counter into the business capability that needs it:
+SQL 事务无法回滚 Redis 操作。应用决定何时更新缓存。固定窗口计数器借用启动入口持有的单节点客户端，使用独立命名空间并禁用自动重试。
 
 ```go
 counter, err := redis.NewWindowCounter(cachePool.Client, redis.CounterOptions{
@@ -72,28 +63,10 @@ counter, err := redis.NewWindowCounter(cachePool.Client, redis.CounterOptions{
 })
 if err != nil { return err }
 count, err := counter.Increment(ctx, actorKey, time.Minute)
-if err != nil { return err } // The business decides its dependency-failure policy.
+if err != nil { return err }
 if count.Count > limit {
-    return ErrQuotaExceeded // Application-defined error; no framework quota decision.
+    return ErrQuotaExceeded
 }
 ```
 
-Here `redis` is `redis`, and `cachePool` is an existing startup-owned pool created with retries disabled. The counter borrows its native single-node client. Use a dedicated namespace and never write unrelated values into it. New keys receive expiration atomically; subsequent increments preserve the original window, and valid old counters missing TTL receive an expiration. A lost response has an unknown outcome: do not automatically repeat an increment. An SQL transaction cannot roll it back. Cluster/Sentinel failover and cross-resource transactions are outside this helper's contract.
-
-Run `go test ./examples/transactions`. Tests check that successful commands commit both writes, a failed event insert rolls back, invalid business commands begin no transaction, and typed HTTP adapters map DTOs and responses correctly. Startup closes all borrowed resources; frame has no Close method.
-
-## 跨模块共享事务
-
-[Checkout](checkout.go) 在同一 SQL 事务中调用 orders.End 和 delivery.Enqueue。两个模块只接受 *sql.Tx，根连接池不能传入。状态更新必须命中一行，任意目标写入失败都会回滚。业务表按事件和接收者建组合唯一键，提交后再扫描未完成的目标并调用 Deliver。接收端仍要按同一键去重。
-
-[回归](checkout_test.go) 使用 SQL mock 检查冲突、回滚、提交及跳过已成功的目标。另见 [设备事件](../business/internal/devicesync/README.md) 的重启重放与排空。真实数据库并发和崩溃恢复需在业务库验证。
-
-[独立 SQLite 测试](sqlitetest/checkout_test.go) 在文件库上固定另一条读取连接，核对写入冲突时的整体回滚、成功提交和并发竞争。运行方式见[验证说明](../../docs/verification.md)。
-
-`CheckoutInTx` 借用外层事务，`CheckoutAndSignal` 在提交成功后才唤醒工作线程。唤醒失败时非空事件 ID 表示已提交，应单独处理通知。
-
-[CheckoutOnce](replay.go) 使用 SQLite 唯一约束，在一个事务内保存按调用人和请求号区分的处理记录、订单状态变更及待投递目标。同一内容重放返回原事件 ID，不同内容返回冲突。接入前必须完成身份、权限和内容校验。示例按接收者顺序比较请求，其他数据库需调整语法、隔离级别和并发处理。
-
-[ExportActive](export.go) 以唯一 ID 进行游标分批查询。`go -C examples/transactions/sqlitetest test ./... -count=10` 可运行以上提交、重放和遍历验证。
-
-[SQL 适配器](sql_repository.go) 使用 sqllog.New 包装回调中的 tx。[Ent 边界测试](sqlitetest/ent_test.go) 在独立连接上复查回滚结果，验证误用根客户端的写入会独立提交。
+`redis` 指[框架 Redis 包](../../redis/README.md)。递增后若响应丢失，结果未知，不应自动重复递增。计数阈值和依赖异常时的处理策略由业务决定。

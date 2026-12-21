@@ -7,12 +7,24 @@ SQL/Redis 默认关闭，认证按业务需要显式接入。业务按功能聚�
 需要 DTO、VO、Service、Store 和事务的完整参考，读[分类业务](../../examples/business/README.md)。
 档案授权、强类型下游调用和设备事件恢复见分类业务目录中的
 [profile](../../examples/business/internal/profile/README.md) 与
-[devicesync](../../examples/business/internal/devicesync/README.md)；这些示例及客户端错误分类从 v0.2.2 起提供，
-与当前模板依赖版本一致。
+[devicesync](../../examples/business/internal/devicesync/README.md)。
 其他能力接线见[示例导航](../../examples/README.md)。
 
-把本目录复制到新仓库，使用 Go 1.27.5。它是独立模块；框架仓库根目录的
-`go test ./...` 不会包含这里。
+## 创建业务工程
+
+1. 使用 Go 1.27.5 或更高兼容版本，从所选标签复制整个 `templates/service` 目录到业务仓库。该目录有自己的 `go.mod`。
+2. 把 `go.mod` 中的 `example.com/service` 和 `cmd/api`、`internal` 源文件中的同名导入前缀替换为业务模块路径。
+3. 在业务仓库根目录执行以下命令，核对版本并运行模板测试。开发未发布的框架代码时改用[本地联调](#本地联调)。
+
+```sh
+go mod tidy
+go list -m github.com/maxtanforge/go-frame
+go test ./...
+```
+
+当前模板固定 `v0.3.0`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
+
+## 装配接口与依赖
 
 复制模板后先调整模块路径。在框架仓库执行 `go run ./cmd/frame module --dir ../myservice orders`，可选生成 `internal/orders`。实现生成的 Service 接口，在启动处调用 Register，再将根组 Build 的结果交给 NewAuthenticated。已有目录不会被覆盖。
 
@@ -21,7 +33,7 @@ Dockerfile、编排清单和发布流程由业务工程按实际环境维护；�
 请求关联 ID 使用雪花生成器，`ID_NODE` / `framework.id.node` 默认 0；多实例须分配不同节点。
 生成器在启动时创建并复用，日志、响应头和响应包络使用同一个十进制字符串 traceId。
 普通请求写访问日志。问候路由组启用操作事件，动作名来自 DTO 的 `operationId`。查询、路径参数和 JSON 正文默认关闭。升级时逐条核对需要留存的字段，显式开启对应来源并设置白名单。
-自定义脱敏名单与内置、上层名单累加。模板固定 v0.3.0，与当前包布局和启动 API 一致。
+自定义脱敏名单与内置、上层名单累加。
 字段选择、内置脱敏和大小限制见 [操作日志](../../telemetry/operation/README.md)。
 
 在 [routes.go](internal/greeting/http/routes.go) 中，若确需留存经审核的 `name` 字段，可改用以下声明。启用后字段值会进入日志，生产环境需先确认数据保留策略。
@@ -49,29 +61,25 @@ if err := g.Bind(Handler{service: service}.Greet); err != nil {
 `TRUSTED_PROXIES` / `trusted_proxies` 可配置逗号分隔的代理 IP/CIDR，默认不信任转发头；
 HTTP 使用 `request.ClientIP(r)` 取得已解析的地址。
 
-1. 将 `go.mod` 的 `example.com/service` 改为业务仓库模块路径。
-2. 同步修改 `cmd/api` 和 `internal` 下所有 Go 文件中的
-   `example.com/service/internal/...` 导入路径。
-3. 正式标签发布前使用下文的本地工作区方式。标签可用后，使用模板固定的 v0.3.0，运行 `go mod tidy`。如果 GitHub 仓库为私有，请使用本机 Git 凭据，并将该模块加入 GOPRIVATE。
+## 本地联调
 
-在复制后的业务目录执行：
+若业务项目与框架源码是同级目录，且框架目录名为 `go-frame`，在业务项目中临时使用本地源码。
 
-```powershell
-go get github.com/maxtanforge/go-frame@v0.3.0
-go mod tidy
-```
-
-将 go.mod 和 go.sum 提交到业务仓库。本地联调可临时替换：
-
-```powershell
+```sh
 go mod edit "-replace=github.com/maxtanforge/go-frame=../go-frame"
 go mod tidy
+go test ./...
 ```
 
-路径替换成自己的框架目录；发布业务前删除本地 replace 并固定所选版本。
-在框架仓库运行 `./scripts/verify-service.ps1 -PinnedBuild` 或 `sh scripts/verify-service.sh --pinned-build` 可按本模板声明的版本编译测试、执行 vet 并构建服务。
-工作区验收只在临时副本内添加 replace。远程模式验证 GitHub 上实际可读取的版本。
-部署时从对应发布标签复制模板。模板与框架均使用 v0.3.0，开启指标后可在 /metrics 查看按状态类别汇总的 HTTP 请求数。
+正式版本可下载后，移除替换并复核最终依赖。若使用外层 `go.work`，在独立终端设置 `GOWORK=off` 后再检查。
+
+```sh
+go mod edit -dropreplace=github.com/maxtanforge/go-frame
+go get github.com/maxtanforge/go-frame@v0.3.0
+go mod tidy
+go list -m github.com/maxtanforge/go-frame
+go test ./...
+```
 
 ## 开发、检查和构建
 
@@ -177,11 +185,11 @@ greeting 的 HTTP 适配通过 `binding.Options{MapError: httpError}` 配置业�
 
 ## 在框架仓库中验证模板
 
-从框架根目录运行 `./scripts/verify-service.ps1` 或 `sh scripts/verify-service.sh`。模板行为测试使用 HTTP recorder 和离线资源装配。命令覆盖范围见[验证指南](../../docs/verification.md)。
+根模块的 `go test ./...` 不覆盖模板。运行 `./scripts/verify-service.ps1` 或 `sh scripts/verify-service.sh` 可在临时副本中验证工作区源码、生成模块并运行行为测试。加 `-PinnedBuild` 或 `--pinned-build` 可核对模板固定版本并编译测试。远程下载与运行验证见[独立消费工程验收](../../docs/verification.md#独立消费工程验收)。
 
 ## 可选认证和操作日志
 
-模板默认不启用认证。启用时先选择包含以下 API 的框架提交，在业务 bootstrap 中显式组装：
+模板默认不启用认证。启用时在业务 bootstrap 中显式组装：
 
 1. 在业务配置中定义认证设置，密钥字段标记 `secret:"true"`。结构检查不打开资源；
    运行入口加载受管理的验证公钥和 32 字节加密密钥，调用 `token.NewVerifier`
