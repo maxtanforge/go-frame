@@ -160,6 +160,10 @@ func TestCoreDependencies(t *testing.T) {
 				if dep == module+"internal/errdetail" || dep == module+"internal/isnil" || dep == module+"internal/sortspec" {
 					continue
 				}
+				// Request and tag validation share stdlib-only time formats for DTO defaults.
+				if name == "http/request" && dep == module+"internal/timeinput" {
+					continue
+				}
 				// The prepared adapter binds protocol-independent bounded windows.
 				if name == "http/request" && (dep == module+"pagination" || dep == module+"id" || dep == module+"validation" || dep == module+"http/httperror") {
 					continue

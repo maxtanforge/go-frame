@@ -7,16 +7,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maxtanforge/go-frame/internal/timeinput"
 	"github.com/maxtanforge/go-frame/validation"
 )
 
-func (p *Prepared) checkDefault(t reflect.Type, s string, rules []rule) error {
+func (p *Prepared) checkDefault(f reflect.StructField, s string, rules []rule) error {
 	for _, r := range rules {
 		if r.name == "present" {
 			return validation.ErrSchema
 		}
 	}
-	v, err := defaultValue(t, s)
+	v, err := defaultValue(f.Type, s, f.Tag.Get("input"))
 	if err != nil {
 		return err
 	}
@@ -45,10 +46,10 @@ func (p *Prepared) checkDefault(t reflect.Type, s string, rules []rule) error {
 	}
 	return nil
 }
-func defaultValue(t reflect.Type, s string) (reflect.Value, error) {
+func defaultValue(t reflect.Type, s, input string) (reflect.Value, error) {
 	v := reflect.New(t).Elem()
 	if t.Kind() == reflect.Pointer {
-		child, err := defaultValue(t.Elem(), s)
+		child, err := defaultValue(t.Elem(), s, input)
 		if err != nil {
 			return v, err
 		}
@@ -60,11 +61,21 @@ func defaultValue(t reflect.Type, s string) (reflect.Value, error) {
 		return v, validation.ErrSchema
 	}
 	if t == reflect.TypeFor[time.Time]() {
-		n, e := strconv.ParseInt(s, 10, 64)
-		if e != nil {
+		var layout string
+		for option := range strings.SplitSeq(input, ",") {
+			if name, found := strings.CutPrefix(option, "time="); found {
+				format, ok := timeinput.Layout(name)
+				if !ok || layout != "" {
+					return v, validation.ErrSchema
+				}
+				layout = format
+			}
+		}
+		at, ok := timeinput.Parse(s, layout, time.UTC)
+		if !ok {
 			return v, validation.ErrSchema
 		}
-		v.Set(reflect.ValueOf(time.UnixMilli(n).UTC()))
+		v.Set(reflect.ValueOf(at))
 		return v, nil
 	}
 	switch t.Kind() {

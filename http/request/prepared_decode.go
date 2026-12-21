@@ -17,6 +17,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/id"
+	"github.com/maxtanforge/go-frame/internal/timeinput"
 	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/maxtanforge/go-frame/validation"
 )
@@ -34,12 +35,8 @@ func setText(v reflect.Value, s string) bool {
 		return true
 	}
 	if v.Type() == preparedTime {
-		n, e := strconv.ParseInt(s, 10, 64)
-		if e != nil {
-			return false
-		}
-		at := time.UnixMilli(n).UTC()
-		if at.Year() < 1 || at.Year() > 9999 {
+		at, ok := timeinput.Parse(s, "", time.UTC)
+		if !ok {
 			return false
 		}
 		v.Set(reflect.ValueOf(at))

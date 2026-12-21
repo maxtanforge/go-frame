@@ -199,7 +199,7 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 			return nil, fmt.Errorf("%w: %s.%s", validation.ErrSchema, t.Name(), f.Name)
 		}
 		if d, ok := f.Tag.Lookup("d"); ok {
-			if err := p.checkDefault(f.Type, d, rs); err != nil {
+			if err := p.checkDefault(f, d, rs); err != nil {
 				return nil, fmt.Errorf("%w: invalid default for %s", validation.ErrSchema, f.Name)
 			}
 		}

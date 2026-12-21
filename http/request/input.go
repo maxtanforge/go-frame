@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/maxtanforge/go-frame/id"
+	"github.com/maxtanforge/go-frame/internal/timeinput"
 )
 
 // RouteMeta is the non-bindable endpoint marker exposed as router.Meta.
@@ -81,16 +82,11 @@ func (f *Field) compileInput(sf reflect.StructField, o Options) error {
 			if t != preparedTime {
 				return invalid()
 			}
-			switch value {
-			case "date":
-				p.layout = time.DateOnly
-			case "datetime":
-				p.layout = time.DateTime
-			case "rfc3339":
-				p.layout = time.RFC3339
-			default:
+			layout, valid := timeinput.Layout(value)
+			if !valid {
 				return invalid()
 			}
+			p.layout = layout
 			p.location = o.Location
 			if p.location == nil {
 				p.location = time.UTC
@@ -143,8 +139,8 @@ func (f Field) setText(v reflect.Value, s string) bool {
 	if f.policy.layout == "" {
 		return setText(v, s)
 	}
-	t, err := time.ParseInLocation(f.policy.layout, s, f.policy.location)
-	if err != nil {
+	t, ok := timeinput.Parse(s, f.policy.layout, f.policy.location)
+	if !ok {
 		return false
 	}
 	if v.Kind() == reflect.Pointer {

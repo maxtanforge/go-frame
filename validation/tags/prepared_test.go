@@ -18,6 +18,46 @@ type completeInput struct {
 	Price int64  `v:"gte=0" label:"价格"`
 }
 
+func TestTimeDefaultDeclaration(t *testing.T) {
+	type valid struct {
+		Day *time.Time `input:"trim,time=date" d:"2024-02-29"`
+		At  time.Time  `input:"time=datetime" d:"2026-01-02 03:04:05"`
+		UTC time.Time  `input:"time=rfc3339" d:"2026-01-02T03:04:05Z"`
+	}
+	_, err := tags.Prepare(reflect.TypeFor[valid]())
+	require.NoError(t, err)
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[struct {
+			Day time.Time `input:"time=date" d:"2023-02-29"`
+		}](),
+		reflect.TypeFor[struct {
+			Day time.Time `input:"time=unknown" d:"0"`
+		}](),
+		reflect.TypeFor[struct {
+			Day time.Time `input:"time=date,time=date" d:"2024-02-29"`
+		}](),
+		reflect.TypeFor[struct {
+			Day time.Time `d:"253402300800000"`
+		}](),
+	} {
+		_, err := tags.Prepare(typ)
+		require.ErrorIs(t, err, validation.ErrSchema)
+	}
+}
+
+func TestNestedOnlyCustomValidation(t *testing.T) {
+	type input struct {
+		Rows []*orderedChild `json:"rows"`
+	}
+	p, err := tags.Prepare(reflect.TypeFor[input]())
+	require.NoError(t, err)
+	fields, custom := p.Collect(&input{Rows: []*orderedChild{{N: 1}}}, nil)
+	require.NoError(t, fields)
+	var issues *validation.Errors
+	require.ErrorAs(t, custom, &issues)
+	require.Equal(t, "child custom", issues.FirstMessage())
+}
+
 func TestPreparedDefaultsAndOptional(t *testing.T) {
 	_, err := tags.Prepare(reflect.TypeFor[struct {
 		Size int `d:"0" v:"gte=1"`
