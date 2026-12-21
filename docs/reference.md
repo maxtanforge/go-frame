@@ -13,7 +13,7 @@
 | [sqllog](../database/sqllog/README.md) | 原生 SQL 执行器慢调用和失败记录，不含语句与参数。迭代及 Scan 错误由调用方处理 |
 | [OTel](../telemetry/otel/README.md) | 关联请求、SQL 和缓存操作的客户端跨度 |
 | [site](../http/site/README.md) | 同端口 API、健康检查、站点和 WebSocket 分流 |
-| [redact](../telemetry/redact/README.md) 与 [logger](../telemetry/logger/README.md) | 结构化字段规则、操作快照、通过 LOG_SPLIT 分流文件和时间轮换 |
+| [redact](../telemetry/redact/README.md) 与 [logger](../telemetry/logger/README.md) | 结构化字段规则、操作快照与修改后的重新脱敏、通过 LOG_SPLIT 分流文件和时间轮换 |
 | [auth](../auth/http/README.md) 与 [respond](../http/respond/README.md) | 业务身份、专用资源授权、错误映射与终态观察、流式文件 |
 | [request](../http/request/README.md) | 显式空值、数字、字符串和时间策略，默认严格解码 |
 | [分页](../pagination/README.md) 与 [Ent](../database/ent/README.md) | 分组策略、已绑定窗口、Page 与 Slice 转换、游标分页与分批遍历、提交成功后返回值 |
@@ -39,7 +39,7 @@
 | [`database`](../database/README.md) | 通用 `database/sql` 连接池、参数校验、事务提交/回滚、底层 `*sql.DB` |
 | [`database/mysql`](../database/README.md)、[`database/postgres`](../database/README.md) | 可选驱动适配，DSN 解析与 connector 构建 |
 | [`database/ent`](../database/ent/README.md) | Ent 借用池、安全日志、审计 Hook，以及强类型分页、事务、排序和错误分类 |
-| [`validation/tags`](../validation/tags/README.md) | 可选声明式入参校验，安全字段诊断与 schema 错误区分 |
+| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，区分安全字段诊断与 schema 错误。endpoint 与 binding 对可合并的字段问题均按路径优先返回 |
 | [`optional`](../optional/README.md) | PATCH 字段缺失、null 和实际值的三态表示 |
 | [`redis`](../redis/README.md) | 连接池硬上限、context 超时、ACL、TLS、自定义读写超时、固定窗口计数器 |
 | [`cache`](../cache/README.md)、[`cache/memory`](../cache/README.md)、[`cache/redis`](../cache/README.md) | 缓存契约、对象读写、本地 LRU＋TTL 和 Redis 适配 |

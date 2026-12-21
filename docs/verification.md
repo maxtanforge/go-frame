@@ -172,6 +172,7 @@ go test ./concurrency ./telemetry/logger ./http/router ./http/endpoint -run '^$'
 
 | 基准 | 每次操作与边界 |
 |---|---|
+| QueryHandler/Binding、QueryHandler/Meta | 相同分页查询的直接绑定和 DTO 路由处理，包含创建请求、记录器及写入响应，不含路由查找 |
 | Map/sequential、workers_1、workers_8 | 处理固定 256 个整数；回调仅做乘法，用于衡量调度和分配开销，不代表网络 I/O 加速比 |
 | AuthenticatedDeclaredPublicRoute | 认证路由器中的公开路由，返回 204，包含创建 `httptest.NewRecorder` 和访问日志，不执行凭据验证 |
 | JSONRoute/Chi、JSONRoute/Protected | 相同 JSON 处理函数和可复用写入器，日志丢弃。受保护路由用固定验证器，不含实际凭据校验或数据库耗时 |
@@ -208,6 +209,8 @@ go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
 ```
 
 基准使用相同 DTO、分页查询、处理函数和响应写入，包含 httptest 请求与记录器开销。SQLite 测试使用独立模块，标准库 database/sql 不含驱动，测试驱动不会进入框架依赖。它检查本地文件库中的事务可见性，生产方言和隔离级别需另测。
+
+候选版本的 Linux 任务单独运行三轮无 race 插桩的查询基准。用 `go test ./http/endpoint -run '^TestQueryHandlerAllocationBudget$' -bench '^BenchmarkQueryHandler$' -benchmem -benchtime=250ms -count=3 -v` 复现。Go 1.27.5 下 Binding 和 Meta 的参考值分别为每次 48 和 49 次分配。测试在预热后各执行 100 次，任一路径平均分配超过 56 次会失败。共享运行器的耗时只供观察。工具链或请求流程变动时，先核对重复测量结果及分配来源，再决定是否调整上限。
 
 比较脚本要求 apidiff 在 PATH 内，也可用 -ApiDiff 传可执行文件绝对路径。脚本从本地 Git 标签导出源码，与当前工作目录分别生成模块 API，在临时目录保留结果。默认仅输出差异。传入 `-CheckLibrary` 时，正式库的不兼容导出变化会使脚本失败。示例差异继续输出，分页构造方式、Redis 命名空间等行为兼容性需单独核对。
 

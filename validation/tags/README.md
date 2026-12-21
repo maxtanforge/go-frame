@@ -1,5 +1,7 @@
 # 声明式字段校验
 
+对 `time.Time` 和时间指针，`Prepare` 按 `input` 声明的 date、datetime 或 rfc3339 格式检查 `d`，未指定格式时按 Unix 毫秒检查。绑定时区配置和默认值填充由 [request](../../http/request/README.md) 负责。
+
 `validation/tags` 通过 go-playground/validator/v10 执行值规则，公开结果使用独立的 [validation.Errors](../README.md)。无全局引擎或运行时规则注册。HTTP 的请求与响应基础包不依赖第三方引擎；[binding](../../http/binding/README.md) 显式组合这些能力。
 
 ```go

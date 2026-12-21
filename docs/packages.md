@@ -17,7 +17,7 @@
 | Redis、缓存与租约 | [redis](../redis/README.md)、[cache](../cache/README.md)、[cache/memory](../cache/memory)、[cache/redis](../cache/redis)、[lock/redis](../lock/redis/README.md) |
 | 运行支撑 | [concurrency](../concurrency/README.md)、[schedule](../schedule/README.md)、[health](../health/README.md) |
 | 身份认证 | [auth/principal](../auth/principal/README.md)、[auth/token](../auth/token/README.md)、[auth/http](../auth/http/README.md) |
-| 日志与链路 | [telemetry/redact](../telemetry/redact/README.md)、[telemetry/logger](../telemetry/logger/README.md)、[telemetry/trace](../telemetry/trace/README.md)、[telemetry/otel](../telemetry/otel/README.md) |
+| 日志与链路 | [telemetry/redact 字段脱敏与事件快照](../telemetry/redact/README.md)、[telemetry/logger](../telemetry/logger/README.md)、[telemetry/trace](../telemetry/trace/README.md)、[telemetry/otel](../telemetry/otel/README.md) |
 | 请求延迟、HTTP 状态计数与操作事件 | [telemetry/metric](../telemetry/metric/README.md)、[telemetry/metric/otel](../telemetry/metric/otel)、[telemetry/metric/redis](../telemetry/metric/redis)、[telemetry/operation](../telemetry/operation/README.md)、[telemetry/operation/http](../telemetry/operation/http) |
 
 ## 导入路径与包名
@@ -48,5 +48,7 @@
 实际签名可使用 `go doc github.com/maxtanforge/go-frame/<组件路径>` 查看。
 
 HTTP 接入以 [endpoint.Group](../http/endpoint/README.md) 为起点。[respond.Messages](../http/respond/README.md) 提供可选的默认消息表。[config.Source.EnvKeys](../config/loader/README.md) 用于检查键集合已知的配置来源。
+
+[request](../http/request/README.md) 按字段格式绑定日期默认值，[tags](../validation/tags/README.md) 在启动时检查声明。路径和查询同时出错时的返回顺序见[报表历史示例](../examples/portal/validation_test.go)。
 
 分页接入从 [pagination.Policy](../pagination/README.md) 和 [Group.Pagination](../http/endpoint/README.md) 开始。生成接口说明时使用 [Declared.Describe](../http/router/README.md) 选择可公开的声明。

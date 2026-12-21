@@ -64,5 +64,8 @@ if err := items.Bind(handler.List); err != nil {
 | 普通 JSON | `json:"status"` | 默认拒绝未声明的键 |
 | 路径加正文 | 顶层 `ID string` 标 path，另有未标注的 Body 值结构 | Body 直接对应 JSON 对象。内部字段只写 query 或 form 会导致注册失败 |
 | 可省略且有默认值 | `Name *string` 配合 `d:"ok" v:"required"` | 省略取默认值，显式 null 返回 400 |
+| 日期默认值 | `Since time.Time` 配合 `input:"time=date" d:"2026-01-01"` | 按声明格式检查并在缺失时填入，详见[报表历史示例](../../examples/portal/validation_test.go) |
+
+路径与查询、表单或 JSON 同时存在字段问题时，路径优先。HTTP 只展示首条安全消息，错误观察器可读取完整问题列表。解析失败、媒体类型不支持、大小超限或取消会终止处理，保留对应错误。
 
 拦截器提前返回时，值类型必须符合方法签名。返回 int、bool 或值结构体的方法收到无类型 nil 会产生 contract 错误。需要可空响应时请在返回类型中明确表达。

@@ -78,6 +78,8 @@ ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 J
 | `input:"accept=integer"` | 字符串额外接收整数。accept=number 保留小数与指数的 JSON 原文，不经过 float64 |
 | `input:"time=date"` | time.Time 按日期解析，另支持 datetime、rfc3339。无偏移的值使用 Options.Location，未提供则使用 UTC |
 
+日期默认值与字段使用相同的格式。例如 `input:"time=date" d:"2026-01-01"` 在参数缺失时取配置时区的当天零点。未声明时间格式时，`d` 使用 Unix 毫秒。见[报表历史示例](../../examples/portal/validation_test.go)。
+
 `input:"time=date,accept=millis"` 还允许 JSON 整数毫秒。先转换到指定时区，再取当天零点。datetime 和 rfc3339 配合 accept=millis 时保留时刻。字符串形式的毫秒值、浮点数和指数形式均拒绝。
 
 仅在需要兼容的 DTO 上开启 `Options.IgnoreUnknown`。路径不接受这些转换。校验使用规范化结果，过滤后的字段在状态中标记 Omitted，过滤的 null 同时标记 RawNull。

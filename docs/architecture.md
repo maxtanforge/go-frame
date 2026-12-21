@@ -15,8 +15,8 @@
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
 | HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配；出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
 | 公开接口文档 | http/openapi | 只读取已编译的路由快照，独立生成 JSON。路由、请求和业务包不需要依赖生成器 |
-| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验，request 通过独立的 pagination 值模型生成窗口，业务显式注入方法。site 只依赖处理器和路径匹配能力 |
-| 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用 |
+| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 共享时间格式。site 只依赖处理器和路径匹配能力 |
+| 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
@@ -67,7 +67,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | DTO 与错误 | `request.PrepareType`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile` | 输入策略逐字段声明，业务映射错误，框架负责输出和错误观察 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |
 | 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
-| 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate` | 完整有序 Issues、自定义 Context；HTTP 仅首条安全消息，schema 错误为内部错误 |
+| 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
 | 部分更新字段 | `optional.Field[T]` | 未传、null、具体值分离；业务决定可写列与可空规则 |
 | 接口文档 | `openapi.Generate`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，文档访问由应用控制 |
 | 分页与公开目录 | `endpoint.Group.Pagination`、`request.Schema.Pagination`、`router.Declared.Describe`、`Authenticated.Describe` | 请求与目录共享策略。公开描述按操作 ID 选择，内部快照保留规则与类型 |
@@ -124,7 +124,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
-| 字段与输出分类 | `redact.New`、`Policy.Wrap/Event/ProtectEvent`、`logger.Open` | 自定义 Sink 前过滤，独立文件按容量、时间、份数和天数管理 |
+| 字段与输出分类 | `redact.New`、`Policy.Wrap/Event/ProtectEvent`、`logger.Open` | 自定义 Sink 前过滤，同一策略仅复用未改动的事件。独立文件按容量、时间、份数和天数管理 |
 | 依赖追踪 | `telemetry.Adapter.TraceDependency` | 显式连接 SQL 和缓存跨度，底层通用包无需依赖 OTel |
 | HTTP 请求完成与路径保护 | `middleware.RequestEvent.TimedOut`、`router.Options.RedactPath` | 同一请求共享完成时的取消原因，敏感路径在访问与操作记录中使用路由模板 |
 | 指标方法标签 | `middleware.MetricMethod`、`RequestEvent.MetricMethod` | 标准方法或 `_OTHER`；原始 Method 仅用于日志等非指标场景 |
