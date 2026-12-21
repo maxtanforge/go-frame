@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"log/slog"
 	"maps"
 	"reflect"
@@ -15,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/telemetry/operation"
 )
 
@@ -245,6 +245,31 @@ type protected struct {
 	event  operation.Event
 }
 
+// Event already bounded the tree and normalized containers to these two
+// types. Copy them without invoking any user mask a second time.
+func snapshotFields(fields map[string]any) map[string]any {
+	out := maps.Clone(fields)
+	for k, v := range out {
+		out[k] = snapshotValue(v)
+	}
+	return out
+}
+
+func snapshotValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		return snapshotFields(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = snapshotValue(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
 // ProtectEvent filters a captured event for a custom sink. A matching
 // structured logger can reuse that snapshot without invoking masks twice.
 func (p *Policy) ProtectEvent(ctx context.Context, e operation.Event) (context.Context, operation.Event) {
@@ -253,7 +278,7 @@ func (p *Policy) ProtectEvent(ctx context.Context, e operation.Event) (context.C
 	}
 	e = p.Event(e)
 	snapshot := e
-	snapshot.Fields = maps.Clone(e.Fields)
+	snapshot.Fields = snapshotFields(e.Fields)
 	snapshot.Request = slices.Clone(e.Request)
 	return context.WithValue(ctx, eventKey{}, protected{p, snapshot}), e
 }

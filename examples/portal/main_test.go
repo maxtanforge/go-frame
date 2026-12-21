@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maxtanforge/go-frame/telemetry/operation"
 	"github.com/maxtanforge/go-frame/telemetry/redact"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPortal(t *testing.T) {
@@ -42,4 +44,21 @@ func TestPortal(t *testing.T) {
 	if s := logs.String(); !strings.Contains(s, "report.preview") || strings.Contains(s, "1234567890") || !strings.Contains(s, "***90") {
 		t.Fatalf("unexpected log %s", s)
 	}
+}
+
+// A custom sink can enrich a report before forwarding it to the same logger.
+func TestReportLogAfterEnrichment(t *testing.T) {
+	p, err := redact.New(redact.Rule{Path: "fields.reports.reference", Suffix: 2})
+	require.NoError(t, err)
+	var logs bytes.Buffer
+	lg := slog.New(p.Wrap(slog.NewJSONHandler(&logs, nil)))
+	ctx, event := p.ProtectEvent(t.Context(), operation.Event{
+		Action: "report.preview",
+		Fields: map[string]any{"reports": []any{map[string]any{"reference": "original42"}}},
+	})
+	reports := event.Fields["reports"].([]any)
+	reports[0] = map[string]any{"reference": "updated73"}
+	lg.InfoContext(ctx, "report ready", "event", event)
+	require.Contains(t, logs.String(), "***73")
+	require.NotContains(t, logs.String(), "updated73")
 }
