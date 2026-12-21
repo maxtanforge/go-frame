@@ -26,6 +26,8 @@ type NamedService struct {
 // Child Shutdown and Close callbacks must cooperate with the Service contract.
 type Group struct {
 	members                    []NamedService
+	names                      map[string]bool
+	instances                  map[Service]string
 	mu                         sync.Mutex
 	reserved, started, stopped bool
 	runDone                    chan struct{}
@@ -44,7 +46,10 @@ type Group struct {
 // a composition Hook can Add services after their resources become available.
 // Run requires at least one member unless the group has already been stopped.
 func NewGroup(members ...NamedService) (*Group, error) {
-	g := &Group{runDone: make(chan struct{}), shutdownDone: make(chan struct{})}
+	g := &Group{
+		runDone: make(chan struct{}), shutdownDone: make(chan struct{}),
+		names: make(map[string]bool, len(members)), instances: make(map[Service]string, len(members)),
+	}
 	if err := g.Add(members...); err != nil {
 		return nil, err
 	}
@@ -58,29 +63,34 @@ func hasIdentity(s Service) bool {
 	return t.Kind() == reflect.Pointer && t.Elem().Size() > 0
 }
 
-func validateGroupMembers(existing, members []NamedService) error {
-	names := make(map[string]bool, len(existing)+len(members))
-	instances := make(map[Service]string)
-	for _, m := range existing {
-		if hasIdentity(m.Service) {
-			instances[m.Service] = m.Name
+func (g *Group) indexMembers(members []NamedService) (err error) {
+	// Roll back only this batch's accepted prefix on a name or identity conflict.
+	accepted := 0
+	defer func() {
+		if err != nil {
+			for _, m := range members[:accepted] {
+				delete(g.names, m.Name)
+				if hasIdentity(m.Service) {
+					delete(g.instances, m.Service)
+				}
+			}
 		}
-		names[m.Name] = true
-	}
+	}()
 	for _, m := range members {
-		if strings.TrimSpace(m.Name) == "" || names[m.Name] {
+		if strings.TrimSpace(m.Name) == "" || g.names[m.Name] {
 			return fmt.Errorf("app: service names must be nonempty and unique: %q", m.Name)
 		}
 		if isnil.Check(m.Service) {
 			return fmt.Errorf("app: service %q is required", m.Name)
 		}
 		if hasIdentity(m.Service) {
-			if previous, exists := instances[m.Service]; exists {
+			if previous, exists := g.instances[m.Service]; exists {
 				return fmt.Errorf("app: service %q already registered as %q", m.Name, previous)
 			}
-			instances[m.Service] = m.Name
+			g.instances[m.Service] = m.Name
 		}
-		names[m.Name] = true
+		g.names[m.Name] = true
+		accepted++
 	}
 	return nil
 }
@@ -101,15 +111,21 @@ func (g *Group) Add(members ...NamedService) error {
 	if g.reserved || g.started || g.stopped {
 		return errors.New("app: group registration is closed")
 	}
-	if err := validateGroupMembers(g.members, members); err != nil {
+	if err := g.indexMembers(members); err != nil {
 		return err
 	}
-	if len(members) == 0 {
-		return nil
-	}
 	g.members = append(g.members, members...)
+	return nil
+}
+
+// Both Run and pre-start rollback freeze registration under g.mu. Allocate
+// lifecycle state once, including for a group stopped before Run.
+func (g *Group) freezeLocked() {
+	if g.first != nil || g.runDone == nil {
+		return
+	}
+	g.names, g.instances = nil, nil
 	n := len(g.members)
-	// No lifecycle callback has run, so rebuilding these empty slots is safe.
 	g.first = make(chan error, n)
 	g.runErrors = make([]error, n)
 	g.runFinished = make([]bool, n)
@@ -117,7 +133,6 @@ func (g *Group) Add(members ...NamedService) error {
 	g.shutdownFinished = make([]bool, n)
 	g.closeOnce = make([]sync.Once, n)
 	g.closeErrors = make([]error, n)
-	return nil
 }
 
 // Run starts every member and returns its first exit. A nil early exit is an
@@ -152,6 +167,7 @@ func (g *Group) reserveTree() error {
 			return fmt.Errorf("app: %s: group Run may only be called once", n.path)
 		}
 		current.reserved = true
+		current.freezeLocked()
 		stopped := current.stopped
 		members := current.members
 		current.mu.Unlock()
@@ -216,6 +232,7 @@ func (g *Group) stop() {
 	defer g.mu.Unlock()
 	if !g.stopped {
 		g.stopped = true
+		g.freezeLocked()
 		if !g.started {
 			for i := range g.members {
 				g.runFinished[i] = true
