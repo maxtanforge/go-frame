@@ -49,6 +49,7 @@ type Prepared struct {
 	engine     *validator.Validate
 	options    Options
 	fieldCount int
+	hasCustom  bool
 }
 
 // Prepare compiles one DTO type; declaration errors fail here, not per request.
@@ -136,6 +137,11 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 			t = t.Elem()
 		}
 	}
+	// custom visits addressable values after unwrapping pointers and optional fields.
+	custom := reflect.TypeFor[interface{ Validate(*validation.Context) }]()
+	if reflect.PointerTo(t).Implements(custom) {
+		p.hasCustom = true
+	}
 	if t == reflect.TypeFor[time.Time]() {
 		return n, nil
 	}
@@ -171,7 +177,6 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 					return nil, validation.ErrSchema
 				}
 			}
-			custom := reflect.TypeFor[interface{ Validate(*validation.Context) }]()
 			if f.Type.Implements(custom) || (f.Type.Kind() != reflect.Pointer && reflect.PointerTo(f.Type).Implements(custom)) {
 				return nil, validation.ErrSchema
 			}
@@ -379,7 +384,7 @@ func (p *Prepared) Collect(value any, states map[string]validation.FieldState) (
 	if states == nil {
 		states = map[string]validation.FieldState{}
 		p.states(p.root, v, "", nil, states)
-	} else {
+	} else if p.hasCustom {
 		clone := map[string]validation.FieldState{}
 		for k, s := range states {
 			s.Path = append(validation.Path{}, s.Path...)
@@ -390,6 +395,11 @@ func (p *Prepared) Collect(value any, states map[string]validation.FieldState) (
 	c := validation.NewContext(states, p.options.MaxWork)
 	p.walk(p.root, v, "", states, c)
 	fieldErr := c.Err()
+	// Field validation only reads the supplied states. Only custom validation
+	// needs a separate mutable snapshot, issue budget and traversal.
+	if !p.hasCustom {
+		return fieldErr, nil
+	}
 	if fieldErr != nil && !errors.Is(fieldErr, validation.ErrInvalid) {
 		return fieldErr, nil
 	}

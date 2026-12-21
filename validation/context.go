@@ -33,7 +33,7 @@ func NewContext(states map[string]FieldState, limit int) *Context {
 	if limit <= 0 {
 		limit = 4096
 	}
-	c := &Context{states: make(map[string]FieldState, len(states)), limit: limit, byPath: make(map[string][]string, len(states))}
+	c := &Context{states: make(map[string]FieldState, len(states)), limit: limit}
 	for key, state := range states {
 		if !ValidIssue(Issue{Path: state.Path, Code: "validation", Message: state.Label}) {
 			c.failure = ErrSchema
@@ -41,8 +41,6 @@ func NewContext(states map[string]FieldState, limit int) *Context {
 		}
 		state.Path = append(Path{}, state.Path...)
 		c.states[key] = state
-		k := pathKey(state.Path)
-		c.byPath[k] = append(c.byPath[k], key)
 	}
 	return c
 }
@@ -105,6 +103,14 @@ func (c *Context) Record(issue Issue) {
 		return
 	}
 	c.issues = append(c.issues, cloneIssue(issue))
+	// Successful validation never needs a reverse lookup by wire path.
+	if c.byPath == nil {
+		c.byPath = make(map[string][]string, len(c.states))
+		for key, state := range c.states {
+			k := pathKey(state.Path)
+			c.byPath[k] = append(c.byPath[k], key)
+		}
+	}
 	for _, name := range c.byPath[pathKey(issue.Path)] {
 		state := c.states[name]
 		state.Invalid = true
