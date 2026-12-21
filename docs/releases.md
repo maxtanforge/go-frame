@@ -2,33 +2,45 @@
 
 ## 分支与版本
 
-日常改动通过 PR 合入 `dev`。准备发布时将验证过的 `dev` 合入 `main`。
-普通分支推送不会触发 Release。
+日常 PR 合入 `dev`，发版时将验证过的提交合入 `main`。推送 `dev` 或向 `dev`、`main` 提交 PR 会触发[候选版本检查](../.github/workflows/verify.yml)。只有推送版本标签才会触发 [Release 工作流](../.github/workflows/release.yml)。
 
-当前最低 Go 版本为 1.27.5。PR 检查覆盖 Windows、Linux race、独立消费、fuzz 和公开库 API 对比。发布工作流在标签验证和构建前复用[集成与依赖检查](../.github/workflows/integration.yml)。检查失败时先处理失败项，再继续发布。
-
-以根目录 `VERSION` 为版本声明。调整版本时同步服务模板依赖和文档声明，
-并在[更新日志](../CHANGELOG.md)添加非空的 `## [vMAJOR.MINOR.PATCH]` 条目。
-由[版本一致性检查](verification.md#发布一致性)核对。
+| 要确认的状态 | 依据 |
+|---|---|
+| 源码声明 | [VERSION](../VERSION)、[更新日志](../CHANGELOG.md)、[服务模板](../templates/service/go.mod)和[独立 SQLite 模块](../examples/transactions/sqlitetest/go.mod) 的框架版本一致 |
+| 标签归属 | 远端标签解析出的提交与待发布提交一致，且属于 `origin/main` 历史 |
+| 版本可用 | 无本地替换的独立工程下载、测试并构建成功，报告中的 `source_commit` 与标签提交一致 |
+| 发布完成 | [Release 工作流](https://github.com/maxtanforge/go-frame/actions/workflows/release.yml) 成功，并能在 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases) 查看该版本 |
 
 ## 发布流程
 
-1. 在待发布提交上执行 `go run ./scripts/release-check`，并按[开发指南](development.md#工具取舍及验证)完成 race 和独立消费验证。
-2. 将待发布提交合入 `main`，在对应提交上创建与 `VERSION` 一致的稳定版本标签（`vMAJOR.MINOR.PATCH`）。
-3. 在该提交上运行 `go run ./scripts/release-check --tag`，然后只推送这一个标签。
-4. 在 GitHub Actions 查看 Release 工作流的验证和发布结果。
+1. 对齐上述版本及 README、[验证说明](verification.md)中的声明。更新日志使用独立的 `## [vMAJOR.MINOR.PATCH]` 标题。工作流原样提取该节，发布说明中的仓库链接应指向对应标签。
+2. 在根目录执行 `go run ./scripts/release-check`。核对候选提交的 Windows、Linux race、独立消费、fuzz、公共 API 对比和[实库集成](integration-testing.md#真实依赖)结果。
+3. 将验证过的提交合入 `main` 并推送。比较本地 HEAD 与远端 `main`，检查目标标签尚不存在。若合并产生额外内容，先验证合并结果。
+4. 在该提交上创建与 `VERSION` 一致的标签。执行 `go run ./scripts/release-check --tag` 后，仅推送这个标签。
 
-[Release 工作流](../.github/workflows/release.yml)核对标签、版本及提交是否属于
-`main` 的历史，执行 `sh scripts/verify.sh --race`，再用
-`go run ./scripts/consumer --repo . --mode workspace --network --race --budget 10m`
-验证独立消费工程。CI 允许下载缺失依赖，此步骤通过本地 `replace` 使用被标记的源码。
-随后以 `--mode remote --version "$GITHUB_REF_NAME"` 在无本地替换的工程中下载和使用标签。
-该步骤直接解析框架模块的 Git 标签，并核对下载来源提交与工作流检出的提交一致。其他依赖沿用模块代理配置。
-两项验证通过后，工作流使用 GitHub 内置令牌创建 Release，发布说明来自标签提交中对应版本的更新日志。
+在仓库根目录使用以下只读命令核对提交和标签。附注标签的 `^{}` 行显示最终提交。
+
+```powershell
+$version = (Get-Content VERSION -Raw).Trim()
+git rev-parse HEAD
+git ls-remote origin refs/heads/main "refs/tags/$version" "refs/tags/$version^{}"
+```
+
+## 标签触发的检查
+
+1. 复用[集成与依赖检查](../.github/workflows/integration.yml)，启动独立 MySQL、PostgreSQL 和 Redis 服务，核对事务与断连恢复。
+2. 校验稳定标签、`VERSION` 和 `main` 归属，读取更新日志，执行 Linux race 和工作区消费验证。
+3. 在没有本地 `replace` 的独立工程中直接下载框架标签，验证消费结果与提交号。其他依赖沿用模块代理配置。
+4. 验证通过后由工作流创建 GitHub Release。
 
 ## 发布后验收
 
-按[独立消费工程验收](development.md#独立消费工程验收)使用刚发布的标签执行无本地
-`replace` 的远程验证。GitHub 标签与 Release 是两个状态。标签推送后 Go 即可尝试
-读取该版本，工作流失败时标签仍存在。先查看失败步骤；若需修正已供消费的代码，
-使用新版本发布。
+核对发布页与目标标签，再按[远程消费说明](verification.md#独立消费工程验收)检查服务模板、Ent 示例和分类业务工程。可从框架根目录独立复验。
+
+```powershell
+$env:GOWORK = 'off'
+$version = (Get-Content VERSION -Raw).Trim()
+go run ./scripts/consumer --repo . --mode remote --version $version --network --budget 10m
+```
+
+若标签已推送但发布工作流失败，Go 用户仍可能下载该版本。先查明失败步骤。临时环境故障可重跑原工作流，已供消费的源码需要修正时另发新版本，保留原标签。

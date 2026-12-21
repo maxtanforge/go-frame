@@ -28,6 +28,8 @@ golangci-lint 以钉住版本 `go run github.com/golangci/golangci-lint/v2/cmd/g
 例如 GOCACHE。统一验证脚本从第一条 Go 命令起使用 `GOWORK=off`，
 避免开发机的工作区改变验证所用的模块图。脚本不会执行 `go env -w`。
 
+若直接运行 Go 命令时出现 `go.work` 版本低于模块要求的错误，可在单独终端运行 `$env:GOWORK = 'off'`（PowerShell）或 `export GOWORK=off`（Unix），再核对 `go version` 和 `go env GOWORK`。
+
 ## 迭代冒烟与测量
 
 `-Changed` / `--changed` 比较当前工作区与 HEAD，包含暂存、未暂存和未忽略的新文件，
@@ -57,14 +59,15 @@ go run ./scripts/release-check
 go run ./scripts/release-check --tag
 ```
 
-入口复用 `TestReleaseVersionConsistency` 检查 VERSION、模板依赖及文档版本声明。
+入口复用 `TestReleaseVersionConsistency` 检查 VERSION、更新日志首个版本标题、模板依赖、根 README 和本文的版本声明。另需人工核对独立 SQLite 模块的依赖版本及发布说明正文。
+
 `--tag` 支持轻量和附注标签；缺失或指向其他提交即失败。它只检查本地版本一致性及标签归属，
 不创建/推送标签，不证明工作区干净，也不证明远程发布、race 或消费验收已通过。
 分支、标签、GitHub Release 和发布后的消费验收见[版本发布](releases.md)。
 
 ## 现有外部 CI 接入
 
-[合并验证](../.github/workflows/verify.yml) 在 Linux 运行 race、消费工程、API 对比和两个有时间上限的 fuzz 目标，在 Windows 执行 PowerShell 验证与消费测试。[独立集成任务](../.github/workflows/integration.yml) 由合并和发布工作流共用。MySQL、PostgreSQL、Redis 使用临时服务，故障恢复测试通过本地代理切断连接。任务检测测试跳过并失败退出。依赖检查使用固定版本 govulncheck。模块告警和可达调用要分别看待。
+[合并验证](../.github/workflows/verify.yml) 在 Linux 运行 race、消费工程、查询分配与基准、API 对比和两个有时间上限的 fuzz 目标，在 Windows 执行 PowerShell 验证与消费测试。[独立集成任务](../.github/workflows/integration.yml) 由合并和发布工作流共用。MySQL、PostgreSQL、Redis 使用临时服务，故障恢复测试通过本地代理切断连接。按包和测试全名核对通过记录，缺项、跳过或失败都会阻止通过。依赖检查使用固定版本 govulncheck。模块告警和可达调用要分别看待。
 
 本地可单独复现两个 fuzz 目标。
 
@@ -95,7 +98,7 @@ tidy/test/vet/build 与综合认证测试。选择 race 时同时将 `--race` �
 
 runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译时需要已缓存的工具依赖或可访问的模块代理。消费验收的依赖预热方式见[独立消费工程验收](#独立消费工程验收)。
 
-当前版本为 `v0.3.0`；发布前说明所选提交的变更与支持范围，发布后使用新标签执行远程消费验收。版本声明与标签检查见[发布一致性](#发布一致性)。
+当前版本为 `v0.3.0`。发布前核对[更新日志](../CHANGELOG.md)，发布后用新标签执行[远程消费验收](#独立消费工程验收)。版本声明与标签检查见[发布一致性](#发布一致性)。
 
 ## 独立服务模板
 
@@ -205,7 +208,7 @@ Linux 上运行脚本才是 Linux 执行验证。在 Windows 上设置 GOOS=linu
 go test ./http/endpoint -run '^$' -bench BenchmarkQueryHandler -benchmem -count=3
 go -C examples/transactions/sqlitetest test ./... -count=5
 go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
-./scripts/api-diff.ps1 -Base v0.2.7
+./scripts/api-diff.ps1 -Base v0.2.7 -CheckLibrary
 ```
 
 基准使用相同 DTO、分页查询、处理函数和响应写入，包含 httptest 请求与记录器开销。SQLite 测试使用独立模块，标准库 database/sql 不含驱动，测试驱动不会进入框架依赖。它检查本地文件库中的事务可见性，生产方言和隔离级别需另测。

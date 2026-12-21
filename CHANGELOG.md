@@ -2,7 +2,10 @@
 
 ## [v0.3.0]
 
-升级前请读 [迁移清单](docs/README.md#v030-接入)。
+本版将 DTO 路由声明、输入校验、操作日志和 OpenAPI 文档串在同一套接口定义上。已有服务可继续使用显式路由，逐个模块迁移。
+
+- [迁移清单](https://github.com/maxtanforge/go-frame/blob/v0.3.0/docs/README.md#v030-接入) · [服务模板](https://github.com/maxtanforge/go-frame/tree/v0.3.0/templates/service) · [可运行示例](https://github.com/maxtanforge/go-frame/tree/v0.3.0/examples)
+- 在已有业务模块中运行 `go get github.com/maxtanforge/go-frame@v0.3.0`，再执行 `go mod tidy` 和 `go test ./...`。
 
 ### 升级时需要调整
 
@@ -10,7 +13,7 @@
 - 操作事件的查询参数、路径参数和 JSON 正文改为显式启用。HTTP span 仅保留方法、状态码、路由模板和协议。错误日志文本上限为 2 KiB。
 - 分页从固定的 `d` 和 `lte` 标签迁移到路由组策略。手工构造输入改用 `Policy.Bind`，只需要窗口时用 `NewWindow`。
 - 显式 dotenv 文件拒绝未知键，进程环境仍按声明读取。YAML 单个数值标量保留原始拼写。环境名支持 `staging` 等标识。
-- Redis 锁与缓存命名空间不再允许冒号，逻辑键仍可包含冒号。升级前协调旧键与在途锁，见 [Redis 锁迁移说明](lock/redis/README.md)。
+- Redis 锁与缓存命名空间不再允许冒号，逻辑键仍可包含冒号。升级前协调旧键与在途锁，见 [Redis 锁迁移说明](https://github.com/maxtanforge/go-frame/blob/v0.3.0/lock/redis/README.md)。
 - 仅使用 stdout 时移除轮换间隔和分流配置。下载处理函数返回 `respond.File` 值，指针声明在启动期报错。示例上传回调改用 `binding.StagedFile`。
 
 ### 新能力
@@ -19,10 +22,12 @@
 - 请求、日志和操作事件共享接口标识。可按操作 ID 选择 `Describe` 结果和 OpenAPI 3.1 文档内容。支持站点和 API 共用端口。
 - 支持字段级空值处理、类型转换、时间解析、统一错误观测及 `respond.Messages` 默认文案。
 - DTO 嵌入 `pagination.Input` 后通过 `Window()` 复用结果。新增 `Map`、`MapSlice`、游标遍历、分批读取和事务提交后返回值。
-- 支持结构化日志脱敏、按小时或按日轮换、访问与操作日志分流（`LOG_SPLIT=true`）、[原生 SQL 日志](database/sqllog/README.md)及 SQL 和缓存子跨度。
+- 支持结构化日志脱敏、按小时或按日轮换、访问与操作日志分流（`LOG_SPLIT=true`）、[原生 SQL 日志](https://github.com/maxtanforge/go-frame/blob/v0.3.0/database/sqllog/README.md)及 SQL 和缓存子跨度。
 - 支持依赖有序的模块注册、上传暂存、进程内限流和并发防重。`frame module` 可生成含分页列表与测试的 CRUD 模块。
 
 ### 正确性与可靠性
+
+- 逐包核对 MySQL、PostgreSQL 和 Redis 集成测试，缺项、跳过或失败均阻止通过。新增分页查询的内存分配回归检查。
 
 - 修复操作事件快照共享嵌套字段的问题。自定义 Sink 修改数组或 map 内的值后，同一策略的日志处理器会重新脱敏。
 - 日期默认值按声明格式检查。DTO 路由合并多来源字段问题时优先报告路径。减少普通字段校验和多次注册服务的内存分配。
