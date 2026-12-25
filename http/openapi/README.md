@@ -25,6 +25,10 @@ if err != nil {
 
 DTO 请求体及其嵌套对象的 `additionalProperties` 默认是 `true`。启用 `RejectUnknown` 后为 `false`。此设置与响应模型检查 `StrictResponses` 相互独立。
 
+`empty=omit` 允许把空串视作缺失时，输入模型也接受空串，包括带默认值的数字字段。`empty=reject` 排除空串。配合 `trim` 时纯空白输入按空串处理。`present` 等要求显式传值的规则仍生效。自定义 Go 校验逻辑不会自动转换成 Schema。
+
+启用 `IncludeEnums` 时，带 `trim` 和 `oneof` 的字符串会保留 `enum` 供客户端读取标准值，同时用 `anyOf` 的另一个分支描述前后带空白的输入。关闭枚举导出后，两个分支都不会列出候选值。
+
 生成器对未知自定义编码器和过深、过大的响应结构保留开放 Schema。函数校验器、跨字段关系、复杂 JSON 嵌入冲突、时间解析细节和运行时错误映射仍以服务端行为为准。不要直接把内部 `Policies()` 当作公开文档。
 
 `optional.Field[T]` 配置 required 时可以省略，传入具体值后才校验。需要禁用省略及 null 时使用 present。生成器与路由参数目录共用 `Parameter.Required()`，不会把 dive 后的元素规则当成数组的必填声明。

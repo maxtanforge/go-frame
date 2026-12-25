@@ -2,8 +2,10 @@ package endpoint_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -151,4 +153,100 @@ func TestStringEncodedNumericConstraint(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(doc), `"count":{"type":"string"}`)
 	require.NotContains(t, string(doc), "minLength")
+}
+
+func TestEmptyInputContractAndHTTP(t *testing.T) {
+	type draft struct {
+		router.Meta `method:"POST" path:"/draft" operationId:"draft.save"`
+		Count       int    `json:"count" input:"empty=omit" d:"5"`
+		Title       string `json:"title" input:"trim,empty=reject"`
+		Format      string `json:"format" input:"empty=omit" d:"csv" v:"oneof=csv pdf"`
+	}
+	api := buildAPI(t, endpoint.NewGroup("/api"), func(_ context.Context, in *draft) (string, error) {
+		return strconv.Itoa(in.Count) + "/" + in.Format, nil
+	}, nil)
+	raw, err := openapi.Generate(api, openapi.Options{Title: "draft", Version: "1", OperationIDs: []string{"draft.save"}, IncludeEnums: true})
+	require.NoError(t, err)
+	raw = requestProperties(t, raw, "/api/v1/draft")
+	var props map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &props))
+	for _, tc := range []struct {
+		field, value, schema string
+		status               int
+	}{
+		{"count", `""`, `{"anyOf":[{"type":"integer"},{"type":"string","maxLength":0}]}`, 200},
+		{"title", `"  "`, `{"type":"string","pattern":"\\S"}`, 400},
+		{"format", `""`, `{"anyOf":[{"type":"string","enum":["csv","pdf"]},{"type":"string","maxLength":0}]}`, 200},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			require.JSONEq(t, tc.schema, string(props[tc.field]))
+			r := httptest.NewRequest("POST", "/api/v1/draft", strings.NewReader(`{"`+tc.field+`":`+tc.value+`}`))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			api.ServeHTTP(w, r)
+			require.Equal(t, tc.status, w.Code)
+			if w.Code == 200 {
+				require.Contains(t, w.Body.String(), `"data":"5/csv"`)
+			}
+		})
+	}
+}
+
+func TestTrimmedEnumContractMatchesHTTP(t *testing.T) {
+	type filter struct {
+		router.Meta `method:"POST" path:"/filter" operationId:"filter.run"`
+		Kind        string `json:"kind" input:"trim,empty=omit" d:"x" v:"oneof=x y a.b c+"`
+	}
+	api := buildAPI(t, endpoint.NewGroup("/api"), func(_ context.Context, in *filter) (string, error) { return in.Kind, nil }, nil)
+	opts := openapi.Options{Title: "filter", Version: "1", OperationIDs: []string{"filter.run"}, IncludeEnums: true}
+	raw, err := openapi.Generate(api, opts)
+	require.NoError(t, err)
+	var props map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(requestProperties(t, raw, "/api/v1/filter"), &props))
+	raw = props["kind"]
+	var prop struct {
+		AnyOf []struct {
+			Pattern string   `json:"pattern"`
+			Enum    []string `json:"enum"`
+		} `json:"anyOf"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &prop))
+	require.Len(t, prop.AnyOf, 3)
+	require.Equal(t, []string{"x", "y", "a.b", "c+"}, prop.AnyOf[0].Enum)
+	for _, tc := range []struct {
+		value string
+		ok    bool
+	}{
+		{" y ", true}, {"x", true}, {"\ta.b\n", true}, {"aXb", false}, {"c+", true}, {"ccc", false}, {" ", true}, {"oops", false},
+	} {
+		body, err := json.Marshal(map[string]string{"kind": tc.value})
+		require.NoError(t, err)
+		r := httptest.NewRequest("POST", "/api/v1/filter", strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		allowed := false
+		for _, branch := range prop.AnyOf[1:] {
+			require.NotEmpty(t, branch.Pattern)
+			allowed = allowed || regexp.MustCompile(branch.Pattern).MatchString(tc.value)
+		}
+		require.Equal(t, tc.ok, allowed, tc.value)
+		require.Equal(t, tc.ok, w.Code == 200, tc.value)
+	}
+	opts.IncludeEnums = false
+	hidden, err := openapi.Generate(api, opts)
+	require.NoError(t, err)
+	require.NotContains(t, string(hidden), "a.b")
+	require.NotContains(t, string(hidden), `a\\.b`)
+}
+
+func requestProperties(t *testing.T, raw []byte, path string) json.RawMessage {
+	t.Helper()
+	for _, key := range []string{"paths", path, "post", "requestBody", "content", "application/json", "schema", "properties"} {
+		var obj map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(raw, &obj))
+		require.Contains(t, obj, key)
+		raw = obj[key]
+	}
+	return raw
 }

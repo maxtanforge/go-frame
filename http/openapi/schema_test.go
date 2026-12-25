@@ -9,6 +9,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/id"
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,6 +19,14 @@ func TestInputWireSchemas(t *testing.T) {
 		wire               any
 		input, rules, want string
 	}{
+		{"empty omitted", 0, "empty=omit", "", `{"anyOf":[{"type":"integer"},{"type":"string","maxLength":0}]}`},
+		{"empty trimmed", false, "trim,empty=omit", "", `{"anyOf":[{"type":"boolean"},{"type":"string","pattern":"^\\s*$"}]}`},
+		{"empty rejected", "", "empty=reject", "", `{"type":"string","minLength":1}`},
+		{"empty trimmed reject", "", "trim,empty=reject,accept=integer", "", `{"anyOf":[{"type":"string","pattern":"\\S"},{"type":"integer"}]}`},
+		{"empty required", "", "empty=omit", "present", `{"type":"string","minLength":1}`},
+		{"empty numeric required", 0, "empty=omit", "present", `{"type":"integer"}`},
+		{"empty enum", "", "empty=omit", "oneof=csv pdf", `{"anyOf":[{"type":"string","enum":["csv","pdf"]},{"type":"string","maxLength":0}]}`},
+		{"min preserved", "", "empty=reject", "min=3", `{"type":"string","minLength":3}`},
 		{"date or millis", time.Time{}, "time=date,accept=millis", "", `{"anyOf":[{"type":"string","format":"date"},{"type":"integer"}]}`},
 		{"timestamp", time.Time{}, "time=rfc3339", "", `{"type":"string","format":"date-time"}`},
 		{"local datetime", time.Time{}, "time=datetime", "", `{"type":"string"}`},
@@ -39,7 +48,9 @@ func TestInputWireSchemas(t *testing.T) {
 		{"inclusive range", 0, "", "gte=0,lte=3", `{"type":"integer","minimum":0,"maximum":3}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, _ := inputSchema(router.Parameter{Source: "json", WireType: reflect.TypeOf(tc.wire), Input: tc.input, Rules: tc.rules}, true)
+			in, valid := dtofields.ParseInput(tc.input)
+			require.True(t, valid)
+			s, _ := inputSchema(router.Parameter{Source: "json", WireType: reflect.TypeOf(tc.wire), Rules: tc.rules}, in, true)
 			raw, err := json.Marshal(s)
 			require.NoError(t, err)
 			require.JSONEq(t, tc.want, string(raw))

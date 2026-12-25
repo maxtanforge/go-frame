@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
@@ -228,7 +229,11 @@ func parameters(op object, c *router.Contract, includeEnums bool) error {
 		if p.WireType == nil {
 			return errors.New("missing parameter type")
 		}
-		schema, child := inputSchema(p, includeEnums)
+		in, valid := dtofields.ParseInput(p.Input)
+		if !valid {
+			return fmt.Errorf("invalid input policy for %s", p.Name)
+		}
+		schema, child := inputSchema(p, in, includeEnums)
 		if p.Source == "path" || p.Source == "query" {
 			params = append(params, object{"name": p.Name, "in": p.Source, "required": p.Required(), "schema": schema})
 			continue

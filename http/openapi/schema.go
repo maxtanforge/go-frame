@@ -4,6 +4,7 @@ import (
 	"encoding"
 	"encoding/json"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/id"
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 )
 
 func scalar(kind string) object                { return object{"type": kind} }
@@ -32,7 +34,7 @@ func primitive(t reflect.Type) object {
 	return object{}
 }
 
-func inputSchema(p router.Parameter, includeEnums bool) (object, object) {
+func inputSchema(p router.Parameter, in dtofields.Input, includeEnums bool) (object, object) {
 	t := p.WireType
 	array := t.Kind() == reflect.Slice
 	if array {
@@ -42,7 +44,6 @@ func inputSchema(p router.Parameter, includeEnums bool) (object, object) {
 	if pointer {
 		t = t.Elem()
 	}
-	opts := strings.Split(p.Input, ",")
 	s := primitive(t)
 	var child object
 	switch {
@@ -50,15 +51,13 @@ func inputSchema(p router.Parameter, includeEnums bool) (object, object) {
 		s = scalar("string")
 	case t == reflect.TypeFor[time.Time]():
 		s = scalar("integer")
-		for _, option := range opts {
-			switch option {
-			case "time=date":
-				s = object{"type": "string", "format": "date"}
-			case "time=datetime":
-				s = scalar("string")
-			case "time=rfc3339":
-				s = object{"type": "string", "format": "date-time"}
-			}
+		switch in.Layout {
+		case time.DateOnly:
+			s = object{"type": "string", "format": "date"}
+		case time.DateTime:
+			s = scalar("string")
+		case time.RFC3339:
+			s = object{"type": "string", "format": "date-time"}
 		}
 	case t.Kind() == reflect.Struct:
 		child = object{"type": "object", "properties": object{}}
@@ -72,34 +71,15 @@ func inputSchema(p router.Parameter, includeEnums bool) (object, object) {
 	if !p.StringEncoded && t != reflect.TypeFor[time.Time]() && t != reflect.TypeFor[id.ID]() {
 		inputConstraints(s, rules, includeEnums)
 	}
-	for _, option := range opts {
-		switch option {
-		case "accept=json":
-			if p.Nullable || (slices.Contains(opts, "null=omit") && !p.Required()) {
-				return object{}, nil
-			}
-			return object{"not": scalar("null")}, nil
-		case "accept=string":
-			pattern := "-?[0-9]+"
-			switch t.Kind() {
-			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-				pattern = "[0-9]+"
-			case reflect.Float32, reflect.Float64:
-				pattern = `-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?`
-			}
-			if slices.Contains(opts, "empty=omit") && !p.Required() {
-				pattern = "(?:" + pattern + ")?"
-			}
-			if slices.Contains(opts, "trim") {
-				pattern = `\s*` + pattern + `\s*`
-			}
-			s = object{"anyOf": []object{s, {"type": "string", "pattern": "^" + pattern + "$"}}}
-		case "accept=integer", "accept=millis":
-			s = alternative(s, "integer")
-		case "accept=number":
-			s = alternative(s, "number")
+	required := p.Required()
+	nullable := p.Nullable || in.Null == "omit" && !required
+	if in.Accept == "json" {
+		if nullable {
+			return object{}, nil
 		}
+		return object{"not": scalar("null")}, nil
 	}
+	s = wireAlternatives(s, t.Kind(), in, required)
 	if array {
 		if pointer && p.Source == "json" && !(router.Parameter{Rules: element}).Required() {
 			s = alternative(s, "null")
@@ -107,10 +87,71 @@ func inputSchema(p router.Parameter, includeEnums bool) (object, object) {
 		s = object{"type": "array", "items": s}
 		inputConstraints(s, outer, false)
 	}
-	if p.Nullable || slices.Contains(opts, "null=omit") && !p.Required() {
+	if nullable {
 		s = alternative(s, "null")
 	}
 	return s, child
+}
+
+// Apply constraints to the original type before adding alternate wire types.
+// A blank that becomes missing bypasses value constraints such as oneof.
+func wireAlternatives(s object, kind reflect.Kind, in dtofields.Input, required bool) object {
+	empty := in.EmptyMode(required)
+	variants := []object{s}
+	if s["type"] == "string" {
+		if empty == "reject" {
+			if in.Trim {
+				s["pattern"] = `\S`
+			} else if n, _ := s["minLength"].(int64); n < 1 {
+				s["minLength"] = 1
+			}
+		}
+		if in.Trim {
+			// Keep literal enums for clients generating a choice list. Only
+			// expose the padded spelling when the enum itself was published.
+			if values, ok := s["enum"].([]any); ok {
+				choices := make([]string, 0, len(values))
+				for _, v := range values {
+					choices = append(choices, regexp.QuoteMeta(v.(string)))
+				}
+				pattern := `^\s*(?:` + strings.Join(choices, "|") + `)\s*$`
+				variants = append(variants, object{"type": "string", "pattern": pattern})
+			}
+		}
+	}
+	switch in.Accept {
+	case "string":
+		variants = append(variants, numericText(kind, in.Trim))
+	case "integer", "millis":
+		variants = append(variants, scalar("integer"))
+	case "number":
+		variants = append(variants, scalar("number"))
+	}
+	if empty == "omit" {
+		blank := object{"type": "string", "maxLength": 0}
+		if in.Trim {
+			blank = object{"type": "string", "pattern": `^\s*$`}
+		}
+		variants = append(variants, blank)
+	}
+	if len(variants) == 1 {
+		return s
+	}
+	return object{"anyOf": variants}
+}
+
+func numericText(kind reflect.Kind, trim bool) object {
+	pattern := "-?[0-9]+"
+	switch kind {
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		pattern = "[0-9]+"
+	case reflect.Float32, reflect.Float64:
+		pattern = `-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?`
+	}
+	if trim {
+		pattern = `\s*` + pattern + `\s*`
+	}
+	return object{"type": "string", "pattern": "^" + pattern + "$"}
 }
 
 // Only publish rules with a direct wire equivalent. Quoted enums and
