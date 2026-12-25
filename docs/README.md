@@ -52,7 +52,7 @@
 | 检查项 | 升级动作 | 验证重点 |
 |---|---|---|
 | 工具链 | 开发机和构建机都执行 `go version`，使用 Go 1.27.5 或更高兼容版本 | 显式使用的 `go.work` 满足各模块版本要求。精简镜像提供命名时区数据 |
-| [请求 DTO](../http/request/README.md) | GET、HEAD 普通字段默认从 query 读取，可用 JSON 标签命名。路径和正文共存时使用 `Body` | 分别测试缺失、显式 null、非法输入和日期默认值。多来源可合并问题先报告路径字段 |
+| [请求 DTO](../http/request/README.md) | 查询、JSON 和表单文本默认忽略多余字段。路径和正文共存时使用 `Body` | 分别测试缺失、显式 null、非法输入和日期默认值。多来源可合并问题先报告路径字段 |
 | [分页](../pagination/README.md) | 手工输入用 `Policy.Bind`，嵌入 `pagination.Input` 后使用 `Window()` | 分别测试省略、显式传 0 和超过最大页大小 |
 | [配置](../config/loader/README.md) | 清理显式 dotenv 中未声明的键，检查 YAML 数字原文 | 验证前导零和部署时使用的真实环境名 |
 | [Redis](../lock/redis/README.md) | 为锁、缓存分配不同且无冒号的命名空间 | 切换前处理存量租约，避免新旧锁名同时生效 |

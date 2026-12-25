@@ -97,7 +97,7 @@ func (Product) Mixin() []ent.Mixin {
 
 ## PATCH、事务与分页
 
-`optional.Field[T]` 保留缺省、null 和值三态。在服务中使用 Ent 的 `SetPrice(0)`、`SetActive(false)`、`ClearNote()`，不会遗漏零值。未知字段在 JSON 解码阶段拒绝，系统字段从请求 DTO 中排除。非 HTTP 调用通过 tags.Prepared.Validate 校验显式构造的 DTO（无法恢复请求缺失信息），数据库唯一约束和业务状态仍需单独处理。
+`optional.Field[T]` 保留缺省、null 和值三态。在服务中使用 Ent 的 `SetPrice(0)`、`SetActive(false)`、`ClearNote()`，不会遗漏零值。请求 DTO 不声明系统字段，客户端多传这些字段时默认忽略，ID 和审计信息由服务端决定。非 HTTP 调用通过 tags.Prepared.Validate 校验显式构造的 DTO（无法恢复请求缺失信息），数据库唯一约束和业务状态仍需单独处理。
 
 业务使用 `entdb.WithTx(ctx, client.Tx, func(tx *ent.Tx) error { ... })` 收敛事务收尾逻辑，仍然使用原生 Ent Tx。事务中只使用 tx 客户端；不能假定根客户端或 Frame SQL WithTx 会自动加入。回调/取消错误与回滚错误合并，提交失败不自动重试。示例将商品写入和事件写入放在同一事务，证明事件失败时不会残留商品变更。
 

@@ -61,10 +61,19 @@ if err := items.Bind(handler.List); err != nil {
 | 请求 | 字段声明 | 运行行为 |
 |---|---|---|
 | GET 或 HEAD | `query:"status"` | 默认从查询串取值，嵌入结构的 json 名称也可作为查询名称 |
-| 普通 JSON | `json:"status"` | 默认拒绝未声明的键 |
+| 普通 JSON | `json:"status"` | 默认忽略未声明的键，已声明字段按标签转换和校验 |
 | 路径加正文 | 顶层 `ID string` 标 path，另有未标注的 Body 值结构 | Body 直接对应 JSON 对象。内部字段只写 query 或 form 会导致注册失败 |
 | 可省略且有默认值 | `Name *string` 配合 `d:"ok" v:"required"` | 省略取默认值，显式 null 返回 400 |
 | 日期默认值 | `Since time.Time` 配合 `input:"time=date" d:"2026-01-01"` | 按声明格式检查并在缺失时填入，详见[报表历史示例](../../examples/http/validation/validation_test.go) |
+
+查询、JSON 和表单文本都[默认忽略多传字段](../request/README.md#多传字段)。要防止客户端拼错报表筛选条件，可[只对该接口启用严格模式](../../examples/http/validation/validation_test.go)。
+
+```go
+strict := binding.Options{Limits: request.Options{RejectUnknown: true}}
+if err := g.With().Binding(strict).Bind(h.History); err != nil {
+    return err
+}
+```
 
 路径与查询、表单或 JSON 同时存在字段问题时，路径优先。HTTP 只展示首条安全消息，错误观察器可读取完整问题列表。解析失败、媒体类型不支持、大小超限或取消会终止处理，保留对应错误。
 

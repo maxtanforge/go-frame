@@ -61,3 +61,30 @@ func TestMultipartBinding(t *testing.T) {
 		t.Fatalf("%d %v %s", w.Code, called, w.Body.String())
 	}
 }
+
+func TestMultipartExtraText(t *testing.T) {
+	type input struct{ Count int }
+	for _, strict := range []bool{false, true} {
+		d, err := PrepareMultipart[input](MultipartOptions{Fields: Options{Limits: request.Options{RejectUnknown: strict}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		m := multipart.NewWriter(&b)
+		if err := m.WriteField("count", "2"); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.WriteField("extra", "unused"); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Close(); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/", &b)
+		r.Header.Set("Content-Type", m.FormDataContentType())
+		got, err := d.Decode(httptest.NewRecorder(), r, func(context.Context, request.Upload) error { return nil })
+		if strict && err == nil || !strict && (err != nil || got.Count != 2) {
+			t.Fatalf("strict=%v got=%+v err=%v", strict, got, err)
+		}
+	}
+}

@@ -64,7 +64,7 @@ func processCheck(ctx context.Context, service, root, extension string, env []st
 		code               int
 		message            string
 		envelope           bool
-	}{{"GET", "/healthz", "", 200, "", false}, {"POST", "/greetings", `{"name":"Ada"}`, 200, prefix + ", Ada", true}, {"POST", "/greetings", `{"name":" "}`, 400, "", true}, {"POST", "/greetings", `{"name":"Ada","admin":true}`, 400, "", true}} {
+	}{{"GET", "/healthz", "", 200, "", false}, {"POST", "/greetings", `{"name":"Ada"}`, 200, prefix + ", Ada", true}, {"POST", "/greetings", `{"name":" "}`, 400, "", true}, {"POST", "/greetings", `{"name":"Ada","admin":true}`, 200, prefix + ", Ada", true}} {
 		if e = checkHTTP(ctx, client, base, c.method, c.path, c.body, c.code, c.message, c.envelope); e != nil {
 			return e
 		}

@@ -121,7 +121,7 @@ func TestCRUDThroughAuthenticatedRouter(t *testing.T) {
 	if repo.calls != 0 || repo.updates != 0 {
 		t.Fatal("unauthenticated request reached repository")
 	}
-	for _, tc := range []struct{ method, path, body string }{{"POST", "/books/01/categories", `{"name":"new"}`}, {"POST", "/books/7/categories", `{"name":"new","owner":"bob"}`}, {"POST", "/books/7/categories", `{"name":"new","system":true}`}, {"GET", "/books/7/categories?current=0", ""}, {"GET", "/books/7/categories?size=101", ""}, {"GET", "/books/7/categories?current=9223372036854775807", ""}, {"DELETE", "/categories/01", ""}} {
+	for _, tc := range []struct{ method, path, body string }{{"POST", "/books/01/categories", `{"name":"new"}`}, {"GET", "/books/7/categories?current=0", ""}, {"GET", "/books/7/categories?size=101", ""}, {"GET", "/books/7/categories?current=9223372036854775807", ""}, {"DELETE", "/categories/01", ""}} {
 		before := repo.calls
 		call(tc.method, tc.path, tc.body, "alice", 400)
 		if repo.calls != before {
@@ -129,8 +129,8 @@ func TestCRUDThroughAuthenticatedRouter(t *testing.T) {
 		}
 	}
 	call("POST", "/books/7/categories", `{"name":"new"}`, "bob", 403)
-	data := call("POST", "/books/7/categories", `{"name":"new"}`, "alice", 200)
-	if data["id"] != "42" || repo.model.Owner != "alice" {
+	data := call("POST", "/books/7/categories", `{"name":"new","owner":"bob","system":true}`, "alice", 200)
+	if data["id"] != "42" || repo.model.Owner != "alice" || repo.model.System {
 		t.Fatal(data)
 	}
 	e := events[len(events)-1]
@@ -139,9 +139,12 @@ func TestCRUDThroughAuthenticatedRouter(t *testing.T) {
 	}
 	call("GET", "/categories/42", "", "alice", 200)
 	call("GET", "/categories/42?ts=123", "", "alice", 200)
-	call("GET", "/books/7/categories?ts=123", "", "alice", 400)
+	call("GET", "/books/7/categories?ts=123", "", "alice", 200)
 	call("PATCH", "/categories/42", `{"ts":123}`, "alice", 400)
-	call("PATCH", "/categories/42", `{"note":"kept"}`, "alice", 200)
+	data = call("PATCH", "/categories/42", `{"note":"kept","id":"2","owner":"bob","system":true}`, "alice", 200)
+	if data["id"] != "42" || repo.model.Owner != "alice" || repo.model.System {
+		t.Fatal(data)
+	}
 	data = call("GET", "/books/7/categories", "", "alice", 200)
 	if len(data) != 5 || data["current"] != float64(1) || data["size"] != float64(20) || data["total"] != float64(1) || data["pages"] != float64(1) || repo.offset != 0 || repo.size != 20 {
 		t.Fatal(data)

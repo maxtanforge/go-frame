@@ -29,7 +29,7 @@ func TestInputCompatibility(t *testing.T) {
 	p, e := request.Prepare[compatInput](request.Options{Source: request.JSON})
 	require.NoError(t, e)
 
-	body := `{"code":9007199254740993,"price":1.20,"size":"  ","sort":null,"when":"2024-02-29"}`
+	body := `{"code":9007199254740993,"price":1.20,"size":"  ","sort":null,"when":"2024-02-29","extra":1}`
 	r := httptest.NewRequest("POST", "/", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	v, st, e := p.Decode(httptest.NewRecorder(), r, nil)
@@ -42,7 +42,7 @@ func TestInputCompatibility(t *testing.T) {
 	require.True(t, st["Size"].Omitted)
 	require.False(t, st["Sort"].Present)
 	require.Equal(t, 29, v.When.Day())
-	for _, raw := range []string{`{"code":1.2}`, `{"size":"1e1"}`, `{"size":"128"}`, `{"size":"12xyz"}`, `{"flag":null}`, `{"size":1,"size":2}`, `{"when":"2023-02-29"}`, `{"price":true}`, `{"extra":1}`} {
+	for _, raw := range []string{`{"code":1.2}`, `{"size":"1e1"}`, `{"size":"128"}`, `{"size":"12xyz"}`, `{"flag":null}`, `{"size":1,"size":2}`, `{"when":"2023-02-29"}`, `{"price":true}`} {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(raw))
 		r.Header.Set("Content-Type", "application/json")
 		_, _, err := p.Decode(httptest.NewRecorder(), r, nil)
@@ -55,7 +55,7 @@ func TestInputPolicySources(t *testing.T) {
 	}
 	p, err := request.Prepare[search](request.Options{Source: request.Query})
 	require.NoError(t, err)
-	for query, want := range map[string]int{"": 1, "?page=+": 1, "?page=0": 0, "?page=+2+": 2} {
+	for query, want := range map[string]int{"": 1, "?page=+": 1, "?page=0": 0, "?page=+2+": 2, "?page=3&extra=4": 3} {
 		v, _, err := p.Decode(httptest.NewRecorder(), httptest.NewRequest("GET", "/"+query, nil), nil)
 		require.NoError(t, err)
 		require.Equal(t, want, v.Page)
@@ -261,7 +261,10 @@ func TestJSONSubtree(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []row{{Value: raw}, {}}, v.Rows)
 	}
-	for _, raw := range []string{`{"rows":[{"value":{"x":1,"x":2}}]}`, `{"rows":[{"value":1,"extra":2}]}`, `{"rows":[{"value":` + strings.Repeat("[", 100) + strings.Repeat("]", 100) + `}]}`} {
+	got, err := decode(`{"rows":[{"value":1,"extra":2}]}`)
+	require.NoError(t, err)
+	require.Equal(t, []row{{Value: "1"}}, got.Rows)
+	for _, raw := range []string{`{"rows":[{"value":{"x":1,"x":2}}]}`, `{"rows":[{"value":` + strings.Repeat("[", 100) + strings.Repeat("]", 100) + `}]}`} {
 		_, err = decode(raw)
 		require.Error(t, err)
 	}
@@ -338,4 +341,18 @@ func TestExplicitSliceConversions(t *testing.T) {
 		Ranks []int `json:"ranks" input:"accept=string,empty=omit"`
 	}](request.Options{Source: request.JSON})
 	require.ErrorIs(t, err, request.ErrSchema)
+}
+
+func TestUnknownFieldOptions(t *testing.T) {
+	type input struct{ ID int }
+	_, err := request.Prepare[input](request.Options{Source: request.JSON, RejectUnknown: true, IgnoreUnknown: true})
+	require.ErrorIs(t, err, request.ErrSchema)
+	path, err := request.Prepare[input](request.Options{Source: request.Path, IgnoreUnknown: true})
+	require.NoError(t, err)
+	_, _, err = path.Decode(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), map[string]string{"id": "1", "extra": "2"})
+	require.Error(t, err)
+	form, err := request.Prepare[input](request.Options{Source: request.Form, RejectUnknown: true})
+	require.NoError(t, err)
+	_, _, err = form.DecodeFormValues(map[string][]string{"id": {"1"}, "extra": {"2"}})
+	require.Error(t, err)
 }

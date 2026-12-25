@@ -371,7 +371,7 @@ func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix
 			*issues = append(*issues, validation.Issue{Path: fp, Code: "type", Message: f.Label + "格式不正确"})
 		}
 	}
-	if matched != len(data) && (!options.IgnoreUnknown || source == Path) {
+	if matched != len(data) && (options.RejectUnknown || source == Path) {
 		*issues = append(*issues, validation.Issue{Code: "validation", Message: "请求包含未知参数"})
 	}
 	if current != nil && size != nil {

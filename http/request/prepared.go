@@ -26,10 +26,14 @@ const (
 
 // Options sets preparation limits. Zero selects the documented defaults.
 type Options struct {
-	input                         *fieldRules
-	Pagination                    pagination.Policy
-	Source                        Source
-	IgnoreUnknown                 bool
+	input      *fieldRules
+	Pagination pagination.Policy
+	Source     Source
+	// IgnoreUnknown explicitly selects the default for non-path DTO fields.
+	IgnoreUnknown bool
+	// RejectUnknown rejects undeclared JSON, query and form keys at every depth.
+	// Path fields always match exactly. The two modes are mutually exclusive.
+	RejectUnknown                 bool
 	Location                      *time.Location
 	MaxBytes                      int64
 	MaxDepth, MaxItems, MaxFields int
@@ -92,7 +96,9 @@ func Prepare[T any](o Options) (*Prepared[T], error) {
 // PrepareType compiles a DTO for dynamic routing. When splitPath is true,
 // fields explicitly tagged path are handled only by the Path decoder.
 func PrepareType(t reflect.Type, o Options, splitPath bool) (*Schema, error) {
-
+	if o.IgnoreUnknown && o.RejectUnknown {
+		return nil, schemaError("conflicting unknown field policies")
+	}
 	if o.Source != Query && o.Source != JSON && o.Source != Path && o.Source != Form {
 		return nil, schemaError("invalid source")
 	}

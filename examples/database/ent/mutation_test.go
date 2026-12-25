@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -78,28 +77,15 @@ func TestGeneratedUpdateDiscardsForgedCreationAndPreservesSelector(t *testing.T)
 	require.NoError(t, m.ExpectationsWereMet())
 }
 
-func TestHTTPRejectsEverySystemField(t *testing.T) {
-	for _, method := range []string{"POST", "PATCH"} {
-		for _, field := range []string{"id", "created_at", "updated_at", "created_by", "updated_by", "created_by_kind", "updated_by_kind", "created_by_name", "updated_by_name"} {
-			t.Run(method+"/"+field, func(t *testing.T) {
-				s, m := testService(t)
-				r := chi.NewRouter()
-				require.NoError(t, Register(r, s))
-				path := "/products"
-				if method == "PATCH" {
-					path += "/123"
-				}
-				body, err := json.Marshal(map[string]any{"name": "tea", field: nil})
-				require.NoError(t, err)
-				req := httptest.NewRequest(method, path, strings.NewReader(string(body)))
-				req.Header.Set("Content-Type", "application/json")
-				response := httptest.NewRecorder()
-				r.ServeHTTP(response, req)
-				require.Equal(t, 400, response.Code)
-				require.NoError(t, m.ExpectationsWereMet())
-			})
-		}
+// The SQL expectations for create and patch must still use server-owned values.
+func withSystemFields(t *testing.T, body map[string]any) string {
+	t.Helper()
+	for _, field := range []string{"id", "created_at", "updated_at", "created_by", "updated_by", "created_by_kind", "updated_by_kind", "created_by_name", "updated_by_name"} {
+		body[field] = "forged"
 	}
+	b, err := json.Marshal(body)
+	require.NoError(t, err)
+	return string(b)
 }
 
 func TestHTTPFindNotFound(t *testing.T) {

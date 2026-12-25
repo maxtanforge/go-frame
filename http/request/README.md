@@ -18,13 +18,23 @@ input, states, err := plan.Decode(w, r, nil)
 
 Prepare 检查声明并生成可并发复用的计划；每次 Decode 创建新 DTO 和状态。Decode 不执行 v 值规则或自定义 Validate，应把 states 交给 tags.Prepared.Validate，或直接使用 binding 完成合并和错误排序。Fields() 返回字段声明的独立快照，供检查名称、类型、默认值及嵌套关系使用。
 
+## 多传字段
+
+`Prepare`、`binding` 和 DTO 路由组默认忽略查询串、JSON 对象（含嵌套对象和数组元素）及表单里未声明的文本字段。只有 DTO 声明的字段参与转换和校验。
+
+例如 `Count int` 声明 `json:"count" input:"accept=string" v:"present"` 后，`{"count":"3","extra":true}` 得到整数 3。只传 `extra` 仍缺少必填项，传 `"count":"abc"` 仍会转换失败。PATCH 要求至少修改一项时，多余字段不计入可写项。
+
+如果筛选参数拼错时需要报错，可设置 `request.Options{RejectUnknown: true}`。旧版 `IgnoreUnknown: true` 与现在的默认行为一致，同时设置两项会在注册时失败。路径参数始终精确匹配。上传文件字段按上传配置检查。
+
+请求大小、深度、字段数量和 JSON 重复键检查仍覆盖整个请求。低层 `DecodeJSON` 和 `DecodeQuery` 保留原有严格行为。
+
 ## 名称、类型和边界
 
 默认外部名称为 snake_case：Current → current、UserID → user_id、HTTPCode → http_code。json 指定名称，query/path 可覆盖对应来源的名称；只接受最终名称，不兼容多个别名。json:"-" 排除字段，排除字段不得声明 d/v 或来源标签。匿名 struct 可以展平，名称冲突、不可写字段、递归 DTO、旧 validate/default 标签在准备阶段拒绝。
 
 Query/Path 支持平铺标量与指针，Query 还支持以重复键传入的标量切片。文本布尔仅 true/false，整数保持精度，浮点必须有限，不隐式 trim 或把空串改为零；时间点使用 Unix 毫秒。time.Duration 禁止隐式单位，使用带 _ms 的整数字段。Path 必须存在，不能声明 d，不重复解码路由器已解码的路径。
 
-JSON 支持有界嵌套 struct、切片和 optional.Field，拒绝未知字段、重复对象键、多段 JSON 与错误类型。数值不默认接受字符串，确需字符串 ID 时显式使用 `json:",string"`。`Field.StringEncoded` 标记该选项，数值校验仍作用于解码后的值。嵌套对象未出现时，不凭空创建对象以填入其子字段默认值。
+JSON 支持有界嵌套 struct、切片和 optional.Field，默认忽略未声明字段，拒绝重复对象键、多段 JSON 与已声明字段的错误类型。数字字段默认只接受数字。允许数字和字符串两种输入时用 `input:"accept=string"`，只接受带引号的数字时用 `json:",string"`。`Field.StringEncoded` 标记该选项，数值校验仍作用于解码后的值。嵌套对象未出现时，不凭空创建对象以填入其子字段默认值。
 
 默认 JSON 1 MiB、Query/Path 4096 字节，整份 JSON 最多 16,384 个值节点（包括根值、对象和数组），最大深度 16、集合元素 1000、声明字段 64；Options 的零值选择默认值，负值拒绝。解析/转换错误为 400，大小或结构资源超限为 413，JSON 媒体类型错误为 415。声明错误为 ErrSchema，运行时按 500 处理。取消/超时保留原有语义。
 
@@ -68,7 +78,7 @@ ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 J
 
 ## 字段兼容策略
 
-默认沿用严格绑定。`request.PrepareType` 为启动时才确定类型的适配器编译 Schema，`DecodeInto` 写入新建的 DTO。原始结构限制与重复键检查先于字段转换。
+已声明字段仅按配置转换。`request.PrepareType` 为启动时才确定类型的适配器编译 Schema，`DecodeInto` 写入新建的 DTO。原始结构限制与重复键检查先于字段转换。
 
 | 声明 | 处理 |
 |---|---|
@@ -83,7 +93,7 @@ ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 J
 
 `input:"time=date,accept=millis"` 还允许 JSON 整数毫秒。先转换到指定时区，再取当天零点。datetime 和 rfc3339 配合 accept=millis 时保留时刻。字符串形式的毫秒值、浮点数和指数形式均拒绝。
 
-仅在需要兼容的 DTO 上开启 `Options.IgnoreUnknown`。路径不接受这些转换。校验使用规范化结果，过滤后的字段在状态中标记 Omitted，过滤的 null 同时标记 RawNull。
+路径不接受这些转换。校验使用规范化结果，过滤后的字段在状态中标记 Omitted，过滤的 null 同时标记 RawNull。
 
 ### 在 DTO 上声明转换和默认值
 
@@ -108,7 +118,7 @@ type CreateInput struct {
 
 `Field.WireType()` 返回移除可选值包装后的类型，JSON 的 string 选项反映为字符串。生成文档时还要结合来源、可空性和字段转换策略，见 [OpenAPI](../openapi/README.md)。
 
-查询、路径和表单在类型转换前检查 UTF-8。纯路径 GET 和 HEAD 的多余查询键默认被拒绝，确需保留额外查询键时显式使用 `IgnoreUnknown`。
+查询、路径和表单在类型转换前检查 UTF-8。纯路径 GET 和 HEAD 默认忽略多余查询键。
 
 ## 边界与选择
 
@@ -116,7 +126,7 @@ multipart 的文本字段也要求有效 UTF-8。毫秒时间限定在公元 1 �
 
 ## 为一组接口配置输入规则
 
-`Options.WithInput` 返回一份配置副本。准备 DTO 时，每个没有显式 `input` 标签的合格标量调用一次选择函数，包括匿名嵌入的分页字段。路径、`id.ID`、JSON 的 `,string` 选项和容器不参与。显式标签完整覆盖组规则。默认严格解析，忽略未知键需另开 `IgnoreUnknown`。
+`Options.WithInput` 返回一份配置副本。准备 DTO 时，每个没有显式 `input` 标签的合格标量调用一次选择函数，包括匿名嵌入的分页字段。路径、`id.ID`、JSON 的 `,string` 选项和容器不参与。显式标签完整覆盖组规则。类型转换与未知字段策略独立。
 
 ```go
 limits := request.Options{}.WithInput(func(src request.Source, f reflect.StructField) request.InputRule {

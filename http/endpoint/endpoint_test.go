@@ -87,7 +87,7 @@ func TestTree(t *testing.T) {
 	require.Equal(t, []string{"root", "group", "-group", "-root"}, c.hits)
 	require.Empty(t, call("PATCH", "v1/12", `{"sort":"0"}`, 204))
 	call("PATCH", "v1/12", `{"sort":-1}`, 400)
-	call("PATCH", "v1/12", `{"id":"bad","sort":0}`, 400)
+	call("PATCH", "v1/12", `{"id":"bad","sort":0}`, 204)
 	require.Contains(t, call("GET", "v2/list", "", 200), `"data":[1]`)
 	for _, p := range r.Policies() {
 		if p.Contract != nil && p.Contract.OperationID == "item.create" {

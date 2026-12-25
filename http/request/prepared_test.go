@@ -45,7 +45,7 @@ func TestPreparedJSONStrictAndNested(t *testing.T) {
 		At    time.Time
 		ID    int64 `json:",string"`
 	}
-	p, e := request.Prepare[DTO](request.Options{Source: request.JSON})
+	p, e := request.Prepare[DTO](request.Options{Source: request.JSON, RejectUnknown: true})
 	if e != nil {
 		t.Fatal(e)
 	}

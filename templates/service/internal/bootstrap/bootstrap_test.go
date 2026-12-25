@@ -280,7 +280,7 @@ func TestHandler(t *testing.T) {
 	}{
 		{"POST", "/greetings", `{"name":"Ada"}`, 200, `"message":"Hello, Ada"`},
 		{"POST", "/greetings", `{"name":" "}`, 400, `"success":false`},
-		{"POST", "/greetings", `{"name":"Ada","admin":true}`, 400, `"success":false`},
+		{"POST", "/greetings", `{"name":"Ada","admin":true}`, 200, `"message":"Hello, Ada"`},
 		{"GET", "/unknown", "", 404, `"success":false`},
 		{"GET", "/healthz", "", 200, `"status":"ok"`},
 		{"GET", "/readyz", "", 200, `"status":"ready"`},

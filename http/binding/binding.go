@@ -66,7 +66,7 @@ func Query[Req, Res any](handler func(context.Context, *Req) (*Res, error), opti
 	return prepare(request.Query, handler, options...)
 }
 
-// JSON binds one strict JSON body; unknown fields and duplicate keys are rejected.
+// JSON binds one JSON body. Duplicate keys are invalid. RejectUnknown opts into strict DTO fields.
 func JSON[Req, Res any](handler func(context.Context, *Req) (*Res, error), options ...Options) (http.Handler, error) {
 	return prepare(request.JSON, handler, options...)
 }

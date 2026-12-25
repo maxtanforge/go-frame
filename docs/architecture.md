@@ -65,7 +65,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 探针日志 | `router.Options.LogHealth`、`router.Options.AccessLog`、`Group.AccessLog`、`router.RouteLog`、`middleware.AccessPolicy`、`middleware.AccessOptions.Policy` | 默认只省略内置探针成功时的访问与操作记录，指标照常采集 |
 | DTO 路由组 | `endpoint.NewGroup`、`Group.Bind/BindMethods/Build/BuildNamed`、`Group.WithMultipart`、`request.MultipartOptions.Clone`、`request.MultipartOptions.FileLimits`、`request.FileLimits`、`router.Parameter.MinFiles/MaxFiles/Multiple`、`router.ParameterDescription.Multiple`、`router.Parameter.Required`、`router.Meta`、`NewDeclared/NewAuthenticated` | 启动编译，默认 v1。已声明路由提供 Policies、Contract 和中间件执行顺序 |
 | 身份与单资源授权 | `auth.Bearer`、`auth.ResolveIdentity`、`WithIdentity`、`Identity[T]`、`AccessFunc` | 一次验证，独立资源策略不产生用户身份 |
-| DTO 与错误 | `request.PrepareType`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明，业务映射错误，框架负责输出和错误观察 |
+| DTO 与错误 | `request.PrepareType`、`request.Options.RejectUnknown`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明，业务映射错误，框架负责输出和错误观察 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |
 | 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
 | 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
@@ -147,7 +147,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
-| 声明式请求 DTO | `request.Prepare`、`binding.Query/JSON/Path/JSONWithPath` | 编译输入名称/默认值/状态，组合值规则和强类型 handler；不扫描控制器 |
+| 声明式请求 DTO | `request.Prepare`、`binding.Query/JSON/Path/JSONWithPath` | 编译输入名称、默认值和状态。查询、JSON 和表单文本默认忽略多余字段，路径始终精确匹配 |
 | HTTP 入口声明 | `router.Route.Bind`、`Collect`、`NewAuthenticated` | 保留构造错误；启动前拒绝同方法的重复路径与等价模式覆盖，合并模块后再检查；不同匹配器的语义交集由应用评审 |
 | 表单与流式文件 | `binding.Form`、`binding.PrepareMultipart`、`binding.WithStagedForm`、`request.Schema.DecodeFormValuesInto`、`request.StreamMultipart` | 字段复用声明式校验；声明式上传在指定目录暂存，业务完成校验后提交；请求错误时业务负责回滚 |
 | XML 协议接入 | `request.ReadXML/DecodeXMLBytes`、`binding.PrepareXML/XML`、`respond.XML/Text` | 原生 xml 标签、有界解码、原始报文供验签；XML 为值校验，不支持 JSON 的默认值与存在性；第三方协议签名和解密由应用负责 |

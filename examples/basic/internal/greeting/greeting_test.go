@@ -27,7 +27,7 @@ func TestFeatureThroughFramework(t *testing.T) {
 	}{
 		{`{"name":"Ada"}`, 200, `"message":"Hello, Ada"`},
 		{`{"name":" "}`, 400, `"success":false`},
-		{`{"name":"Ada","admin":true}`, 400, `"success":false`},
+		{`{"name":"Ada","admin":true}`, 200, `"message":"Hello, Ada"`},
 	} {
 		req := httptest.NewRequest("POST", "/greetings", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", "application/json")

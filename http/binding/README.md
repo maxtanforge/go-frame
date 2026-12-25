@@ -4,6 +4,8 @@
 
 `PrepareXML`/`XML` 在原生 XML 解码之外还编译值校验，所以自定义 `UnmarshalXML` 类型同样只能包含导出字段，否则启动时返回 ErrSchema；含未导出字段的自定义解码类型请用 `request.DecodeXML`，它把这类类型当作不透明值。
 
+DTO 默认忽略多传的查询、JSON 和表单文本字段。需要拒绝时，在 `binding.Options.Limits` 设置 [`request.Options{RejectUnknown: true}`](../request/README.md#多传字段)。
+
 binding 在注册时组合 request.Prepare、tags.Prepare 与 respond.Adapter。业务处理函数使用 `func(context.Context, *Req) (*Res, error)`，无须接收 ResponseWriter，也不用逐请求编译声明。
 
 ```go

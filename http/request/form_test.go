@@ -19,13 +19,13 @@ func TestPreparedForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest("POST", "/?current=99", strings.NewReader("active=false&names=a&names=b"))
+	r := httptest.NewRequest("POST", "/?current=99", strings.NewReader("active=false&names=a&names=b&unknown=x"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	got, states, err := p.Decode(httptest.NewRecorder(), r, nil)
 	if err != nil || got.Current != 1 || got.Active == nil || *got.Active || len(got.Names) != 2 || states["Current"].Present {
 		t.Fatalf("%+v %v %v", got, states, err)
 	}
-	for _, body := range []string{"current=", "current=1&current=2", "unknown=x", "%zz=1"} {
+	for _, body := range []string{"current=", "current=1&current=2", "%zz=1"} {
 		r = httptest.NewRequest("POST", "/", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if _, _, err = p.Decode(httptest.NewRecorder(), r, nil); err == nil {

@@ -126,7 +126,7 @@ func TestFormAndHyphenatedPath(t *testing.T) {
 	raw, err := openapi.Generate(r, openapi.Options{Title: "items", Version: "v1", OperationIDs: []string{"item.form"}})
 	require.NoError(t, err)
 	require.Contains(t, string(raw), "application/x-www-form-urlencoded")
-	require.Contains(t, string(raw), `"additionalProperties":false`)
+	require.Contains(t, string(raw), `"additionalProperties":true`)
 	require.Contains(t, string(raw), `"in":"path"`)
 }
 

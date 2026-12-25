@@ -12,6 +12,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/http/binding"
 	"github.com/maxtanforge/go-frame/http/endpoint"
+	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/validation"
 	"github.com/maxtanforge/go-frame/validation/tags"
@@ -33,6 +34,7 @@ func TestReportHistory(t *testing.T) {
 		want   string
 	}{
 		{"1/history", 200, "2026-01-01"},
+		{"1/history?ts=123", 200, "2026-01-01"},
 		{"1/history?since=2026-02-01", 200, "2026-02-01"},
 		{"0/history?since=bad", 400, "报表编号"},
 	} {
@@ -40,6 +42,23 @@ func TestReportHistory(t *testing.T) {
 		api.ServeHTTP(w, httptest.NewRequest("GET", "/reports/v1/"+tc.path, nil))
 		require.Equal(t, tc.status, w.Code)
 		require.Contains(t, w.Body.String(), tc.want)
+	}
+}
+
+func TestStrictReportFilters(t *testing.T) {
+	g := endpoint.NewGroup("/reports")
+	strict := binding.Options{Limits: request.Options{RejectUnknown: true}}
+	require.NoError(t, g.With().Binding(strict).Bind(func(_ context.Context, q *HistoryReq) (string, error) {
+		return q.Since.Format(time.DateOnly), nil
+	}))
+	group, err := g.Build()
+	require.NoError(t, err)
+	api, err := router.NewDeclared(nil, router.DeclaredOptions{Groups: []router.Group{group}})
+	require.NoError(t, err)
+	for query, want := range map[string]int{"?since=2026-02-01": 200, "?sine=2026-02-01": 400} {
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest("GET", "/reports/v1/1/history"+query, nil))
+		require.Equal(t, want, w.Code)
 	}
 }
 

@@ -127,7 +127,7 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 监听端口、SQL/Redis 连接或日志文件；解释命令输出脱敏配置及来源，检查不代表连通性测试。
 
 `POST /greetings` 接受 `{"name":"Ada"}`，返回框架 JSON 信封，其中业务数据为
-`{"message":"Hello, Ada"}`；空白名称和未知字段返回 400。`GET /healthz` 检查存活，
+`{"message":"Hello, Ada"}`；空白名称返回 400，多传字段会被忽略。`GET /healthz` 检查存活，
 `GET /readyz` 包含已启用的依赖检查。
 
 - `cmd/api`：进程入口、退出码和构建信息。

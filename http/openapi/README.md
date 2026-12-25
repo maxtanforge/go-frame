@@ -23,6 +23,8 @@ if err != nil {
 | 访问 | `x-access` 标记 public、authenticated 或 resource。认证协议、签名规则、实际权限及业务错误码由应用补充 |
 | 隐私 | 不复制 Go 类型名、内部标签、中间件、原始默认值和自定义规则参数。接口摘要、标签、字段名及公开 VO 需要业务审核 |
 
+DTO 请求体及其嵌套对象的 `additionalProperties` 默认是 `true`。启用 `RejectUnknown` 后为 `false`。此设置与响应模型检查 `StrictResponses` 相互独立。
+
 生成器对未知自定义编码器和过深、过大的响应结构保留开放 Schema。函数校验器、跨字段关系、复杂 JSON 嵌入冲突、时间解析细节和运行时错误映射仍以服务端行为为准。不要直接把内部 `Policies()` 当作公开文档。
 
 `optional.Field[T]` 配置 required 时可以省略，传入具体值后才校验。需要禁用省略及 null 时使用 present。生成器与路由参数目录共用 `Parameter.Required()`，不会把 dive 后的元素规则当成数组的必填声明。

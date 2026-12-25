@@ -120,6 +120,7 @@ func TestAuthenticatedNestedPatch(t *testing.T) {
 	}{
 		{`{"basic":{"display_name":""}}`, profile.Basic{Age: 9}, "keep", true},
 		{`{"basic":{"age":0}}`, profile.Basic{DisplayName: "old"}, "keep", true},
+		{`{"actor":"admin","id":"alice","note":"x","basic":{"age":0,"admin":true}}`, profile.Basic{DisplayName: "old"}, "x", true},
 		{`{"note":null}`, profile.Basic{DisplayName: "old", Age: 9}, "", false},
 		{`{"note":""}`, profile.Basic{DisplayName: "old", Age: 9}, "", true},
 	} {
@@ -138,7 +139,7 @@ func TestAuthenticatedNestedPatch(t *testing.T) {
 	}
 }
 func TestInvalidTransportAndNoOp(t *testing.T) {
-	for _, body := range []string{`{}`, `{"basic":{}}`, `{"basic":null}`, `{"basic":{"age":null}}`, `{"basic":{"display_name":null}}`, `{"basic":1}`, `{"basic":{"age":-1}}`, `{"basic":{"age":151}}`, `{"basic":{"unknown":1}}`, `{"actor":"admin","note":"x"}`, `{"id":"alice","note":"x"}`, `{"note":4}`} {
+	for _, body := range []string{`{}`, `{"basic":{}}`, `{"basic":null}`, `{"basic":{"age":null}}`, `{"basic":{"display_name":null}}`, `{"basic":1}`, `{"basic":{"age":-1}}`, `{"basic":{"age":151}}`, `{"basic":{"unknown":1}}`, `{"note":4}`} {
 		t.Run(body, func(t *testing.T) {
 			p := &permission{allow: true}
 			repo := &repository{}

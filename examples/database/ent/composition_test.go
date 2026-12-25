@@ -84,7 +84,7 @@ func TestAuthenticatedProductComposition(t *testing.T) {
 	mock.ExpectExec(exactSQL("INSERT INTO `product_events` (`created_at`, `created_by`, `created_by_kind`, `created_by_name`, `product_id`, `action`, `id`) VALUES (?, ?, ?, ?, ?, ?, ?)")).
 		WithArgs(testNow, "operator-42", "subject", "Alice", int64(123), "created", int64(123)).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-	w := request("POST", "/products", "test-credential", `{"name":"tea","price":199,"active":true}`)
+	w := request("POST", "/products", "test-credential", withSystemFields(t, map[string]any{"name": "tea", "price": 199, "active": true}))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"created_by":"operator-42"`)
 	require.NoError(t, mock.ExpectationsWereMet())

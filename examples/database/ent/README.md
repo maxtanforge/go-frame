@@ -129,7 +129,7 @@ curl.exe -H "Authorization: Bearer $TOKEN" localhost:3000/metrics
 
 Product 使用 IDMixin + AuditMixin，ProductEvent 使用 IDMixin + CreatedMixin，只保留创建时间和创建人。两者都使用雪花 ID。示例入口通过 InstallHooks 显式装配完整 Product Hook，以及 Event 的独立 ID Hook + AuditCreateOnly Hook；事件是业务审计历史，和行上的 created/updated 字段职责不同。事件表不建立商品外键，因此硬删除仍保留历史。CreatedMixin 不自动禁止整行更新或删除；本例事件写入由服务控制。
 
-HTTP 使用 binding.Query/JSON/Path/JSONWithPath，注册时编译 DTO、默认值和 v 规则；列表分页使用 d 缺失默认值，路径参数由 chi 显式提取。自定义 Validate(*validation.Context) 通过 validation.Check 调用公共规则，收集完整诊断；HTTP 仅展示首条安全消息和 null data。创建/PATCH DTO 只允许业务字段；严格解码拒绝 id、created_at 等系统字段。DTO 与 Schema 复用 productvalue 的规则，名称/备注长度按 UTF-8 字节计（与 Ent MaxLen 一致），拒绝 NUL 和非法 UTF-8，价格为非负最小货币单位整数。公共规则返回相对路径，不绑定某个接口字段名；Ent 校验仍可能在首个失败处结束，完整输入诊断由 DTO 层提供。接口规则仍区分创建必填和 PATCH 缺省，不从数据库 nullable 直接推导权限。
+HTTP 使用 binding.Query/JSON/Path/JSONWithPath，注册时编译 DTO、默认值和 v 规则；列表分页使用 d 缺失默认值，路径参数由 chi 显式提取。自定义 Validate(*validation.Context) 通过 validation.Check 调用公共规则，收集完整诊断；HTTP 仅展示首条安全消息和 null data。创建和 PATCH 只绑定业务字段，客户端多传的 id、created_at 等系统字段会被忽略。DTO 与 Schema 复用 productvalue 的规则，名称/备注长度按 UTF-8 字节计（与 Ent MaxLen 一致），拒绝 NUL 和非法 UTF-8，价格为非负最小货币单位整数。公共规则返回相对路径，不绑定某个接口字段名；Ent 校验仍可能在首个失败处结束，完整输入诊断由 DTO 层提供。接口规则仍区分创建必填和 PATCH 缺省，不从数据库 nullable 直接推导权限。
 
 PATCH 未传不修改，price:0、active:false 明确写入；note:null 通过 nullable:"true" 明确允许并清空，note:"" 保存空字符串；其他字段 null 和空 PATCH 拒绝。原生 Set/Clear 方法清楚表达这些差异。修改前锁行，创建/修改/删除及事件共享原生 Ent 事务，事件失败整体回滚。
 

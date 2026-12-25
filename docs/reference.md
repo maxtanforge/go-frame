@@ -32,7 +32,7 @@
 | [`http/site`](../http/site/README.md) | 同端口分流 API、健康检查、站点和 WebSocket |
 | [`http/middleware`](../http/middleware/README.md) | 请求完成日志、`AccessPolicy` 按模板过滤成功请求并保留慢请求、路由模板、响应字节、耗时、指标回调、协作 deadline、并发准入、限流与在途防重 |
 | [`http/health`](../http/health/README.md) | 将 health 报告输出为 HTTP 健康端点 |
-| [`http/request`](../http/request/README.md) | 严格 JSON/query/path 解码、参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件 |
+| [`http/request`](../http/request/README.md) | DTO 默认忽略多余字段，`RejectUnknown` 开启严格检查。路径精确匹配，低层解码保留严格检查。支持参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件 |
 | [`http/binding`](../http/binding/README.md) | 声明式 DTO、Query、JSON、Path、双来源绑定，以及表单、文件和 XML 接入。`WithStagedFiles` 在完整校验后调用保存回调，`WithStagedForm` 供自定义协议适配器校验原始字段 |
 | [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、错误映射、终态观察和流式文件响应，`GeneratedFile` 按需生成内容 |
 | [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON，支持显式认证方式、统一失败响应、长度约束及可选枚举，可严格检查响应模型并用 `NewHandler` 复用文档，文档发布由应用负责 |

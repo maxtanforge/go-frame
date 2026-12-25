@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maxtanforge/go-frame/http/binding"
 	"github.com/maxtanforge/go-frame/http/endpoint"
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/openapi"
+	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/optional"
@@ -57,13 +59,13 @@ func TestExcludedFormTag(t *testing.T) {
 	require.Error(t, endpoint.NewGroup("/api").Bind(func(context.Context, *form) error { return nil }))
 }
 
-func TestPathOnlyStrictQuery(t *testing.T) {
+func TestPathOnlyQuery(t *testing.T) {
 	type byID struct {
 		router.Meta `method:"GET" path:"/{id}"`
 		ID          string `path:"id"`
 	}
 	api := buildAPI(t, endpoint.NewGroup("/api"), func(_ context.Context, r *byID) (string, error) { return r.ID, nil }, nil)
-	for path, status := range map[string]int{"/api/v1/12": 200, "/api/v1/12?extra=1": 400} {
+	for path, status := range map[string]int{"/api/v1/12": 200, "/api/v1/12?extra=1": 200} {
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, status, w.Code)
@@ -200,5 +202,60 @@ func TestIndependentModuleGroups(t *testing.T) {
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, 200, w.Code)
+	}
+}
+
+func TestUnknownFieldPolicy(t *testing.T) {
+	type item struct {
+		Count int `json:"count" input:"accept=string" v:"present"`
+	}
+	type save struct {
+		router.Meta `method:"POST" path:"/save" operationId:"item.save"`
+		Items       []item `json:"items" v:"present,min=1"`
+	}
+	for _, strict := range []bool{false, true} {
+		g := endpoint.NewGroup("/api").Binding(binding.Options{Limits: request.Options{RejectUnknown: strict}})
+		calls := 0
+		api := buildAPI(t, g, func(_ context.Context, in *save) (int, error) {
+			calls++
+			return in.Items[0].Count, nil
+		}, nil)
+		for _, tc := range []struct {
+			body           string
+			normal, strict int
+		}{
+			{`{"items":[{"count":"3"}]}`, 200, 200},
+			{`{"items":[{"count":"3"}],"admin":{"id":42}}`, 200, 400},
+			{`{"items":[{"count":"3","clientOnly":true}]}`, 200, 400},
+			{`{"items":[{"count":"bad","extra":0}]}`, 400, 400},
+			{`{"items":[{"unknown":"3"}]}`, 400, 400},
+			{`{"items":[{"count":"3"}],"extra":1,"extra":2}`, 400, 400},
+			{`{"items":[{"count":"3"}],"extra":}`, 400, 400},
+		} {
+			want := tc.normal
+			if strict {
+				want = tc.strict
+			}
+			r := httptest.NewRequest("POST", "/api/v1/save", strings.NewReader(tc.body))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			api.ServeHTTP(w, r)
+			require.Equal(t, want, w.Code, tc.body)
+			if want == 200 {
+				require.Contains(t, w.Body.String(), `"data":3`)
+			}
+		}
+		if strict {
+			require.Equal(t, 1, calls)
+		} else {
+			require.Equal(t, 3, calls)
+		}
+		spec, err := openapi.Generate(api, openapi.Options{Title: "test", Version: "1", OperationIDs: []string{"item.save"}})
+		require.NoError(t, err)
+		flag := `"additionalProperties":true`
+		if strict {
+			flag = `"additionalProperties":false`
+		}
+		require.Equal(t, 2, strings.Count(string(spec), flag))
 	}
 }

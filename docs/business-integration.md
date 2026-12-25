@@ -207,7 +207,7 @@ JSON 创建入口采用相同模式：独立请求 DTO → 显式业务命令 �
 
 同一入口只设置一个字段校验所有者。binding 已组合解码和标签校验，不在回调中重复 Validate；低层 Decode 与业务规则的职责以对应 API 文档为准。自定义 DTO 校验、原始格式规则和跨字段约束迁移时需单独核对。
 
-Prepared JSON 使用声明式字段绑定，不能假定会执行 DTO 的自定义 UnmarshalJSON。旧入口通过它检查业务协议或返回特定错误码时，应保留兼容流程，或明确迁移到 DTO 自定义校验 / Service 并验证失败顺序。JSON 重复键、未知字段、UTF-8、根 null 与资源限制也应逐项对照当前业务契约，不能仅凭“严格 JSON”名称判定两种入口完全等价。
+Prepared JSON 使用声明式字段绑定，不能假定会执行 DTO 的自定义 UnmarshalJSON。旧入口通过它检查业务协议或返回特定错误码时，应保留兼容流程，或明确迁移到 DTO 自定义校验 / Service 并验证失败顺序。DTO 默认忽略未声明字段。原接口要求拒绝多余字段时，在 `binding.Options.Limits` 设置 `request.Options{RejectUnknown: true}`。JSON 重复键、UTF-8、根 null 与资源限制也应逐项对照当前业务契约，不能仅凭“严格 JSON”名称判定两种入口完全等价。
 
 ## 数据访问与缓存接入
 

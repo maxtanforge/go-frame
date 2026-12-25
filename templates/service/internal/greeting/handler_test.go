@@ -34,7 +34,7 @@ func TestHandler(t *testing.T) {
 	}{
 		{`{"name":" Ada "}`, 200, `"message":"Welcome, Ada"`},
 		{`{"name":" "}`, 400, `"success":false`},
-		{`{"name":"Ada","admin":true}`, 400, `"success":false`},
+		{`{"name":"Ada","admin":true}`, 200, `"message":"Welcome, Ada"`},
 		{`{`, 400, `"success":false`},
 	} {
 		req := httptest.NewRequest("POST", "/greetings", strings.NewReader(tc.body))
