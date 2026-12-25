@@ -1,4 +1,4 @@
-package greetinghttp
+package model
 
 import "github.com/maxtanforge/go-frame/http/router"
 

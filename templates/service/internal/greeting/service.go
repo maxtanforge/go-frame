@@ -1,4 +1,4 @@
-// Package greeting owns business rules without HTTP or infrastructure dependencies.
+// Package greeting exposes a small greeting service and its HTTP adapter.
 package greeting
 
 import (
@@ -13,6 +13,7 @@ var ErrName = errors.New("name must contain 1–80 characters")
 type Greeting struct {
 	Message string
 }
+
 type Service struct{ Prefix string }
 
 func (s Service) Greet(ctx context.Context, name string) (Greeting, error) {

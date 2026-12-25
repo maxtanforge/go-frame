@@ -1,16 +1,16 @@
-package greetinghttp
+package greeting
 
 import (
-	"example.com/service/internal/greeting"
-	"github.com/maxtanforge/go-frame/http/router"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/maxtanforge/go-frame/http/router"
 )
 
 func TestGreetingModelHasNoTransportTags(t *testing.T) {
-	model := reflect.TypeFor[greeting.Greeting]()
+	model := reflect.TypeFor[Greeting]()
 	for field := range model.Fields() {
 		if field.Tag.Get("json") != "" {
 			t.Fatalf("business model %s contains HTTP JSON metadata", field.Name)
@@ -19,7 +19,7 @@ func TestGreetingModelHasNoTransportTags(t *testing.T) {
 }
 
 func TestHandler(t *testing.T) {
-	routes, err := Routes(greeting.Service{Prefix: "Welcome"})
+	routes, err := Routes(Service{Prefix: "Welcome"})
 	if err != nil {
 		t.Fatal(err)
 	}

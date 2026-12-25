@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"example.com/service/internal/greeting"
-	greetinghttp "example.com/service/internal/greeting/http"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/health"
 	"github.com/maxtanforge/go-frame/http/middleware"
@@ -85,7 +85,7 @@ func composeFeatures(s settings, routes chi.Router) error {
 	// Greeting requires no infrastructure. New features receive their concrete
 	// dependencies here; see README for database/cache injection.
 	service := greeting.Service{Prefix: s.Greeting.Prefix}
-	declarations, err := greetinghttp.Routes(service)
+	declarations, err := greeting.Routes(service)
 	if err != nil {
 		return err
 	}

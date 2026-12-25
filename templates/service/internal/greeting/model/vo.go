@@ -1,4 +1,4 @@
-package greetinghttp
+package model
 
 // GreetingVO selects the public response fields.
 type GreetingVO struct {
