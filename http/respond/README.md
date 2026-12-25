@@ -76,3 +76,19 @@ policy := &respond.ErrorPolicy{
 ```
 
 响应编码失败时，回退包络与 OnError 事件均使用 500。下载已开始后，取消引起的提前 EOF 会中止传输。调用方必须检查完整读取结果。
+
+## 直接生成下载内容
+
+已有文件流使用 `File.Body`。编码器接收 `io.Writer` 时可使用 `GeneratedFile`。原生 HTTP 入口可调用 `file.Send(w, r)`，DTO 方法直接返回该值。
+
+```go
+return respond.GeneratedFile{
+    Name: "report.csv",
+    ContentType: "text/csv; charset=utf-8",
+    Write: func(ctx context.Context, dst io.Writer) error {
+        return exportCSV(ctx, dst)
+    },
+}, nil
+```
+
+生成器在请求内同步执行，第一次非空写入时才提交响应头。成功且没有内容时返回空文件。HEAD 只校验元数据，不调用生成器。生成器需自行关闭所创建的资源、检查编码器的 Flush 错误并响应取消，不能保留 writer。写出之前的错误走标准错误响应，部分写出后的失败会中止传输。参见 [portal 下载](../../examples/portal/main.go)。

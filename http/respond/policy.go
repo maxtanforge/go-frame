@@ -77,7 +77,7 @@ func (f *failure) finish(ctx context.Context) {
 	if ev.Phase == "" {
 		ev.Phase = "http"
 	}
-	ev.OperationID, _, _ = requestmeta.Operation(ctx)
+	ev.OperationID = requestmeta.Operation(ctx).ID
 	ev.TraceID = requestmeta.TraceID(ctx)
 	if ev.Code == 0 && ev.Status >= 400 {
 		ev.Code = ev.Status
