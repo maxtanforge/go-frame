@@ -10,6 +10,7 @@ import (
 	"github.com/maxtanforge/go-frame/auth/principal"
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/respond"
+	"github.com/maxtanforge/go-frame/internal/isnil"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
 )
 
@@ -53,10 +54,41 @@ func WithIdentity[T any](verify func(context.Context, string) (T, error), actor 
 		if err != nil {
 			return Result{}, err
 		}
-		return Result{actor: actor(id), publish: func(ctx context.Context) context.Context {
-			return context.WithValue(ctx, identityKey[T]{}, snapshot[T]{id})
-		}}, nil
+		return identityResult(actor(id), id), nil
 	}
+}
+
+// ResolveIdentity verifies a credential once and loads a business snapshot
+// from the validated principal. The resolver never receives the credential.
+// Return principal.ErrUnauthenticated for a rejected account and ordinary
+// errors for infrastructure failures. Configure Authenticate only, not Verifier.
+func ResolveIdentity[T any](v Verifier, resolve func(context.Context, principal.Principal) (T, error)) AuthenticateFunc {
+	if isnil.Check(v) || resolve == nil {
+		return nil
+	}
+	return func(ctx context.Context, raw string) (Result, error) {
+		p, err := v.Verify(ctx, raw)
+		if err != nil {
+			return Result{}, err
+		}
+		if err := p.Validate(); err != nil {
+			return Result{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		id, err := resolve(ctx, p)
+		if err != nil {
+			return Result{}, err
+		}
+		return identityResult(p, id), nil
+	}
+}
+
+func identityResult[T any](p principal.Principal, id T) Result {
+	return Result{actor: p, publish: func(ctx context.Context) context.Context {
+		return context.WithValue(ctx, identityKey[T]{}, snapshot[T]{id})
+	}}
 }
 
 // Identity reads a verified request-scoped business snapshot of the exact type.

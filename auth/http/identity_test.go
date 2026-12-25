@@ -121,3 +121,45 @@ func TestResourceAccessReceivesMatchedParamsWithoutActor(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveIdentityKeepsVerifiedActor(t *testing.T) {
+	actor := principal.Principal{ID: "1", Issuer: "accounts", TokenID: "original", Name: "Alice"}
+	verify := auth.VerifyFunc(func(context.Context, string) (principal.Principal, error) { return actor, nil })
+	resolve := func(ctx context.Context, p principal.Principal) (string, error) {
+		require.Equal(t, actor, p)
+		_, ok := principal.FromContext(ctx)
+		require.False(t, ok)
+		return "business snapshot", nil
+	}
+	require.Nil(t, auth.ResolveIdentity(auth.VerifyFunc(nil), resolve))
+	require.Nil(t, auth.ResolveIdentity[string](verify, nil))
+	guard, err := auth.New(nil, auth.Options{Authenticate: auth.ResolveIdentity(verify, resolve)})
+	require.NoError(t, err)
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer valid")
+	w := httptest.NewRecorder()
+	guard.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principal.FromContext(r.Context())
+		require.True(t, ok)
+		require.Equal(t, actor, p)
+		snapshot, ok := auth.Identity[string](r.Context())
+		require.True(t, ok)
+		require.Equal(t, "business snapshot", snapshot)
+		w.WriteHeader(204)
+	})).ServeHTTP(w, req)
+	require.Equal(t, 204, w.Code)
+}
+
+func BenchmarkResolveIdentity(b *testing.B) {
+	verify := auth.VerifyFunc(func(context.Context, string) (principal.Principal, error) {
+		return principal.Principal{ID: "42", Issuer: "bench"}, nil
+	})
+	resolve := auth.ResolveIdentity(verify, func(_ context.Context, p principal.Principal) (string, error) { return p.ID, nil })
+	ctx := b.Context()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := resolve(ctx, "credential"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

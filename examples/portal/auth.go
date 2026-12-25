@@ -9,6 +9,7 @@ import (
 
 	auth "github.com/maxtanforge/go-frame/auth/http"
 	"github.com/maxtanforge/go-frame/auth/principal"
+	"github.com/maxtanforge/go-frame/auth/token"
 	"github.com/maxtanforge/go-frame/http/endpoint"
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/respond"
@@ -30,7 +31,7 @@ var errForbidden = errors.New("administrator required")
 
 // The caller supplies the account verifier and error observer. The example
 // server does not expose these endpoints without an account backend.
-func messageAPI(log *slog.Logger, verify func(context.Context, string) (account, error), observe func(context.Context, respond.ErrorEvent)) (http.Handler, error) {
+func messageAPI(log *slog.Logger, verifier auth.Verifier, resolve func(context.Context, principal.Principal) (account, error), observe func(context.Context, respond.ErrorEvent)) (*router.Authenticated, error) {
 	admin := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			actor, ok := auth.Identity[account](r.Context())
@@ -67,7 +68,14 @@ func messageAPI(log *slog.Logger, verify func(context.Context, string) (account,
 	return router.NewAuthenticated(log, router.AuthenticatedOptions{
 		Router:       router.Options{Errors: policy, DisableHealthMount: true},
 		Groups:       []router.Group{group},
-		Authenticate: auth.WithIdentity(verify, func(id account) principal.Principal { return principal.Principal{ID: id.ID, Issuer: "accounts"} }),
+		Extract:      portalToken,
+		Authenticate: auth.ResolveIdentity(verifier, resolve),
+		Unauthorized: func(err error) (int, string) {
+			if errors.Is(err, token.ErrExpired) {
+				return 401, "凭证已过期"
+			}
+			return 401, "凭证无效"
+		},
 	})
 }
 
