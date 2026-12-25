@@ -131,3 +131,52 @@ func TestEmbeddedInput(t *testing.T) {
 	}
 	require.Error(t, endpoint.NewGroup("/").Bind(func(context.Context, *duplicate) error { return nil }))
 }
+
+type reportPeriod struct {
+	router.Meta `method:"POST" path:"/period" operationId:"report.period"`
+	Start       time.Time `json:"start" input:"time=date" v:"present" label:"开始日期"`
+	End         time.Time `json:"end" input:"time=date" v:"present" label:"结束日期"`
+}
+
+func (q *reportPeriod) Validate(c *validation.Context) {
+	if c.Valid("Start") && c.Valid("End") && q.End.Before(q.Start) {
+		c.Add("End", "validation", "结束日期不能早于开始日期")
+	}
+}
+
+func TestReportPeriod(t *testing.T) {
+	g := endpoint.NewGroup("/reports").Binding(binding.Options{Validation: tags.Options{Messages: map[string]string{
+		"Start.present": "请选择开始日期",
+		"Start.type":    "开始日期格式应为 YYYY-MM-DD",
+	}}})
+	calls := 0
+	require.NoError(t, g.Bind(func(_ context.Context, q *reportPeriod) (string, error) {
+		calls++
+		return q.Start.Format(time.DateOnly), nil
+	}))
+	group, err := g.Build()
+	require.NoError(t, err)
+	api, err := router.NewDeclared(nil, router.DeclaredOptions{Groups: []router.Group{group}})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		body   string
+		status int
+		msg    string
+	}{
+		{`{"end":"2026-03-01"}`, 400, "请选择开始日期"},
+		{`{"start":"2026-02-29","end":"2026-03-01"}`, 400, "开始日期格式应为 YYYY-MM-DD"},
+		{`{"start":"2026-02-30","end":"2026-03-01"}`, 400, "开始日期格式应为 YYYY-MM-DD"},
+		{`{"start":"2026/02/28","end":"2026-03-01"}`, 400, "开始日期格式应为 YYYY-MM-DD"},
+		{`{"start":"2026-03-02","end":"2026-03-01"}`, 400, "结束日期不能早于开始日期"},
+		{`{"start":"2024-02-29","end":"2024-02-29"}`, 200, "2024-02-29"},
+		{`{"start":"2026-02-28","end":"2026-03-01"}`, 200, "2026-02-28"},
+	} {
+		r := httptest.NewRequest("POST", "/reports/v1/period", strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		require.Equal(t, tc.status, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), tc.msg)
+	}
+	require.Equal(t, 2, calls)
+}

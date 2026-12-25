@@ -169,3 +169,19 @@ func TestMetadataOverride(t *testing.T) {
 	require.Equal(t, "int", r.Contract.ResponseType.String())
 	require.Equal(t, "number", r.Contract.Parameters[0].Label)
 }
+
+func TestSingleMethodScopeCannotBeReused(t *testing.T) {
+	for _, nested := range []bool{false, true} {
+		root := endpoint.NewGroup("/api")
+		h := new(controller)
+		public := root.Public()
+		second := public
+		if nested {
+			second = public.With()
+		}
+		require.NoError(t, public.Bind(h.Create))
+		require.Error(t, second.BindMethods(h.List))
+		_, err := root.Build()
+		require.Error(t, err)
+	}
+}

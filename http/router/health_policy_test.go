@@ -33,9 +33,18 @@ func TestAuthenticatedHealthPolicyRequiresExplicitExposure(t *testing.T) {
 			r, err := router.NewAuthenticated(slog.New(slog.NewTextHandler(&logs, nil)), router.AuthenticatedOptions{Verifier: stubVerifier{}, Router: router.Options{Health: checker, DisableHealthMount: tc.disabled}, PublicEndpoints: tc.public})
 			require.NoError(t, err)
 			require.Equal(t, tc.warn, bytes.Contains(logs.Bytes(), []byte("built-in health endpoints require authentication")), logs.String())
+			logs.Reset()
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
 			require.Equal(t, tc.status, w.Code)
+			// With mounting disabled this router has no routes. Chi handles
+			// the 404 itself without entering the middleware chain.
+			switch tc.status {
+			case 200:
+				require.Empty(t, logs.String())
+			case 401:
+				require.Contains(t, logs.String(), "request completed")
+			}
 		})
 	}
 }

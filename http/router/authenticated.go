@@ -264,7 +264,10 @@ func newDeclared(lg *slog.Logger, o DeclaredOptions, security *AuthenticatedOpti
 			handler = operationhttp.With(policy.Operation)(handler)
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if c := policy.Contract; c != nil {
-					requestmeta.PublishOperation(r.Context(), c.OperationID, c.Module, c.Version)
+					requestmeta.PublishOperation(r.Context(), requestmeta.OperationInfo{
+						ID: c.OperationID, Module: c.Module, Version: c.Version,
+						QuietSuccess: c.AccessLog.QuietSuccess, SlowThreshold: c.AccessLog.SlowThreshold,
+					})
 				}
 				handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), policyKey{}, policy)))
 			}), nil

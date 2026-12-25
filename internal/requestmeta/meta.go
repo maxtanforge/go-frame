@@ -12,17 +12,18 @@ import (
 
 type key struct{}
 type State struct {
-	mu                           sync.Mutex
-	traceID                      string
-	actor                        principal.Principal
-	set                          bool
-	finished                     time.Time
-	finishErr                    error
-	route                        string
-	routeDepth                   int
-	operationID, module, version string
-	params                       map[string]string
-	paramsTooLarge               bool
+	mu             sync.Mutex
+	traceID        string
+	actor          principal.Principal
+	set            bool
+	quietProbe     bool
+	finished       time.Time
+	finishErr      error
+	route          string
+	routeDepth     int
+	operation      OperationInfo
+	params         map[string]string
+	paramsTooLarge bool
 }
 
 // PublishTraceID makes the router's selected ID available to its outer completion observer.
@@ -167,18 +168,26 @@ func Actor(ctx context.Context) (principal.Principal, bool) {
 	return s.actor, s.set
 }
 
-func PublishOperation(ctx context.Context, id, module, version string) {
+// OperationInfo is the matched route snapshot used by completion observers.
+type OperationInfo struct {
+	ID, Module, Version string
+	QuietSuccess        bool
+	SlowThreshold       time.Duration
+}
+
+func PublishOperation(ctx context.Context, info OperationInfo) {
 	if s, ok := ctx.Value(key{}).(*State); ok {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.operationID, s.module, s.version = id, module, version
+		s.operation = info
 	}
 }
-func Operation(ctx context.Context) (string, string, string) {
+
+func Operation(ctx context.Context) OperationInfo {
 	if s, ok := ctx.Value(key{}).(*State); ok {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.operationID, s.module, s.version
+		return s.operation
 	}
-	return "", "", ""
+	return OperationInfo{}
 }

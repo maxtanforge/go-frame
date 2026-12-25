@@ -23,15 +23,23 @@ func TestInputWireSchemas(t *testing.T) {
 		{"local datetime", time.Time{}, "time=datetime", "", `{"type":"string"}`},
 		{"default millis", time.Time{}, "", "", `{"type":"integer"}`},
 		{"identifier", id.ID(42), "", "", `{"type":"string"}`},
+		{"json value", "", "accept=json", "", `{"not":{"type":"null"}}`},
+		{"json with null", "", "accept=json,null=omit", "", `{}`},
+		{"numeric list", []int{}, "accept=string", "", `{"type":"array","items":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^-?[0-9]+$"}]}}`},
+		{"unsigned text", uint(0), "accept=string", "", `{"anyOf":[{"type":"integer","minimum":0},{"type":"string","pattern":"^[0-9]+$"}]}`},
+		{"array enum", []string{}, "", "min=1,max=3,dive,oneof=csv pdf", `{"type":"array","minItems":1,"maxItems":3,"items":{"type":"string","enum":["csv","pdf"]}}`},
+		{"string bounds", "", "", "min=2,max=9", `{"type":"string","minLength":2,"maxLength":9}`},
+		{"small enum", 0, "", "oneof=0 1", `{"type":"integer","enum":[0,1]}`},
 		{"numeric text", "", "accept=number", "", `{"anyOf":[{"type":"string"},{"type":"number"}]}`},
 		{"omit null", false, "null=omit", "", `{"anyOf":[{"type":"boolean"},{"type":"null"}]}`},
 		{"required", false, "null=omit", "required", `{"type":"boolean"}`},
+		{"required elements", []*int{}, "", "dive,present", `{"type":"array","items":{"type":"integer"}}`},
 		{"nullable elements", []*uint{}, "", "", `{"type":"array","items":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]}}`},
 		{"exclusive range", 0.0, "", "gt=-1,lt=10", `{"type":"number","exclusiveMinimum":-1,"exclusiveMaximum":10}`},
 		{"inclusive range", 0, "", "gte=0,lte=3", `{"type":"integer","minimum":0,"maximum":3}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, _ := inputSchema(router.Parameter{Source: "json", WireType: reflect.TypeOf(tc.wire), Input: tc.input, Rules: tc.rules})
+			s, _ := inputSchema(router.Parameter{Source: "json", WireType: reflect.TypeOf(tc.wire), Input: tc.input, Rules: tc.rules}, true)
 			raw, err := json.Marshal(s)
 			require.NoError(t, err)
 			require.JSONEq(t, tc.want, string(raw))
@@ -55,9 +63,10 @@ func TestResponseWireSchema(t *testing.T) {
 		Counter *int64             `json:"counter,string"`
 		Points  [2]float64         `json:"points"`
 	}
-	budget := 1024
-	raw, err := json.Marshal(responseSchema(reflect.TypeFor[response](), 0, &budget))
+	builder := responseBuilder{remaining: 1024}
+	raw, err := json.Marshal(builder.schema(reflect.TypeFor[response](), 0))
 	require.NoError(t, err)
+	require.Equal(t, "custom JSON or text encoder", builder.reason)
 	require.JSONEq(t, `{"type":"object","properties":{
 		"id":{"type":"string"},
 		"at":{"type":"string","format":"date-time"},
@@ -75,10 +84,19 @@ func TestRecursiveResponseStopsAtBudget(t *testing.T) {
 	type node struct {
 		Child *node `json:"child"`
 	}
-	budget := 2
-	s := responseSchema(reflect.TypeFor[node](), 0, &budget)
-	require.Zero(t, budget)
+	builder := responseBuilder{remaining: 2}
+	s := builder.schema(reflect.TypeFor[node](), 0)
+	require.Zero(t, builder.remaining)
+	require.Equal(t, "schema limit exceeded", builder.reason)
 	raw, err := json.Marshal(s)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"type":"object","properties":{"child":{"anyOf":[{},{"type":"null"}]}}}`, string(raw))
+}
+
+func TestUnsupportedMapKey(t *testing.T) {
+	builder := responseBuilder{remaining: 10}
+	builder.schema(reflect.TypeFor[map[int]string](), 0)
+	require.Empty(t, builder.reason)
+	builder.schema(reflect.TypeFor[map[bool]string](), 0)
+	require.Equal(t, "unsupported map key", builder.reason)
 }

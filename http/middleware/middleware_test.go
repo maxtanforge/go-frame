@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -82,4 +83,25 @@ func TestRecovererCatchPanic(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
+func BenchmarkAccessSampling(b *testing.B) {
+	for _, tc := range []struct {
+		name string
+		n    uint64
+	}{{"Full", 1}, {"EveryTen", 10}} {
+		b.Run(tc.name, func(b *testing.B) {
+			log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+			h := AccessLog(log, AccessOptions{Policy: AccessPolicy{SampleEvery: tc.n}})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
+			req := httptest.NewRequest("GET", "/list", nil)
+			b.ReportAllocs()
+			for b.Loop() {
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, req)
+				if w.Code != 204 {
+					b.Fatal(w.Code)
+				}
+			}
+		})
+	}
 }

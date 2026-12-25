@@ -83,7 +83,7 @@ Sink 同步执行，默认使用独立 100ms 协作式超时，脱离请求取�
 Sink 必须并发安全、遵守超时；框架不会用逃逸 goroutine 强制中止不配合的 Sink。
 失败／panic 产生独立诊断，不改写业务响应；可用 OnError 观察失败，回调需快速返回。
 事件无法表示时（例如状态码超出 0–599）不会交给 Sink，诊断记为事件被拒绝而不是 Sink 失败。
-`QuietHealth` 为 true 时，`/healthz`、`/readyz` 的 GET 和 HEAD 请求在状态为 2xx/3xx 且结果为 `completed` 时省略操作记录。同路径的其他方法照常记录。访问日志和操作记录分别读取 `router.Options.QuietHealth` 与 `operationhttp.Options.QuietHealth`。新服务模板静默成功探针访问日志，操作记录只由显式启用的业务路由产生。已有服务采用全量操作记录时，可在支持该字段的版本中为记录器单独开启 `QuietHealth`。
+内置 `/healthz`、`/readyz` 的 GET、HEAD 在正常完成并返回 2xx/3xx 时默认省略操作记录，访问日志也遵守这次探针的决定。挂在 `Operations` 或 `Router.Middleware` 中的记录器均生效。需要记录时打开 `router.Options.LogHealth` 并关闭 `QuietHealth`。独立记录器可用 `operationhttp.Options.QuietHealth` 按相同方法和相对路径过滤。其他方法、拒绝、失败和中断仍按原记录策略处理。
 探针在提交 200 后发生中止、取消或超时，仍会记录对应结果和已提交的状态码。
 slog 本身的输出错误报告遵循所用 handler 的能力，不承诺持久化成功。
 

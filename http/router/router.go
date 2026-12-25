@@ -39,7 +39,12 @@ type Options struct {
 	DisableHealthMount bool
 	// OnRequest is a synchronous, concurrency-safe completion observer for metrics.
 	OnRequest func(context.Context, middleware.RequestEvent)
-	// QuietHealth suppresses successful health endpoint access logs, not metrics.
+	// AccessLog controls filtering and sampling of successful access logs.
+	AccessLog middleware.AccessPolicy
+	// LogHealth opts into access and operation logs for successful built-in probes.
+	LogHealth bool
+	// QuietHealth also suppresses successful probes on custom health mounts.
+	// It takes precedence over LogHealth. Neither setting suppresses metrics.
 	QuietHealth bool
 	// RedactPath selects requests whose access and operation logs use route templates.
 	RedactPath func(*http.Request) bool
@@ -71,7 +76,7 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 		respond.WriteError(w, req, nil)
 	}
 	traceOptions := append([]trace.Option{trace.WithErrorWriter(writeTraceError)}, opts.Trace...)
-	r.Use(middleware.AccessLog(lg, middleware.AccessOptions{OnRequest: opts.OnRequest, QuietHealth: opts.QuietHealth, RedactPath: opts.RedactPath}))
+	r.Use(middleware.AccessLog(lg, middleware.AccessOptions{Policy: opts.AccessLog, OnRequest: opts.OnRequest, QuietHealth: opts.QuietHealth, RedactPath: opts.RedactPath}))
 	if opts.Timeout == 0 {
 		opts.Timeout = 30 * time.Second
 	}
@@ -159,6 +164,13 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 			"/healthz": healthhttp.NewLiveness(opts.Health),
 			"/readyz":  healthhttp.NewReadiness(opts.Health),
 		} {
+			if !opts.LogHealth || opts.QuietHealth {
+				next := healthHandler
+				healthHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requestmeta.MarkQuietProbe(r.Context())
+					next.ServeHTTP(w, r)
+				})
+			}
 			r.Method(http.MethodGet, path, healthHandler)
 			r.Method(http.MethodHead, path, healthHandler)
 		}

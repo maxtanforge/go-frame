@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"sync/atomic"
 	"unicode"
 
+	"github.com/maxtanforge/go-frame/http/binding"
+	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/internal/isnil"
@@ -42,7 +45,15 @@ func marked(t reflect.Type) bool {
 func (g *Group) compile(m reflect.Value) (router.Route, error) {
 	var r router.Route
 	t := m.Type()
-	if t.NumIn() != 2 || t.In(0) != reflect.TypeFor[context.Context]() || t.In(1).Kind() != reflect.Pointer || t.In(1).Elem().Kind() != reflect.Struct || t.NumOut() < 1 || t.NumOut() > 2 || t.Out(t.NumOut()-1) != reflect.TypeFor[error]() {
+	upload := g.upload
+	argc := 2
+	if upload != nil {
+		if t.NumIn() != 3 || t.In(2) != reflect.TypeFor[[]binding.StagedFile]() {
+			return r, errors.New("endpoint: multipart requires a third []binding.StagedFile argument")
+		}
+		argc = 3
+	}
+	if t.NumIn() != argc || t.IsVariadic() || t.In(0) != reflect.TypeFor[context.Context]() || t.In(1).Kind() != reflect.Pointer || t.In(1).Elem().Kind() != reflect.Struct || t.NumOut() < 1 || t.NumOut() > 2 || t.Out(t.NumOut()-1) != reflect.TypeFor[error]() {
 		return r, errors.New("want func(context.Context,*Request) (T,error) or error")
 	}
 	dto := t.In(1).Elem()
@@ -77,7 +88,7 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 	r.Public = g.public
 	r.RequireAuth = g.required
 	r.Access = g.access
-	c := &router.Contract{RequestType: dto, Module: g.module, Version: version, OperationID: tag.Get("operationId"), Summary: tag.Get("summary"), Status: 200}
+	c := &router.Contract{AccessLog: g.accessLog, RequestType: dto, Module: g.module, Version: version, OperationID: tag.Get("operationId"), Summary: tag.Get("summary"), Status: 200}
 	if len(c.Module) > 128 || strings.ContainsFunc(c.Module, unicode.IsControl) {
 		return r, errors.New("invalid module")
 	}
@@ -102,12 +113,12 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 		if result.Kind() == reflect.Func || result.Kind() == reflect.Chan || result.Kind() == reflect.UnsafePointer {
 			return r, errors.New("unsupported handler result")
 		}
-		if result == reflect.TypeFor[*respond.File]() {
-			return r, errors.New("download handler must return (respond.File, error)")
+		if result == reflect.TypeFor[*respond.File]() || result == reflect.TypeFor[*respond.GeneratedFile]() {
+			return r, errors.New("download handler must return (respond.File, error) or (respond.GeneratedFile, error)")
 		}
 		c.ResponseType = result
 		c.Response = result.String()
-		c.File = result == reflect.TypeFor[respond.File]()
+		c.File = result == reflect.TypeFor[respond.File]() || result == reflect.TypeFor[respond.GeneratedFile]()
 	}
 	if status := tag.Get("status"); status != "" && status != "200" {
 		if status != "204" {
@@ -119,11 +130,11 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 		c.Status = 204
 	}
 	c.Envelope = !c.File && c.Status != 204
-	d, err := prepare(dto, &r, g.options)
+	d, err := prepare(dto, &r, g.options, upload)
 	if err != nil {
 		return r, err
 	}
-	file, status := c.File, c.Status
+	file, generated, status := c.ResponseType == reflect.TypeFor[respond.File](), c.ResponseType == reflect.TypeFor[respond.GeneratedFile](), c.Status
 	guarded := len(g.interceptors) > 0
 	chain := Handler(func(ctx context.Context, in any) (any, error) {
 		if isnil.Check(in) || reflect.TypeOf(in) != t.In(1) {
@@ -135,7 +146,15 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 				return nil, respond.Failure(ctx, "contract", errors.New("endpoint: missing or repeated invocation"))
 			}
 		}
-		out := m.Call([]reflect.Value{reflect.ValueOf(ctx), reflect.ValueOf(in)})
+		args := []reflect.Value{reflect.ValueOf(ctx), reflect.ValueOf(in)}
+		if upload != nil {
+			files, ok := ctx.Value(filesKey{}).([]binding.StagedFile)
+			if !ok {
+				return nil, respond.Failure(ctx, "contract", errors.New("endpoint: missing upload context"))
+			}
+			args = append(args, reflect.ValueOf(files))
+		}
+		out := m.Call(args)
 		if e := out[len(out)-1]; !e.IsNil() {
 			return nil, e.Interface().(error)
 		}
@@ -167,8 +186,8 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 		}
 	}
 
-	r.Handler = respond.Adapter(func(w http.ResponseWriter, req *http.Request) (result any, err error) {
-		input, e := d.decode(w, req)
+	serve := func(w http.ResponseWriter, req *http.Request, form url.Values) (result any, err error) {
+		input, e := d.decode(w, req, form)
 		if e != nil {
 			return nil, respond.Failure(req.Context(), "binding", e)
 		}
@@ -213,18 +232,37 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 		} else if !reflect.TypeOf(result).AssignableTo(t.Out(0)) {
 			return nil, respond.Failure(ctx, "contract", fmt.Errorf("endpoint: expected %s result", t.Out(0)))
 		}
+		if generated {
+			return nil, result.(respond.GeneratedFile).Send(w, req)
+		}
 		if file {
-			f, ok := result.(respond.File)
-			if !ok {
-				return nil, respond.Failure(ctx, "contract", errors.New("endpoint: expected file"))
-			}
-			return nil, respond.WriteFile(w, req, f)
+			return nil, respond.WriteFile(w, req, result.(respond.File))
 		}
 		return result, nil
+	}
+	r.Handler = respond.Adapter(func(w http.ResponseWriter, req *http.Request) (any, error) {
+		if upload == nil {
+			return serve(w, req, nil)
+		}
+		staged := false
+		result, err := binding.WithStagedForm(w, req, upload.dir, upload.limits, func(ctx context.Context, fields url.Values, files []binding.StagedFile) (any, error) {
+			staged = true
+			for _, name := range upload.limits.FileFields {
+				if _, exists := fields[name]; exists {
+					return nil, respond.Failure(ctx, "binding", &httperror.Error{Status: 400, Message: "文件字段格式不正确"})
+				}
+			}
+			return serve(w, req.WithContext(context.WithValue(ctx, filesKey{}, files)), fields)
+		})
+		if err != nil && !staged {
+			return nil, respond.Failure(req.Context(), "binding", err)
+		}
+		return result, err
 	})
 	return r, nil
 }
 
+type filesKey struct{}
 type invocationKey struct{}
 type streamKey struct{}
 type streams struct{ close []func() error }

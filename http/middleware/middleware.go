@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -32,8 +34,23 @@ type RequestEvent struct {
 	TimedOut                     bool // The request deadline expired before handler completion.
 }
 
+// AccessPolicy controls only access logs. Observers and operation events
+// are independent. The zero value keeps every non-probe completion.
+type AccessPolicy struct {
+	// SkipSuccess matches exact route templates, optionally prefixed with
+	// the HTTP method and a space. It never matches a raw URL.
+	SkipSuccess []string
+	// SlowThreshold retains and marks slow requests, even quiet probes.
+	// Nonpositive values disable slow request detection.
+	SlowThreshold time.Duration
+	// SampleEvery keeps the first and then every Nth eligible success
+	// across this middleware instance. Zero and one keep all.
+	SampleEvery uint64
+}
+
 // AccessOptions controls completion logging and an optional metrics hook.
 type AccessOptions struct {
+	Policy      AccessPolicy
 	OnRequest   func(context.Context, RequestEvent)
 	QuietHealth bool
 	// RedactPath selects requests whose logs use the route template and omit path parameters.
@@ -43,6 +60,11 @@ type AccessOptions struct {
 // AccessLog injects the request logger and records one completion event. The
 // callback must be fast and concurrency-safe; its panic is logged and isolated.
 func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Handler {
+	skip := make(map[string]bool, len(opts.Policy.SkipSuccess))
+	for _, key := range opts.Policy.SkipSuccess {
+		skip[key] = true
+	}
+	var samples atomic.Uint64
 	if base == nil {
 		base = slog.Default()
 	}
@@ -93,7 +115,8 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 					status = http.StatusOK
 				}
 				event := RequestEvent{Method: r.Method, MetricMethod: MetricMethod(r.Method), Route: route, Path: path, Status: status, Bytes: rw.BytesWritten(), Duration: finished.Sub(start), Canceled: canceled, Aborted: failure != nil, TimedOut: timedOut}
-				event.OperationID, event.Module, event.Version = requestmeta.Operation(r.Context())
+				op := requestmeta.Operation(r.Context())
+				event.OperationID, event.Module, event.Version = op.ID, op.Module, op.Version
 				completionCtx := r.Context()
 				id := requestmeta.TraceID(completionCtx)
 				actor, hasActor := requestmeta.Actor(completionCtx)
@@ -107,7 +130,22 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 					}
 				}
 				successful := status >= 200 && status < 400 && failure == nil && finishErr == nil && !rw.Hijacked()
-				if !(opts.QuietHealth && successful && requestmeta.IsHealthProbe(r.Method, quietPath)) {
+				threshold := opts.Policy.SlowThreshold
+				if op.SlowThreshold > 0 {
+					threshold = op.SlowThreshold
+				}
+				slow := threshold > 0 && event.Duration >= threshold
+				quiet := false
+				if successful && !slow {
+					quiet = op.QuietSuccess || requestmeta.IsHealthProbe(r.Method, quietPath) && (opts.QuietHealth || requestmeta.QuietProbe(ctx))
+					if !quiet && len(skip) != 0 && strings.HasPrefix(route, "/") {
+						quiet = skip[route] || skip[r.Method+" "+route]
+					}
+					if n := opts.Policy.SampleEvery; !quiet && n > 1 {
+						quiet = (samples.Add(1)-1)%n != 0
+					}
+				}
+				if !quiet {
 					level := slog.LevelInfo
 					if status >= 500 || event.Aborted || event.TimedOut {
 						level = slog.LevelError
@@ -129,6 +167,9 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 						}
 						if event.Version != "" {
 							attrs = append(attrs, slog.String("version", event.Version))
+						}
+						if slow {
+							attrs = append(attrs, slog.Bool("slow", true))
 						}
 						if timedOut {
 							attrs = append(attrs, slog.Bool("timed_out", true))

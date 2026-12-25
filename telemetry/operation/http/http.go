@@ -355,7 +355,7 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 			case e.Status == 0:
 				e.Status = 200
 			}
-			if rec.options.QuietHealth && e.Outcome == operation.Completed && e.Status >= 200 && e.Status < 400 && healthProbe(ctx, r) {
+			if e.Outcome == operation.Completed && e.Status >= 200 && e.Status < 400 && healthProbe(ctx, r) && (rec.options.QuietHealth || requestmeta.QuietProbe(ctx)) {
 				return
 			}
 			if actor, ok := requestmeta.Actor(ctx); ok {

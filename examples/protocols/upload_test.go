@@ -3,13 +3,20 @@ package protocols
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/maxtanforge/go-frame/http/binding"
+	"github.com/maxtanforge/go-frame/http/request"
+	"github.com/maxtanforge/go-frame/validation"
+	"github.com/maxtanforge/go-frame/validation/tags"
+	"github.com/stretchr/testify/require"
 )
 
 type panicUploadReader struct{ prefix []byte }
@@ -87,4 +94,58 @@ func TestUploadCleanupAndValidation(t *testing.T) {
 			t.Fatalf("leftover files: %v %v", entries, e)
 		}
 	}
+}
+
+// A protocol adapter that chooses a DTO at startup can reuse the same staged
+// files and translate decoder errors for a non-HTTP report.
+func TestStagedFormDiagnostics(t *testing.T) {
+	type input struct {
+		Count int `form:"count"`
+	}
+	typ := reflect.TypeFor[input]()
+	schema, err := request.PrepareType(typ, request.Options{Source: request.Form}, false)
+	require.NoError(t, err)
+	rules, err := tags.Prepare(typ, tags.Options{DefaultInputs: schema.DefaultInputs(""), Messages: map[string]string{"Count.type": "请填写数字"}})
+	require.NoError(t, err)
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	require.NoError(t, writer.WriteField("count", "invalid"))
+	file, err := writer.CreateFormFile("file", "input.txt")
+	require.NoError(t, err)
+	_, err = io.WriteString(file, "input")
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	req := httptest.NewRequest("POST", "/", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	dir := t.TempDir()
+	_, err = binding.WithStagedForm(httptest.NewRecorder(), req, dir, request.MultipartOptions{FileFields: []string{"file"}}, func(_ context.Context, values url.Values, files []binding.StagedFile) (int, error) {
+		dst := reflect.New(typ).Interface()
+		states, err := schema.DecodeFormValuesInto(values, dst)
+		var issues *validation.Errors
+		if errors.As(err, &issues) && !errors.Is(err, validation.ErrSchema) {
+			return 0, validation.NewErrors(rules.BindingIssues(issues, states)...)
+		}
+		if err != nil {
+			return 0, err
+		}
+		return len(files), rules.Validate(dst, states)
+	})
+	var issues *validation.Errors
+	require.ErrorAs(t, err, &issues)
+	require.Equal(t, "请填写数字", issues.FirstMessage())
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Empty(t, entries)
+}
+
+func TestIndependentAttachmentPolicies(t *testing.T) {
+	base := request.MultipartOptions{
+		FileFields: []string{"file"},
+		FileLimits: map[string]request.FileLimits{"file": {Min: 1}},
+	}
+	preview := base.Clone()
+	preview.FileLimits["file"] = request.FileLimits{Max: 1, MaxBytes: 128 << 10, AllowedMediaTypes: []string{"image/png"}}
+	require.NoError(t, preview.Validate())
+	require.Equal(t, 1, base.FileLimits["file"].Min)
+	require.Empty(t, base.FileLimits["file"].AllowedMediaTypes)
 }

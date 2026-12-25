@@ -23,9 +23,9 @@ Handler 的导出方法形如 `Page(context.Context, *PageReq) (PageVO, error)`�
 - 子组在创建时复制父配置，先配父组再建子组。`Version("v2")` 或 `WithoutVersion()` 修改默认版本。单个 DTO 可声明 `version:"v2"` 或 `version:"-"`。接入旧接口先核对 URL。
 - `Use(permission, audit)` 按进入顺序执行标准 HTTP 函数。`UseAt(router.Matched, fn)` 在认证之前执行，此时没有可信用户。`With(fn).Bind(h.Export)` 只影响指定方法，避免再对整个控制器重复 Bind。`Public()` 只给单个固定路径使用。`WithAccess(check)` 独立验证指定资源。
 - `Intercept` 在绑定与校验成功后运行。首个拦截器在最外层。可以提前返回，也可以同步调用一次 next，传递原 context 或其子 context。返回值须符合方法声明。重复执行方法会失败。
-- 直接在字段声明 query、form 或 json。路径参数写 `ID string `path:"id"`` 并在路由使用 `/{id}`。同时有 JSON 时把其他字段放在未标注的值结构体 `Body` 下，请求体仍直接发送该对象。不要在路径和请求体重复声明 ID。多段上传、XML 和已有复杂自定义绑定走显式适配器。
+- 直接在字段声明 query、form 或 json。路径参数写 `ID string `path:"id"`` 并在路由使用 `/{id}`。同时有 JSON 时把其他字段放在未标注的值结构体 `Body` 下，请求体仍直接发送该对象。不要在路径和请求体重复声明 ID。多段上传使用 `WithMultipart`。XML 和已有复杂自定义绑定走显式适配器。
 - `Binding` 使用 binding.Options 中的 Limits 和 Validation。路径来自 chi，错误映射统一配置在 router.Options.Errors。设置 PathParams 或 MapError 将导致启动失败。
-- 仅返回 error 默认成功包络，可声明 `status:"204"`。下载返回 `(respond.File, error)`。`Policies()` 的 Contract 包含接口标识、分组、版本、参数来源、类型、校验、缺省值、转换和响应说明。元数据不含请求值，默认值和摘要应可公开。用 [openapi.Generate](../openapi/README.md) 从已编译的目录生成 JSON。
+- 仅返回 error 默认成功包络，可声明 `status:"204"`。下载返回 `(respond.File, error)` 或 `(respond.GeneratedFile, error)`。`Policies()` 的 Contract 包含接口标识、分组、版本、参数来源、类型、校验、缺省值、转换和响应说明。元数据不含请求值，默认值和摘要应可公开。用 [openapi.Generate](../openapi/README.md) 从已编译的目录生成 JSON。
 
 `With().Operation(operationhttp.Metadata{Action:"legacy.create"}).Bind(h.Create)` 可单独保留旧审计动作。未显式给出的 Action 和 Description 分别继承 operationId 和 summary。Contract.Envelope 表示是否使用响应信封，RequestType 与 ResponseType 提供进程内类型供文档适配，序列化目录时跳过这两个反射类型。
 
@@ -54,7 +54,7 @@ if err := items.Bind(handler.List); err != nil {
 
 推荐模块接收同一个根组，分别注册子组，启动处调用一次 `Build()`。各模块独立创建 `NewGroup("/api")` 时，可分别调用 `BuildNamed("students")`、`BuildNamed("orders")`，将结果放入同一个 Groups 列表。标识限 1 到 128 个 ASCII 字母、数字、点、下划线或短横线。它不改变 URL 或 Name 展示名。方法路径和操作 ID 仍需唯一。
 
-匿名字段组的来源参与启动检查，path 字段直接放在请求结构体上。下载只支持 `(respond.File, error)`，文件流交给框架。内部类型错误与文件写出错误不会交给业务 MapError。
+匿名字段组的来源参与启动检查，path 字段直接放在请求结构体上。已有流返回 `respond.File`，按需生成返回 `respond.GeneratedFile`。两种都按值返回。内部类型错误与文件写出错误不会交给业务 MapError。
 
 ## 输入来源和拦截器返回值
 
@@ -69,3 +69,92 @@ if err := items.Bind(handler.List); err != nil {
 路径与查询、表单或 JSON 同时存在字段问题时，路径优先。HTTP 只展示首条安全消息，错误观察器可读取完整问题列表。解析失败、媒体类型不支持、大小超限或取消会终止处理，保留对应错误。
 
 拦截器提前返回时，值类型必须符合方法签名。返回 int、bool 或值结构体的方法收到无类型 nil 会产生 contract 错误。需要可空响应时请在返回类型中明确表达。
+
+## 复用组级输入策略
+
+将 [request.Options.WithInput](../request/README.md#为一组接口配置输入规则) 的返回值放入 `binding.Options.Limits`，在父组设置 `Binding` 后创建子组。公开性和中间件一致的一组方法可直接 `g.Bind(&controller{})`，只发现带 `router.Meta` 的方法。单独配置的方法不要再由同一控制器重复注册。示例见 [portal](../../examples/portal/main.go)。
+
+## 文件上传
+
+```go
+type Attach struct {
+    router.Meta `method:"POST" path:"/{id}/attach" operationId:"document.attach"`
+    ID int64 `path:"id"`
+    Title string `form:"title" input:"trim" v:"required"`
+}
+
+upload := g.WithMultipart(privateDir, request.MultipartOptions{
+    FileFields: []string{"file"}, MaxFiles: 1, MaxFileBytes: 4 << 20,
+})
+if err := upload.Bind(h.Attach); err != nil {
+    return err
+}
+```
+
+方法签名为 `Attach(context.Context, *Attach, []binding.StagedFile) (VO, error)`，也可以只返回 error。`WithMultipart` 只作用于选中的方法。支持路径参数和普通 form 字段，不合并 URL 查询。只收文件时 DTO 可仅嵌入 Meta。普通字段与文件字段重名会在启动时失败。
+
+框架按请求限额流式暂存文件，完整解码并校验路径、表单后再执行拦截器和方法。`FileFields` 限定允许的文件键，`MaxFiles` 限制整个请求的文件总数。`FileLimits` 可按字段限制数量，实际内容检查与持久化由方法负责。使用应用提供的私有目录，临时文件随同步调用结束清理。不要把临时路径交给异步任务。完整接线见 [AttachmentRoutes](../../examples/protocols/upload.go)。
+
+## 新增和编辑共用字段
+
+```go
+type ReportFields struct {
+    Name    optional.Field[string] `json:"name" label:"报表名称" input:"trim" v:"required,max=80"`
+    Enabled optional.Field[bool]   `json:"enabled" label:"启用状态"`
+    Rank    optional.Field[int]    `json:"rank" input:"accept=string" v:"gte=0"`
+    Note    optional.Field[string] `json:"note" nullable:"true"`
+}
+
+type CreateReport struct {
+    router.Meta  `method:"POST" path:"/create" operationId:"reports.create"`
+    ReportFields `present:"Name,Enabled"`
+    Priority int `json:"priority" label:"优先级" input:"trim,empty=omit,null=omit,accept=string" d:"10" v:"gte=0,lte=100"`
+}
+
+type EditReport struct {
+    router.Meta `method:"PATCH" path:"/{id}" operationId:"reports.edit"`
+    ID   int `path:"id" v:"gt=0"`
+    Body ReportFields
+}
+```
+
+新增要求提交名称和启用状态，允许 `false`。全量编辑可在嵌入字段上复用同一份 `present` 声明。局部编辑只检查实际提交的字段，路径 ID 由单独的 `path` 字段提供。空对象是否可用由 DTO 的 `Validate` 决定。业务代码根据 `Present` 和 `Null` 选择要写的列。
+
+`Priority` 缺失、传空白或 null 时取 10，传 `"0"` 时取 0。共享的 `Rank` 可以在新增时通过 `in.Rank.ValueOr(10)` 读取缺省值，编辑时不要对未传的字段写入默认值。`ValueOr` 的后备值由业务提供，不参加 DTO 的规则校验。
+
+在路由组上用 `g.BindMethods(h.Create, h.Edit)` 只注册列出的方法。任一方法无效会使整棵树构建失败。需要自动收集控制器中的全部 Meta 方法时用 `g.Bind(h)`。`Public`、`With`、`WithAccess` 与 `WithMultipart` 只接受单方法注册。
+
+参见[新增和编辑测试](../../examples/portal/write_test.go)，包含 HTTP 400 的 message、自定义字段提示、默认参数、空更新和 OpenAPI 必填项。
+
+## 日期和时间范围
+
+```go
+type ReportPeriod struct {
+    router.Meta `method:"POST" path:"/period" operationId:"report.period"`
+    Start time.Time `json:"start" input:"time=date" v:"present" label:"开始日期"`
+    End   time.Time `json:"end" input:"time=date" v:"present" label:"结束日期"`
+}
+
+func (q *ReportPeriod) Validate(c *validation.Context) {
+    if c.Valid("Start") && c.Valid("End") && q.End.Before(q.Start) {
+        c.Add("End", "validation", "结束日期不能早于开始日期")
+    }
+}
+```
+
+`present` 要求传入非 null 的日期。`time=date` 解析年月日，拒绝不存在的日期。日期相同允许通过。若允许省略并填默认日期，把该字段的 `v:"present"` 换为 `d:"2026-01-01"`。见[日期范围和错误提示](../../examples/portal/validation_test.go)。
+
+字段上声明 `msg:"请指定启用状态"` 可覆盖该字段的默认提示。要区分未传和格式错误，用 `tags.Options.Messages` 分别指定 `Start.present` 和 `Start.type`。批量请求支持 `Rows[].Name.required`。编辑时可用 `c.AnyPresent("Body.Name", "Body.Note")` 判断是否至少提交了一个可写字段。
+
+## 路由组配置边界
+
+`Public()`、`With(...)`、`WithAccess(...)`、`WithMultipart(...)` 生成单方法配置，同一配置及其派生副本只能绑定一次。重复绑定会使根组构建失败。多个方法共享策略时使用 `Group` 与 `Use`。
+
+```go
+poll := root.Group("/poll").AccessLog(router.RouteLog{
+    QuietSuccess: true,
+    SlowThreshold: time.Second,
+})
+```
+
+这组接口只省略快速成功的访问日志。组设置按创建时复制，新的 `AccessLog` 调用替换之前的组设置。阈值为零继承路由器的慢请求阈值，负值会使注册失败。操作审计和指标保持独立。

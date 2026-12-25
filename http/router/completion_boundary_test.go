@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/maxtanforge/go-frame/health"
+	"github.com/maxtanforge/go-frame/http/endpoint"
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/respond"
@@ -219,4 +221,166 @@ func TestQuietHealthRetainsBusinessMethods(t *testing.T) {
 	require.Contains(t, logs.String(), `"method":"POST"`)
 	require.NotContains(t, logs.String(), `"method":"GET"`)
 	require.NotContains(t, logs.String(), `"method":"HEAD"`)
+}
+
+func TestBuiltInProbeLogging(t *testing.T) {
+	for _, mode := range []string{"middleware", "operations", "verbose"} {
+		t.Run(mode, func(t *testing.T) {
+			var logs bytes.Buffer
+			var events []operation.Event
+			var observations []middleware.RequestEvent
+			checker, err := health.New(health.Options{})
+			require.NoError(t, err)
+			checker.SetReady(true)
+			rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error { events = append(events, e); return nil }), operationhttp.Options{})
+			require.NoError(t, err)
+			opts := router.DeclaredOptions{Router: router.Options{Health: checker, OnRequest: func(_ context.Context, e middleware.RequestEvent) { observations = append(observations, e) }}}
+			if mode == "middleware" {
+				opts.Router.QuietHealth = true
+				opts.Router.Middleware = []func(http.Handler) http.Handler{rec.Middleware}
+			} else {
+				opts.Operations = rec
+			}
+			opts.Router.LogHealth = mode == "verbose"
+			sub, err := router.NewDeclared(slog.New(slog.NewJSONHandler(&logs, nil)), opts)
+			require.NoError(t, err)
+			parent := chi.NewRouter()
+			parent.Mount("/svc", sub)
+			for _, path := range []string{"/healthz", "/readyz"} {
+				for _, method := range []string{"GET", "HEAD"} {
+					w := httptest.NewRecorder()
+					parent.ServeHTTP(w, httptest.NewRequest(method, "/svc"+path+"?check=1", nil))
+					require.Equal(t, 200, w.Code)
+				}
+			}
+			require.Len(t, observations, 4)
+			if mode == "verbose" {
+				require.Len(t, events, 4)
+				require.NotEmpty(t, logs.String())
+			} else {
+				require.Empty(t, events)
+				require.Empty(t, logs.String())
+			}
+			checker.SetReady(false)
+			logs.Reset()
+			events = nil
+			w := httptest.NewRecorder()
+			parent.ServeHTTP(w, httptest.NewRequest("GET", "/svc/readyz", nil))
+			require.Equal(t, 503, w.Code)
+			require.Len(t, events, 1)
+			require.Contains(t, logs.String(), "/readyz")
+			require.Len(t, observations, 5)
+		})
+	}
+}
+
+func TestCustomReadyPathDoesNotInheritBuiltInSilence(t *testing.T) {
+	var logs bytes.Buffer
+	var events []operation.Event
+	rec, err := operationhttp.New(operation.SinkFunc(func(_ context.Context, e operation.Event) error {
+		events = append(events, e)
+		return nil
+	}), operationhttp.Options{})
+	require.NoError(t, err)
+	r := router.New(slog.New(slog.NewJSONHandler(&logs, nil)), router.Options{
+		DisableHealthMount: true,
+		Middleware:         []func(http.Handler) http.Handler{rec.Middleware},
+	})
+	r.Get("/readyz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/readyz", nil))
+	require.Len(t, events, 1)
+	require.Contains(t, logs.String(), "request completed")
+}
+
+func TestAccessPolicyOnlyFiltersFastSuccesses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		var observed, recorded int
+		rec, err := operationhttp.New(operation.SinkFunc(func(context.Context, operation.Event) error { recorded++; return nil }), operationhttp.Options{})
+		require.NoError(t, err)
+		skip := []string{"GET /items/{id}", "/metrics", "/other/42"}
+		api := router.New(slog.New(slog.NewJSONHandler(&logs, nil)), router.Options{
+			AccessLog:  middleware.AccessPolicy{SkipSuccess: skip, SlowThreshold: time.Second, SampleEvery: 2},
+			Middleware: []func(http.Handler) http.Handler{rec.Middleware},
+			OnRequest:  func(context.Context, middleware.RequestEvent) { observed++ },
+		})
+		clear(skip)
+		h := func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Query().Get("mode") {
+			case "slow":
+				time.Sleep(time.Second)
+			case "fail":
+				w.WriteHeader(500)
+				return
+			case "deny":
+				w.WriteHeader(401)
+				return
+			}
+			w.WriteHeader(204)
+		}
+		api.Get("/items/{id}", h)
+		api.Post("/items/{id}", h)
+		api.Get("/other/{id}", h)
+		api.Get("/metrics", h)
+		for i, tc := range []struct {
+			method, path string
+			logged       bool
+		}{
+			{"GET", "/items/42", false}, {"GET", "/metrics", false},
+			{"POST", "/items/42", true}, {"POST", "/items/43", false},
+			{"GET", "/items/42?mode=slow", true}, {"GET", "/metrics?mode=fail", true},
+			{"GET", "/items/42?mode=deny", true}, {"GET", "/other/42", true},
+			{"POST", "/items/44", false},
+		} {
+			logs.Reset()
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set(trace.HeaderTraceID, "policy-test")
+			api.ServeHTTP(httptest.NewRecorder(), req)
+			require.Equal(t, tc.logged, strings.Contains(logs.String(), "request completed"), tc.path)
+			require.Equal(t, strings.Contains(tc.path, "mode=slow"), strings.Contains(logs.String(), `"slow":true`))
+			require.Equal(t, i+1, observed)
+			require.Equal(t, i+1, recorded)
+		}
+	})
+}
+
+func TestDeclaredAccessLogScope(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		type check struct {
+			router.Meta `method:"GET" path:"/check"`
+			Delay       int `query:"ms"`
+		}
+		h := func(_ context.Context, in *check) error {
+			time.Sleep(time.Duration(in.Delay) * time.Millisecond)
+			return nil
+		}
+		root := endpoint.NewGroup("/api")
+		child := root.Group("/poll").AccessLog(router.RouteLog{QuietSuccess: true, SlowThreshold: time.Second})
+		require.NoError(t, child.Bind(h))
+		require.NoError(t, root.Group("/normal").Bind(h))
+		group, err := root.Build()
+		require.NoError(t, err)
+		var logs bytes.Buffer
+		var calls int
+		api, err := router.NewDeclared(slog.New(slog.NewJSONHandler(&logs, nil)), router.DeclaredOptions{
+			Groups: []router.Group{group},
+			Router: router.Options{AccessLog: middleware.AccessPolicy{SlowThreshold: 2 * time.Second}, OnRequest: func(context.Context, middleware.RequestEvent) { calls++ }},
+		})
+		require.NoError(t, err)
+		for i, tc := range []struct {
+			path         string
+			logged, slow bool
+		}{
+			{"poll/v1/check", false, false}, {"poll/v1/check?ms=oops", true, false},
+			{"poll/v1/check?ms=1000", true, true}, {"normal/v1/check?ms=1000", true, false},
+		} {
+			logs.Reset()
+			r := httptest.NewRequest("GET", "/api/"+tc.path, nil)
+			r.Header.Set(trace.HeaderTraceID, "route-log")
+			api.ServeHTTP(httptest.NewRecorder(), r)
+			require.Equal(t, i+1, calls)
+			require.Equal(t, tc.logged, strings.Contains(logs.String(), "request completed"), logs.String())
+			require.Equal(t, tc.slow, strings.Contains(logs.String(), `"slow":true`))
+		}
+	})
 }

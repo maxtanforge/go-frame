@@ -23,3 +23,9 @@ server: {
 示例用 `app.RegisterModules` 注册报表路由，再由 app 管理服务器生命周期。访问 [/openapi.json](http://127.0.0.1:8080/openapi.json) 查看选定的预览与下载接口。示例主动公开文档，生产环境自行决定访问限制。
 
 这里使用 `BuildNamed("reports")`，使同一 API 前缀下的独立模块各有注册标识。[真实连接回归](../../http/site/upgrade_test.go) 使用固定测试握手，检查 WebSocket 升级和首帧通过共用端口。业务仍需验证代理、来源策略和连接排空。
+
+报表组用 `request.Options.WithInput` 配置编号转换，`BindMethods` 列出预览与下载方法。`openapi.NewHandler` 在启动时严格检查响应模型并保存文档。消息接口通过 `auth.ResolveIdentity` 验证一次凭据，再调用业务身份查询函数，分别覆盖账号失效与查询故障。
+
+[新增和编辑](write_test.go) 演示字段复用、必填提示、默认参数和字符串与数字的双向转换。[认证示例](auth_test.go) 校验两种凭据的公开描述以及统一失败响应。
+
+[日期校验](validation_test.go) 展示日期必填、日历有效性、默认日期和起止顺序。报表组在 [main.go](main.go) 单独配置慢请求阈值。

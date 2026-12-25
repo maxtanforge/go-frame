@@ -27,6 +27,7 @@ type Description struct {
 
 // ParameterDescription contains public wire names and presence semantics.
 type ParameterDescription struct {
+	Multiple   bool   `json:"multiple,omitempty"`
 	Name       string `json:"name"`
 	Source     string `json:"source"`
 	Nullable   bool   `json:"nullable,omitempty"`
@@ -81,7 +82,7 @@ func (r *Declared) Describe(operationIDs ...string) ([]Description, error) {
 			d.Pagination = &policy
 		}
 		for _, param := range c.Parameters {
-			d.Parameters = append(d.Parameters, ParameterDescription{Name: param.Name, Source: param.Source, Nullable: param.Nullable, Optional: param.Optional, HasDefault: param.HasDefault})
+			d.Parameters = append(d.Parameters, ParameterDescription{Multiple: param.Multiple, Name: param.Name, Source: param.Source, Nullable: param.Nullable, Optional: param.Optional, HasDefault: param.HasDefault})
 		}
 		out = append(out, d)
 	}

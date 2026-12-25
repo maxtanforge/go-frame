@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -31,7 +32,7 @@ func addParams(c *router.Contract, source request.Source, prefix string, fields 
 		name := prefix + f.Path[0].(string)
 		param := router.Parameter{
 			WireType: f.WireType(), Source: string(source), Name: name, Label: f.Label, Type: f.Type.String(),
-			Rules: f.Rules, Input: f.Input, Optional: f.Optional,
+			Rules: f.Rules, Input: f.Input, Optional: f.Optional, StringEncoded: f.StringEncoded,
 			Default: f.Default, HasDefault: f.HasDefault,
 		}
 		pointerNull := f.Type.Kind() == reflect.Pointer && !strings.Contains(f.Input, "null=")
@@ -92,7 +93,7 @@ func inputSource(t reflect.Type, embedded, queryDefault bool, seen map[reflect.T
 	return nil
 }
 
-func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, error) {
+func prepare(t reflect.Type, r *router.Route, o binding.Options, upload *multipartPolicy) (*decoder, error) {
 	d := &decoder{typ: t}
 	var err error
 	hasPath := false
@@ -115,6 +116,12 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, erro
 	if err := inputSource(t, false, r.Method == "GET" || r.Method == "HEAD", map[reflect.Type]bool{}, &source); err != nil {
 		return nil, err
 	}
+	if upload != nil {
+		if r.Method == "GET" || r.Method == "HEAD" || source != "" && source != request.Form {
+			return nil, errors.New("endpoint: multipart requires form fields and a body method")
+		}
+		source = request.Form
+	}
 	opts := o.Limits
 	if hasPath {
 		opts.Source = request.Path
@@ -135,9 +142,9 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, erro
 	if len(d.keys) != strings.Count(r.Path, "{") || strings.Contains(r.Path, "*") {
 		return nil, errors.New("endpoint: path parameters must match DTO")
 	}
-	if other > 0 || !hasPath || r.Method == "GET" || r.Method == "HEAD" {
+	if upload != nil || other > 0 || !hasPath || r.Method == "GET" || r.Method == "HEAD" {
 		mainType := t
-		if hasPath && other > 0 {
+		if upload == nil && hasPath && other > 0 {
 			field, body := t.FieldByName("Body")
 			if body && len(field.Index) == 1 && field.Type.Kind() == reflect.Struct && field.Tag.Get("json") == "" && field.Tag.Get("query") == "" && field.Tag.Get("form") == "" {
 				if other != 1 {
@@ -177,6 +184,22 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, erro
 			}
 		}
 		addParams(r.Contract, source, "", fields)
+		if upload != nil {
+			r.Contract.BodySource = "multipart"
+			for _, name := range upload.limits.FileFields {
+				for _, param := range r.Contract.Parameters {
+					if param.Name == name {
+						return nil, fmt.Errorf("endpoint: duplicate file parameter %q", name)
+					}
+				}
+				count := upload.limits.FileLimits[name]
+				r.Contract.Parameters = append(r.Contract.Parameters, router.Parameter{
+					Name: name, Source: "file", Type: "binary", Optional: count.Min == 0,
+					MinFiles: count.Min, MaxFiles: count.Max,
+					Multiple: upload.limits.MaxFiles != 1 && count.Max != 1,
+				})
+			}
+		}
 	}
 	if o.Validation.MaxDepth == 0 {
 		o.Validation.MaxDepth = o.Limits.MaxDepth
@@ -184,11 +207,18 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options) (*decoder, erro
 	if o.Validation.MaxFields == 0 {
 		o.Validation.MaxFields = o.Limits.MaxFields
 	}
+	if d.main != nil {
+		prefix := ""
+		if d.body {
+			prefix = "Body"
+		}
+		o.Validation.DefaultInputs = d.main.DefaultInputs(prefix)
+	}
 	d.rules, err = tags.Prepare(t, o.Validation)
 	return d, err
 }
 
-func (d *decoder) decode(w http.ResponseWriter, r *http.Request) (any, error) {
+func (d *decoder) decode(w http.ResponseWriter, r *http.Request, form url.Values) (any, error) {
 	out := reflect.New(d.typ)
 	var states map[string]validation.FieldState
 	var pathIssues *validation.Errors
@@ -203,8 +233,12 @@ func (d *decoder) decode(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err != nil {
 			var ok bool
 			pathIssues, ok = err.(*validation.Errors) //nolint:errorlint // Collect direct decoder issues only.
-			if d.main == nil || !ok || errors.Is(err, validation.ErrSchema) {
+			if !ok || errors.Is(err, validation.ErrSchema) {
 				return nil, err
+			}
+			pathIssues = validation.NewErrors(d.rules.BindingIssues(pathIssues, fields)...)
+			if d.main == nil {
+				return nil, pathIssues
 			}
 		}
 		states = fields
@@ -217,8 +251,12 @@ func (d *decoder) decode(w http.ResponseWriter, r *http.Request) (any, error) {
 		if d.body {
 			target = out.Elem().FieldByName("Body").Addr()
 		}
-		fields, err := schema.DecodeInto(w, r, nil, target.Interface())
-		bindErr = err
+		var fields map[string]validation.FieldState
+		if form != nil {
+			fields, bindErr = schema.DecodeFormValuesInto(form, target.Interface())
+		} else {
+			fields, bindErr = schema.DecodeInto(w, r, nil, target.Interface())
+		}
 		if d.body {
 			states["Body"] = validation.FieldState{Path: validation.Path{"body"}, Present: true, Decoded: true, Label: "body"}
 			for k, v := range fields {

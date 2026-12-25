@@ -13,3 +13,5 @@
 运行 `go test ./examples/protocols`，使用 httptest、临时目录和伪验签，不连接外部平台。
 
 [上传入口](upload.go) 使用 binding.WithStagedFiles。完整流和表单校验通过后才调用业务保存函数，返回前自动清理暂存路径。
+
+[AttachmentRoutes](upload.go) 为 DTO 路由组注册受保护的单文件上传，`FileLimits` 要求必须提交一个文件，方法接收标题和暂存文件。低层协议示例见 [TestStagedFormDiagnostics](upload_test.go)，演示动态表单解码及错误消息映射。

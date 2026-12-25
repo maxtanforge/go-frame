@@ -12,13 +12,16 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
+	"reflect"
 	"time"
 
 	"github.com/maxtanforge/go-frame/app"
 	"github.com/maxtanforge/go-frame/health"
+	"github.com/maxtanforge/go-frame/http/binding"
 	"github.com/maxtanforge/go-frame/http/endpoint"
+	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/openapi"
+	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/http/server"
@@ -34,7 +37,8 @@ var assets embed.FS
 
 type previewReq struct {
 	router.Meta `method:"POST" path:"/preview" operationId:"report.preview" summary:"预览"`
-	Reference   string `json:"reference" input:"trim,accept=integer" v:"required"`
+	Reference   string `json:"reference" v:"required"`
+	Filters     string `json:"filters" input:"accept=json,null=omit"`
 }
 type downloadReq struct {
 	router.Meta `method:"GET" path:"/download" operationId:"report.download"`
@@ -47,8 +51,14 @@ func (*reports) Preview(ctx context.Context, in *previewReq) (string, error) {
 	}
 	return in.Reference, nil
 }
-func (*reports) Download(context.Context, *downloadReq) (respond.File, error) {
-	return respond.File{Name: "示例.txt", ContentType: "text/plain; charset=utf-8", Body: io.NopCloser(strings.NewReader("example\n"))}, nil
+func (*reports) Download(context.Context, *downloadReq) (respond.GeneratedFile, error) {
+	return respond.GeneratedFile{
+		Name: "示例.txt", ContentType: "text/plain; charset=utf-8",
+		Write: func(_ context.Context, w io.Writer) error {
+			_, err := io.WriteString(w, "example\n")
+			return err
+		},
+	}, nil
 }
 func noCache(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -61,9 +71,19 @@ func portal(lg *slog.Logger, p *redact.Policy) (http.Handler, []app.Hook, error)
 	if err != nil {
 		return nil, nil, err
 	}
+	// The report group accepts numeric references without a float64 round trip.
+	inputs := request.Options{}.WithInput(func(src request.Source, field reflect.StructField) request.InputRule {
+		if src == request.JSON && field.Name == "Reference" && field.Type.Kind() == reflect.String {
+			return request.InputRule{Input: "trim,accept=integer"}
+		}
+		return request.InputRule{}
+	})
 	root := endpoint.NewGroup("/api")
 	hooks, err := app.RegisterModules(app.Module{Hook: app.Hook{Name: "reports"}, Register: func() error {
-		return root.Group("/reports").Name("报表").Use(noCache).Bind(&reports{})
+		h := &reports{}
+		reports := root.Group("/reports").Name("报表").Use(noCache)
+		reports.AccessLog(router.RouteLog{SlowThreshold: 2 * time.Second})
+		return reports.Binding(binding.Options{Limits: inputs}).BindMethods(h.Preview, h.Download)
 	}})
 	if err != nil {
 		return nil, nil, err
@@ -76,7 +96,7 @@ func portal(lg *slog.Logger, p *redact.Policy) (http.Handler, []app.Hook, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	api, err := router.NewDeclared(lg, router.DeclaredOptions{Router: router.Options{Health: checker}, Groups: []router.Group{group}, Operations: rec})
+	api, err := router.NewDeclared(lg, router.DeclaredOptions{Router: router.Options{Health: checker, AccessLog: middleware.AccessPolicy{SlowThreshold: time.Second}}, Groups: []router.Group{group}, Operations: rec})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -84,15 +104,16 @@ func portal(lg *slog.Logger, p *redact.Policy) (http.Handler, []app.Hook, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	spec, err := openapi.Generate(api, openapi.Options{FileMediaTypes: map[string]string{"report.download": "text/plain"}, Title: "报表", Version: "1.0.0", OperationIDs: []string{"report.preview", "report.download"}})
+	spec, err := openapi.NewHandler(api, openapi.Options{
+		Title: "报表", Version: "1.0.0", StrictResponses: true, ErrorEnvelope: true,
+		OperationIDs:   []string{"report.preview", "report.download"},
+		FileMediaTypes: map[string]string{"report.download": "text/plain"},
+	})
 	if err != nil {
 		return nil, nil, err
 	}
 	pages := http.NewServeMux()
-	pages.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(spec)
-	})
+	pages.Handle("GET /openapi.json", spec)
 	pages.Handle("GET /{$}", http.FileServerFS(files))
 	h, err := site.New(site.Options{API: api, Prefixes: []string{"/api"}, Site: pages})
 	return h, hooks, err

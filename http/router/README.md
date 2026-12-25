@@ -47,8 +47,7 @@ with 503 rather than reporting a fabricated healthy state. `DisableHealthMount`
 skips both endpoints when external probing owns liveness; `NewAuthenticated`
 then also omits them from its startup catalog. `OnRequest` observes
 completion synchronously and must support
-concurrent calls; `QuietHealth` suppresses successful health access logs without
-suppressing metrics. `Middleware` appends application middleware, while
+concurrent calls. `Middleware` appends application middleware, while
 authentication should be attached to the appropriate chi route groups.
 
 `Options.RedactPath` 可在路由分发前按请求选择路径保护，例如 `func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/reset/") }`。包含路径凭证的服务也可以统一返回 `true`，使所有访问记录使用路由模板。
@@ -150,6 +149,18 @@ if err != nil {
 }
 ```
 
-描述包含方法、路径模板、版本、摘要、标签、访问模式、参数名和来源、可空及默认值标记、分页策略与响应状态等。只选择允许公开的接口，并审查其静态标题和标签。不会输出默认值原文、校验参数、反射类型、业务标签、中间件或审计配置。访问模式为 `public`、`authenticated` 或 `resource`。该方法不挂载 HTTP 路由。生成 OpenAPI JSON 请用 [openapi.Generate](../openapi/README.md)。`Contract.BodySource` 和 `IgnoreUnknown` 描述请求体及未知字段策略，`Parameter.WireType` 仅在进程内提供。
+描述包含方法、路径模板、版本、摘要、标签、访问模式、参数名和来源、可空及默认值标记、分页策略与响应状态等。只选择允许公开的接口，并审查其静态标题和标签。不会输出默认值原文、校验参数、反射类型、业务标签、中间件或审计配置。访问模式为 `public`、`authenticated` 或 `resource`。该方法不挂载 HTTP 路由。生成 OpenAPI JSON 请用 [openapi.Generate](../openapi/README.md)。`Contract.BodySource` 和 `IgnoreUnknown` 描述请求体及未知字段策略，`Parameter.WireType` 和 `Parameter.StringEncoded` 仅在进程内提供，后者标记 JSON 的 `,string` 编码。
 
 `Parameter.Required()` 表示内置规则会否拒绝省略字段。路径总是必填，present 要求传入非 null。可选字段的 required 只约束有效输入。dive 后的规则属于元素。手工编写的多字段业务校验仍由服务端执行。
+
+## 健康探针日志
+
+内置 `/healthz` 与 `/readyz` 的 GET、HEAD 成功完成时默认省略访问日志和操作记录。挂在前缀下仍生效，`OnRequest` 和指标照常执行。达到慢请求阈值的探针仍保留访问日志。未认证、服务不可用、取消、超时或中止的请求保留原有记录。认证策略独立配置，公开探针时同时声明 GET 和 HEAD。
+
+排查探针时设置 `router.Options{LogHealth: true}` 并关闭两处 `QuietHealth`。保留旧开关用于独立中间件和自定义挂载，显式静默优先。关闭内置挂载后，同名业务路径默认照常记录。
+
+上传契约的 `BodySource` 为 `multipart`。普通表单参数来源为 `form`，文件参数来源为 `file`。`Parameter.Multiple` 和 `ParameterDescription.Multiple` 表示文件字段允许重复，目录不携带临时路径。
+
+`Options.AccessLog` 接受 [middleware.AccessPolicy](../middleware/README.md#成功请求的访问日志策略)。按模板过滤与采样只影响成功访问日志，达到慢请求阈值时仍保留。操作审计独立处理。`Parameter.MinFiles` 与 `MaxFiles` 记录上传键声明的上下限，0 表示没有为该键另设限制。
+
+`router.RouteLog` 由 `endpoint.Group.AccessLog` 写入路由契约，匹配请求时传递给访问日志。`QuietSuccess` 静默该组的快速成功请求，正的 `SlowThreshold` 替换路由器阈值。该配置不出现在公开的 OpenAPI 文档中。

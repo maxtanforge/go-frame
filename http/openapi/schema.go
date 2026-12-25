@@ -32,7 +32,7 @@ func primitive(t reflect.Type) object {
 	return object{}
 }
 
-func inputSchema(p router.Parameter) (object, object) {
+func inputSchema(p router.Parameter, includeEnums bool) (object, object) {
 	t := p.WireType
 	array := t.Kind() == reflect.Slice
 	if array {
@@ -64,40 +64,48 @@ func inputSchema(p router.Parameter) (object, object) {
 		child = object{"type": "object", "properties": object{}}
 		s = child
 	}
+	outer, element, _ := strings.Cut(","+p.Rules+",", ",dive,")
+	rules := outer
 	if array {
-		if pointer && p.Source == "json" {
-			s = alternative(s, "null")
-		}
-		s = object{"type": "array", "items": s}
+		rules = element
 	}
-	if kind := s["type"]; kind == "integer" || kind == "number" {
-		for _, rule := range strings.Split(p.Rules, ",") {
-			k, v, _ := strings.Cut(rule, "=")
-			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil {
-				continue
-			}
-			switch k {
-			case "gte":
-				s["minimum"] = n
-			case "lte":
-				s["maximum"] = n
-			case "gt":
-				s["exclusiveMinimum"] = n
-			case "lt":
-				s["exclusiveMaximum"] = n
-			}
-		}
+	if !p.StringEncoded && t != reflect.TypeFor[time.Time]() && t != reflect.TypeFor[id.ID]() {
+		inputConstraints(s, rules, includeEnums)
 	}
 	for _, option := range opts {
 		switch option {
+		case "accept=json":
+			if p.Nullable || (slices.Contains(opts, "null=omit") && !p.Required()) {
+				return object{}, nil
+			}
+			return object{"not": scalar("null")}, nil
 		case "accept=string":
-			s = alternative(s, "string")
+			pattern := "-?[0-9]+"
+			switch t.Kind() {
+			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+				pattern = "[0-9]+"
+			case reflect.Float32, reflect.Float64:
+				pattern = `-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?`
+			}
+			if slices.Contains(opts, "empty=omit") && !p.Required() {
+				pattern = "(?:" + pattern + ")?"
+			}
+			if slices.Contains(opts, "trim") {
+				pattern = `\s*` + pattern + `\s*`
+			}
+			s = object{"anyOf": []object{s, {"type": "string", "pattern": "^" + pattern + "$"}}}
 		case "accept=integer", "accept=millis":
 			s = alternative(s, "integer")
 		case "accept=number":
 			s = alternative(s, "number")
 		}
+	}
+	if array {
+		if pointer && p.Source == "json" && !(router.Parameter{Rules: element}).Required() {
+			s = alternative(s, "null")
+		}
+		s = object{"type": "array", "items": s}
+		inputConstraints(s, outer, false)
 	}
 	if p.Nullable || slices.Contains(opts, "null=omit") && !p.Required() {
 		s = alternative(s, "null")
@@ -105,15 +113,101 @@ func inputSchema(p router.Parameter) (object, object) {
 	return s, child
 }
 
+// Only publish rules with a direct wire equivalent. Quoted enums and
+// conditional validation remain application constraints.
+func inputConstraints(s object, rules string, includeEnums bool) {
+	kind, _ := s["type"].(string)
+	for part := range strings.SplitSeq(rules, ",") {
+		key, raw, ok := strings.Cut(part, "=")
+		if part == "omitempty" {
+			return
+		}
+		if !ok {
+			continue
+		}
+		if key == "oneof" && includeEnums && !strings.ContainsAny(raw, `'"`) {
+			if values := enumValues(kind, raw); len(values) > 0 {
+				s["enum"] = values
+			}
+			continue
+		}
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			continue
+		}
+		if (kind == "string" || kind == "array") && n >= 0 {
+			suffix := "Length"
+			if kind == "array" {
+				suffix = "Items"
+			}
+			switch key {
+			case "min", "gte":
+				s["min"+suffix] = n
+			case "max", "lte":
+				s["max"+suffix] = n
+			case "len":
+				s["min"+suffix], s["max"+suffix] = n, n
+			}
+			continue
+		}
+		if kind != "integer" && kind != "number" {
+			continue
+		}
+		switch key {
+		case "min", "gte":
+			s["minimum"] = n
+		case "max", "lte":
+			s["maximum"] = n
+		case "gt":
+			s["exclusiveMinimum"] = n
+		case "lt":
+			s["exclusiveMaximum"] = n
+		}
+	}
+}
+
+func enumValues(kind, raw string) []any {
+	var values []any
+	for _, part := range strings.Fields(raw) {
+		var value any = part
+		switch kind {
+		case "integer", "number":
+			if !json.Valid([]byte(part)) || !strings.ContainsAny(part[:1], "-0123456789") {
+				return nil
+			}
+			value = json.Number(part)
+		case "string":
+		default:
+			return nil
+		}
+		if !slices.Contains(values, value) {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
 // Bound recursive or unusually large response shapes. A custom encoder owns
 // its entire wire representation, so unknown encoders stay unconstrained.
-func responseSchema(t reflect.Type, depth int, budget *int) object {
-	if depth > 16 || *budget <= 0 {
-		return object{}
+type responseBuilder struct {
+	remaining int
+	reason    string
+}
+
+func (b *responseBuilder) unknown(reason string) object {
+	if b.reason == "" {
+		b.reason = reason
 	}
-	*budget--
+	return object{}
+}
+
+func (b *responseBuilder) schema(t reflect.Type, depth int) object {
+	if depth > 16 || b.remaining <= 0 {
+		return b.unknown("schema limit exceeded")
+	}
+	b.remaining--
 	if t.Kind() == reflect.Pointer {
-		return alternative(responseSchema(t.Elem(), depth+1, budget), "null")
+		return alternative(b.schema(t.Elem(), depth+1), "null")
 	}
 	switch t {
 	case reflect.TypeFor[id.ID]():
@@ -127,7 +221,7 @@ func responseSchema(t reflect.Type, depth int, budget *int) object {
 	}
 	for _, iface := range []reflect.Type{reflect.TypeFor[json.Marshaler](), reflect.TypeFor[encoding.TextMarshaler]()} {
 		if t.Implements(iface) || reflect.PointerTo(t).Implements(iface) {
-			return object{}
+			return b.unknown("custom JSON or text encoder")
 		}
 	}
 	switch t.Kind() {
@@ -135,20 +229,33 @@ func responseSchema(t reflect.Type, depth int, budget *int) object {
 		if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 {
 			return alternative(object{"type": "string", "contentEncoding": "base64"}, "null")
 		}
-		a := object{"type": "array", "items": responseSchema(t.Elem(), depth+1, budget)}
+		a := object{"type": "array", "items": b.schema(t.Elem(), depth+1)}
 		if t.Kind() == reflect.Slice {
 			return alternative(a, "null")
 		}
 		return a
 	case reflect.Map:
-		return alternative(object{"type": "object", "additionalProperties": responseSchema(t.Elem(), depth+1, budget)}, "null")
+		key := t.Key()
+		switch key.Kind() {
+		case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		default:
+			if !key.Implements(reflect.TypeFor[encoding.TextMarshaler]()) {
+				return b.unknown("unsupported map key")
+			}
+		}
+		return alternative(object{"type": "object", "additionalProperties": b.schema(t.Elem(), depth+1)}, "null")
 	case reflect.Struct:
 		properties := object{}
-		for i := 0; i < t.NumField() && *budget > 0; i++ {
+		for i := 0; i < t.NumField(); i++ {
 			f := t.Field(i)
 			tag := strings.Split(f.Tag.Get("json"), ",")
 			if !f.IsExported() || tag[0] == "-" {
 				continue
+			}
+			if b.remaining <= 0 {
+				b.unknown("schema limit exceeded")
+				break
 			}
 			name := tag[0]
 			if name == "" && f.Anonymous {
@@ -157,7 +264,7 @@ func responseSchema(t reflect.Type, depth int, budget *int) object {
 					nested = nested.Elem()
 				}
 				if nested.Kind() == reflect.Struct {
-					sub := responseSchema(nested, depth+1, budget)
+					sub := b.schema(nested, depth+1)
 					fields, _ := sub["properties"].(object)
 					for key, v := range fields {
 						properties[key] = v
@@ -168,7 +275,7 @@ func responseSchema(t reflect.Type, depth int, budget *int) object {
 			if name == "" {
 				name = f.Name
 			}
-			field := responseSchema(f.Type, depth+1, budget)
+			field := b.schema(f.Type, depth+1)
 			if slices.Contains(tag[1:], "string") {
 				field = scalar("string")
 				if f.Type.Kind() == reflect.Pointer {
@@ -179,5 +286,9 @@ func responseSchema(t reflect.Type, depth int, budget *int) object {
 		}
 		return object{"type": "object", "properties": properties}
 	}
-	return primitive(t)
+	schema := primitive(t)
+	if len(schema) == 0 {
+		return b.unknown("unconstrained response type")
+	}
+	return schema
 }

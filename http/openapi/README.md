@@ -30,3 +30,37 @@ if err != nil {
 ## 省略与显式空值
 
 required 列表描述必须出现的键，可空类型描述是否接受 JSON null。默认值只在键缺失或按输入策略过滤后生效。带默认值且由 required 校验的指针可省略，直接传 null 会被拒绝。文档使用路由编译后的参数元数据，不包含默认值原文。
+
+## 在启动时检查并提供文档
+
+```go
+doc, err := openapi.NewHandler(api, openapi.Options{
+    Title: "报表", Version: "1.0.0",
+    OperationIDs: []string{"report.preview"},
+    StrictResponses: true,
+})
+if err != nil {
+    return err
+}
+mux.Handle("GET /openapi.json", doc)
+```
+
+`Generate` 和 `NewHandler` 默认允许开放类型。`StrictResponses` 会汇总选中操作的未约束 JSON 响应，包含操作 ID、方法、路径和原因。检查覆盖嵌套字段、集合元素、未知自定义编码器和递归预算。文件、HEAD 和无响应体接口不需要 JSON 模型。已确认的动态接口可用 `AllowDynamicResponses` 按操作 ID 显式豁免，重复、未选中的 ID 或未开启严格检查时设置豁免均报错。
+
+`NewHandler` 构造时生成一次文档，GET 复用同一份内容，HEAD 只返回响应头，其他方法返回 405。请在启动时构造一次。访问范围与认证仍由业务入口决定。
+
+`WithMultipart` 声明生成 `multipart/form-data` 请求体。`MaxFiles: 1` 的文件字段为 binary 字符串，允许多文件时为 binary 数组。`FileLimits` 指定的下限决定必填项，多文件字段同步输出显式 minItems 和 maxItems。跨字段总数和内容校验由服务端执行。
+
+## 认证和失败响应
+
+`Options.BearerAuth` 与 `Options.APIKeyHeader` 仅为选中的 authenticated 操作生成认证描述。两者都设置时表示任选其一，公开接口与独立资源授权不继承该要求。只有服务实际支持的凭据才应写进文档，生成器不改变运行时认证。
+
+使用统一错误响应时可开启 `Options.ErrorEnvelope`。非 HEAD 操作的 default 响应引用共享错误模型，`success` 固定为 false，`data` 固定为 null。业务错误码及自定义写出仍由应用描述。
+
+新增和编辑的 `present` 分别决定各自的 required 列表。数组转换描述在 items 中，`accept=json` 接受任意符合可空策略的 JSON 值。默认值原文不公开。
+
+### 约束与错误状态
+
+数字兼容字符串时，字符串分支用 pattern 区分整数、无符号整数和小数格式。数组元素使用 items 表达。数值范围、目标位宽和转换后校验以服务端为准。字符串和数组支持长度约束。使用 `json:",string"` 时只描述传输类型，解码后的数值范围不转换为字符串长度。`dive,present` 和 `dive,required` 会从指针元素的允许类型中排除 `null`。显式设置 `Options.IncludeEnums` 后才导出简单 oneof 候选值，带引号或条件规则不展开，请先确认这些候选值适合公开。
+
+`ErrorEnvelope` 为非 HEAD 操作补充 400、500 和 default 响应，有请求体时增加 413、415，受保护操作增加 401、403。框架不会推断业务错误码。

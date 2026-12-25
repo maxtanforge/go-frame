@@ -89,3 +89,19 @@ maxWaiters=0 可配 WaitTimeout=0，表示容量不足立即拒绝。等待不�
 - `RateLimit(interval, burst)` 创建令牌桶，初始可用 burst 个令牌，每 interval 补充一个。共享同一个返回函数的路由共享额度，超限返回 429 和 Retry-After。并发容量限制继续使用 Admission。
 - `RejectConcurrent(capacity, key)` 仅在请求执行期间占用键。同键并发返回 409，不同键超出容量返回 503。键函数在认证后使用可信身份、操作和已校验的请求号构造键，最多 512 字节。返回和 panic 都会释放。
 - 以上状态在单进程内生效。跨副本重放和请求结束后的幂等处理见 [CheckoutOnce](../../examples/transactions/replay.go)。组合示例见 [SubmissionLimits](../../examples/toolkit/traffic.go)。
+
+内置探针默认在处理器执行时标记，访问和操作记录在请求完成后分别判断结果。`router.Options.LogHealth` 可恢复内置探针的成功日志。独立使用 `AccessLog` 或禁用内置挂载时，`QuietHealth` 仍由调用方显式选择。
+
+## 成功请求的访问日志策略
+
+```go
+policy := middleware.AccessPolicy{
+    SkipSuccess: []string{"GET /metrics", "/reports/{id}/progress"},
+    SlowThreshold: time.Second,
+    SampleEvery: 10,
+}
+```
+
+将策略放入 `router.Options.AccessLog` 或 `middleware.AccessOptions.Policy`。SkipSuccess 精确匹配已解析模板，可指定方法，不匹配实际参数值或查询串。慢请求达到阈值时带 `slow=true` 并保留，包括内置探针。失败、取消、超时、中断、连接接管保留原记录。剩余成功请求按同一中间件实例计数，保留第 1、11、21 条等，0 或 1 表示全量。阈值非正时关闭慢请求标记。指标观察与操作审计独立于此策略。
+
+单个 DTO 路由组可以通过 [Group.AccessLog](../endpoint/README.md#路由组配置边界) 设置成功静默和单独的慢请求阈值。先判断失败与慢请求，再应用静默和采样。

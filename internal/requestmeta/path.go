@@ -40,3 +40,22 @@ func Path(r *http.Request) string {
 	}
 	return path
 }
+
+// MarkQuietProbe publishes a probe decision to both completion observers.
+// The observers still check their own outcome before suppressing a record.
+func MarkQuietProbe(ctx context.Context) {
+	if s, ok := ctx.Value(key{}).(*State); ok {
+		s.mu.Lock()
+		s.quietProbe = true
+		s.mu.Unlock()
+	}
+}
+
+func QuietProbe(ctx context.Context) bool {
+	if s, ok := ctx.Value(key{}).(*State); ok {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.quietProbe
+	}
+	return false
+}

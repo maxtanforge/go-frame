@@ -3,6 +3,8 @@ package openapi_test
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/maxtanforge/go-frame/http/endpoint"
@@ -126,4 +128,51 @@ func TestFormAndHyphenatedPath(t *testing.T) {
 	require.Contains(t, string(raw), "application/x-www-form-urlencoded")
 	require.Contains(t, string(raw), `"additionalProperties":false`)
 	require.Contains(t, string(raw), `"in":"path"`)
+}
+
+func TestStrictResponsesAndHandlerSnapshot(t *testing.T) {
+	type dynamic struct {
+		router.Meta `method:"GET" path:"/dynamic" operationId:"item.dynamic"`
+	}
+	type nested struct {
+		router.Meta `method:"GET" path:"/nested" operationId:"item.nested"`
+	}
+	g := endpoint.NewGroup("/items")
+	require.NoError(t, g.Bind(new(handler)))
+	require.NoError(t, g.Bind(func(context.Context, *dynamic) (any, error) { panic("schema only") }))
+	require.NoError(t, g.Bind(func(context.Context, *nested) ([]struct{ Value any }, error) { panic("schema only") }))
+	group, err := g.Build()
+	require.NoError(t, err)
+	api, err := router.NewDeclared(nil, router.DeclaredOptions{Groups: []router.Group{group}})
+	require.NoError(t, err)
+	opts := openapi.Options{Title: "Items", Version: "1", OperationIDs: []string{"item.list", "item.file", "item.edit", "item.dynamic", "item.nested"}}
+	raw, err := openapi.Generate(api, opts)
+	require.NoError(t, err)
+	opts.StrictResponses = true
+	h, err := openapi.NewHandler(api, opts)
+	require.Nil(t, h)
+	require.ErrorContains(t, err, "item.dynamic GET /items/v1/dynamic")
+	require.ErrorContains(t, err, "item.nested GET /items/v1/nested")
+	opts.AllowDynamicResponses = []string{"not.selected"}
+	_, err = openapi.Generate(api, opts)
+	require.Error(t, err)
+	opts.AllowDynamicResponses = []string{"item.dynamic", "item.nested"}
+	h, err = openapi.NewHandler(api, opts)
+	require.NoError(t, err)
+	opts.OperationIDs[0] = "unknown"
+	for _, method := range []string{"GET", "HEAD", "POST", "GET"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, "/", nil))
+		if method == "POST" {
+			require.Equal(t, 405, w.Code)
+			continue
+		}
+		require.Equal(t, 200, w.Code)
+		require.Equal(t, strconv.Itoa(len(raw)), w.Header().Get("Content-Length"))
+		if method == "GET" {
+			require.Equal(t, raw, w.Body.Bytes())
+		} else {
+			require.Empty(t, w.Body.String())
+		}
+	}
 }
