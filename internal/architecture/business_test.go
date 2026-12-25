@@ -22,7 +22,7 @@ func TestBusinessStoreBoundary(t *testing.T) {
 	if !crossesStore("profile/http", "category/store") || crossesStore("profile", "profile/store") || crossesStore("bootstrap", "category/store") {
 		t.Fatal("broken store rule")
 	}
-	root := "../../examples/business/internal"
+	root := "../../examples/applications/api/internal"
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -43,7 +43,7 @@ func TestBusinessStoreBoundary(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if to, local := strings.CutPrefix(target, module+"examples/business/internal/"); local && crossesStore(filepath.ToSlash(rel), to) {
+			if to, local := strings.CutPrefix(target, module+"examples/applications/api/internal/"); local && crossesStore(filepath.ToSlash(rel), to) {
 				t.Errorf("%s imports %s: only bootstrap may wire another module's store", rel, target)
 			}
 		}

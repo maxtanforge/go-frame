@@ -17,7 +17,7 @@ import (
 // prepareService copies the reference module into this run's temporary root.
 // The module name stays unchanged; only its framework selection is adjusted.
 func prepareService(source, destination, version string) error {
-	if err := copyFixture(source, destination); err != nil {
+	if err := copyFixtureModule(source, destination, "example.com/service", "example.com/service"); err != nil {
 		return err
 	}
 	path := filepath.Join(destination, "go.mod")

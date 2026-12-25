@@ -45,7 +45,17 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            examples/transactions/sqlitetest/go.sum
+            examples/database/transactions/sqlitetest/go.sum
+      - name: Regenerate example Ent clients and check for drift
+        shell: bash
+        run: |
+          set -eo pipefail
+          go generate ./examples/applications/api/internal/ent ./examples/database/ent/ent
+          changes="$(git status --porcelain --untracked-files=all -- examples/applications/api/internal/ent examples/database/ent/ent)"
+          if [ -n "$changes" ]; then
+            printf '%s\n' "$changes"
+            exit 1
+          fi
       - name: Test framework and SQLite transactions
         shell: bash
         run: |

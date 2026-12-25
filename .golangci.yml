@@ -36,7 +36,7 @@ linters:
         linters: [revive]
         text: 'exported:'
       # Generated Ent example packages follow the generator's comment conventions.
-      - path: 'examples/(ent/ent|business/internal/ent)/'
+      - path: 'examples/(database/ent/ent|applications/api/internal/ent)/'
         linters: [revive, staticcheck]
         text: 'exported:|package-comments:|ST10'
 issues:

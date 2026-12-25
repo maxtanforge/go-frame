@@ -21,14 +21,14 @@ func main() {
 		"redis:TestWindowCounterIntegration",
 		"cache/redis:TestRedisCacheIntegration",
 		"lock/redis:TestRedisLockIntegration",
-		"examples/ent:TestIntegrationEnt",
-		"examples/ent:TestIntegrationEnt/mysql",
-		"examples/ent:TestIntegrationEnt/postgres",
-		"examples/ent:TestIntegrationPostgresPageSnapshot",
-		"examples/records/internal/sqlstore:TestAuditHistoryIntegration",
-		"examples/records/internal/sqlstore:TestAuditHistoryIntegration/mysql",
-		"examples/records/internal/sqlstore:TestAuditHistoryIntegration/postgres",
-		"examples/business/internal/category/store:TestPostgresIntegration",
+		"examples/database/ent:TestIntegrationEnt",
+		"examples/database/ent:TestIntegrationEnt/mysql",
+		"examples/database/ent:TestIntegrationEnt/postgres",
+		"examples/database/ent:TestIntegrationPostgresPageSnapshot",
+		"examples/database/sql/internal/sqlstore:TestAuditHistoryIntegration",
+		"examples/database/sql/internal/sqlstore:TestAuditHistoryIntegration/mysql",
+		"examples/database/sql/internal/sqlstore:TestAuditHistoryIntegration/postgres",
+		"examples/applications/api/internal/category/store:TestPostgresIntegration",
 	}
 	if err := verify(os.Stdin, checks); err != nil {
 		fmt.Fprintln(os.Stderr, "::error::", err)

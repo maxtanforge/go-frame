@@ -1,0 +1,17 @@
+# 新增、编辑与日期校验
+
+[示例代码](dto.go)展示如何用同一组可写字段表达新增、编辑、默认值和空值语义。
+
+[路由组](router.go)通过 `WriteRoutes` 注册新增和编辑，通过 `PeriodRoute` 绑定日期范围。测试直接构造请求，无需数据库。
+
+| 请求 | 预期结果 |
+|---|---|
+| `POST /reports/v1/create`，正文 `{"name":"A","enabled":false,"priority":"0"}` | 接受显式 false，优先级为 0，格式默认为 csv |
+| `POST /reports/v1/create`，正文 `{}` | HTTP 400，提示填写报表名称 |
+| `PATCH /reports/v1/42`，正文 `{"note":null}` | 清空备注，其余字段不变 |
+| `PATCH /reports/v1/42`，正文 `{}` | HTTP 400，提示至少修改一个字段 |
+| `POST /reports/v1/period`，正文 `{"start":"2026-02-29","end":"2026-03-01"}` | HTTP 400，开始日期无效 |
+
+[写入测试](write_test.go)还检查字符串和数字双向转换及 OpenAPI 的 required 列表。[日期测试](validation_test.go)覆盖闰日、默认日期、起止顺序与后台任务共用校验。
+
+在仓库根目录运行 `go test ./examples/http/validation -count=1 -v`，无需启动外部服务。

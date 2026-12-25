@@ -89,14 +89,14 @@ func TestEnvironment(t *testing.T) {
 func TestFixture(t *testing.T) {
 	src := t.TempDir()
 	dst := filepath.Join(t.TempDir(), "fixture")
-	original := []byte("package fixture\nimport \"github.com/maxtanforge/go-frame/examples/ent/ent\"\nvar literal = \"github.com/maxtanforge/go-frame/examples/ent/ent\"\n// github.com/maxtanforge/go-frame/examples/ent/ent\n")
+	original := []byte("package fixture\nimport \"github.com/maxtanforge/go-frame/examples/database/ent/ent\"\nvar literal = \"github.com/maxtanforge/go-frame/examples/database/ent/ent\"\n// github.com/maxtanforge/go-frame/examples/database/ent/ent\n")
 	mustWrite(t, filepath.Join(src, "main.go"), original, 0600)
 	mustWrite(t, filepath.Join(src, "schema.sql"), []byte("DDL"), 0600)
 	if err := copyFixture(src, dst); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(filepath.Join(dst, "main.go"))
-	if !strings.Contains(string(got), "\"example.org/consumer/ent/ent\"") || !strings.Contains(string(got), "// github.com/maxtanforge/go-frame") || !strings.Contains(string(got), `var literal = "github.com/maxtanforge/go-frame/examples/ent/ent"`) {
+	if !strings.Contains(string(got), "\"example.org/consumer/ent/ent\"") || !strings.Contains(string(got), "// github.com/maxtanforge/go-frame") || !strings.Contains(string(got), `var literal = "github.com/maxtanforge/go-frame/examples/database/ent/ent"`) {
 		t.Fatal(string(got))
 	}
 	ddl, _ := os.ReadFile(filepath.Join(dst, "schema.sql"))
@@ -453,5 +453,30 @@ func TestCaptureOverflowExplicit(t *testing.T) {
 	_, _ = c.Write([]byte("x"))
 	if !c.exceeded() || len(c.bytes()) != outputLimit {
 		t.Fatal("overflow not recorded")
+	}
+}
+
+func copyFixture(src, dst string) error {
+	return copyFixtureModule(src, dst, framework+"/examples/database/ent", fixtureModule)
+}
+
+func copyBusinessFixture(src, dst string) error {
+	return copyFixtureModule(src, dst, framework+"/examples/applications/api", "example.org/consumer/business")
+}
+
+func TestReleasedFixtureLayout(t *testing.T) {
+	root := t.TempDir()
+	const current, old = "examples/database/ent", "examples/ent"
+	if err := os.MkdirAll(filepath.Join(root, old), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if fixturePath(root, current, old, false) != current || fixturePath(root, current, old, true) != old {
+		t.Fatal("wrong layout for older module")
+	}
+	if err := os.MkdirAll(filepath.Join(root, current), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if fixturePath(root, current, old, true) != current {
+		t.Fatal("new path was ignored")
 	}
 }

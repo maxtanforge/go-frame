@@ -127,7 +127,7 @@ func TestCoreDependencies(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"examples/business/internal/category", "examples/business/internal/profile", "examples/business/internal/devicesync"} {
+	for _, name := range []string{"examples/applications/api/internal/category/domain", "examples/applications/api/internal/profile", "examples/applications/api/internal/devicesync"} {
 		p, ok := packages[module+name]
 		if !ok {
 			t.Fatalf("business boundary omitted: %s", name)

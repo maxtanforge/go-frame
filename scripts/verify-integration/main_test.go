@@ -10,8 +10,8 @@ import (
 func TestIntegrationEvidence(t *testing.T) {
 	const mysql = `{"Package":"github.com/maxtanforge/go-frame/database/mysql","Action":"pass","Test":"TestIntegration"}`
 	const postgres = `{"Package":"github.com/maxtanforge/go-frame/database/postgres","Action":"pass","Test":"TestIntegration"}`
-	const child = `{"Package":"github.com/maxtanforge/go-frame/examples/ent","Action":"pass","Test":"TestIntegrationEnt/mysql"}`
-	checks := []string{"database/mysql:TestIntegration", "database/postgres:TestIntegration", "examples/ent:TestIntegrationEnt/mysql"}
+	const child = `{"Package":"github.com/maxtanforge/go-frame/examples/database/ent","Action":"pass","Test":"TestIntegrationEnt/mysql"}`
+	checks := []string{"database/mysql:TestIntegration", "database/postgres:TestIntegration", "examples/database/ent:TestIntegrationEnt/mysql"}
 	complete := mysql + postgres + child
 	require.NoError(t, verify(strings.NewReader(complete), checks))
 	for name, input := range map[string]string{

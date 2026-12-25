@@ -244,7 +244,8 @@ func Run(parent context.Context, o Options, progress io.Writer) (report Report, 
 	}
 	fixture := filepath.Join(root.path, "ent")
 	if err = r.step("ent_fixture", func() error {
-		if e := copyFixture(filepath.Join(source, "examples", "ent"), fixture); e != nil {
+		rel := fixturePath(source, "examples/database/ent", "examples/ent", o.Mode == "remote")
+		if e := copyFixtureModule(filepath.Join(source, rel), fixture, framework+"/"+rel, fixtureModule); e != nil {
 			return e
 		}
 		b, e := os.ReadFile(filepath.Join(source, "go.mod"))

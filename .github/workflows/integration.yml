@@ -57,5 +57,5 @@ jobs:
           docker exec "${{ job.services.postgres.id }}" createdb -U postgres frame_business
           go test -json -p 1 -count=1 -timeout=3m -run Integration \
             ./database/mysql ./database/postgres ./redis ./cache/redis ./lock/redis \
-            ./examples/ent ./examples/records/internal/sqlstore ./examples/business/internal/category/store \
+            ./examples/database/ent ./examples/database/sql/internal/sqlstore ./examples/applications/api/internal/category/store \
             | go run ./scripts/verify-integration

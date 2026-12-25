@@ -11,10 +11,10 @@ foreach ($key in $requiredKeys) {
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     if ($Business) {
-        go test ./examples/business/internal/category/store -run '^TestPostgresIntegration$' -count=1 -timeout=2m -v
+        go test ./examples/applications/api/internal/category/store -run '^TestPostgresIntegration$' -count=1 -timeout=2m -v
         if ($LASTEXITCODE -ne 0) { throw 'Business PostgreSQL integration checks failed.' }
         return
     }
-    go test ./database/mysql ./database/postgres ./redis ./cache/redis ./lock/redis ./examples/ent -run Integration -count=1 -timeout=2m
+    go test ./database/mysql ./database/postgres ./redis ./cache/redis ./lock/redis ./examples/database/ent -run Integration -count=1 -timeout=2m
     if ($LASTEXITCODE -ne 0) { throw 'Integration checks failed.' }
 } finally { Pop-Location }

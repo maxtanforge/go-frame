@@ -22,7 +22,7 @@ func TestDevDefaultsAndExplicitArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Package != "./examples/configured" || len(o.Args) != 4 || o.Args[3] != "--watch-config" || o.Interval != 500*time.Millisecond {
+	if o.Package != "./examples/infrastructure/configuration" || len(o.Args) != 4 || o.Args[3] != "--watch-config" || o.Interval != 500*time.Millisecond {
 		t.Fatalf("defaults: %+v", o)
 	}
 	o, err = parseDev([]string{"--package", ".", "--", "hello", "--literal"})

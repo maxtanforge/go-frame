@@ -72,7 +72,7 @@ func parseDev(args []string) (dev.Options, error) {
 	flags := flag.NewFlagSet("frame dev", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&o.Dir, "dir", ".", "source root and app working directory")
-	flags.StringVar(&o.Package, "package", "./examples/configured", "single Go main package")
+	flags.StringVar(&o.Package, "package", "./examples/infrastructure/configuration", "single Go main package")
 	flags.DurationVar(&o.Interval, "interval", 500*time.Millisecond, "source scan interval")
 	flags.DurationVar(&o.Debounce, "debounce", 300*time.Millisecond, "quiet period before rebuilding")
 	flags.DurationVar(&o.StopTimeout, "stop-timeout", 12*time.Second, "process stop budget")
@@ -104,7 +104,7 @@ func parseDev(args []string) (dev.Options, error) {
 		}
 	})
 	if separator < 0 && !explicitPackage {
-		o.Args = []string{"run", "--config", "examples/configured/config.yaml", "--watch-config"}
+		o.Args = []string{"run", "--config", "examples/infrastructure/configuration/config.yaml", "--watch-config"}
 	}
 	if o.Dir == "" || o.Package == "" || o.Interval <= 0 || o.Debounce < 0 || o.StopTimeout <= 0 {
 		return o, fmt.Errorf("dir/package must be nonempty; interval/stop-timeout must be positive; debounce must be nonnegative")

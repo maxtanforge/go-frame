@@ -64,7 +64,7 @@ if "$race"; then set -- "$@" -race; fi
 "$@"
 go vet ./...
 if ! "$changed"; then
-    set -- go -C examples/transactions/sqlitetest test -mod=readonly -count=1 -timeout=2m
+    set -- go -C examples/database/transactions/sqlitetest test -mod=readonly -count=1 -timeout=2m
     if "$race"; then set -- "$@" -race; fi
     "$@" ./...
     # Pinned golangci-lint: no local install required, first run compiles via the module proxy.

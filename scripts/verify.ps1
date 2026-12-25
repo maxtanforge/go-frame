@@ -52,7 +52,7 @@ try {
     go vet ./...
     if ($LASTEXITCODE -ne 0) { throw 'go vet failed.' }
     if (-not $Changed) {
-        $sqliteArgs = @('-C', 'examples/transactions/sqlitetest', 'test', '-mod=readonly', '-count=1', '-timeout=2m')
+        $sqliteArgs = @('-C', 'examples/database/transactions/sqlitetest', 'test', '-mod=readonly', '-count=1', '-timeout=2m')
         if ($Race) { $sqliteArgs += '-race' }
         & go @sqliteArgs ./...
         if ($LASTEXITCODE -ne 0) { throw 'SQLite transaction checks failed.' }

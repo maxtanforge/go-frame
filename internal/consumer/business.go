@@ -10,12 +10,13 @@ import (
 
 // checkBusiness validates a business-owned module copied outside the repository.
 func (r *runner) checkBusiness(source, destination string, o Options) error {
-	if _, err := os.Stat(filepath.Join(source, "examples", "business")); os.IsNotExist(err) && o.Mode == "remote" {
+	rel := fixturePath(source, "examples/applications/api", "examples/business", o.Mode == "remote")
+	if _, err := os.Stat(filepath.Join(source, rel)); os.IsNotExist(err) && o.Mode == "remote" {
 		r.skip("business_fixture", "selected_version_example_unavailable")
 		return nil
 	}
 	if err := r.step("business_fixture", func() error {
-		if err := copyBusinessFixture(filepath.Join(source, "examples", "business"), destination); err != nil {
+		if err := copyFixtureModule(filepath.Join(source, rel), destination, framework+"/"+rel, "example.org/consumer/business"); err != nil {
 			return err
 		}
 		original, err := os.ReadFile(filepath.Join(source, "go.mod"))

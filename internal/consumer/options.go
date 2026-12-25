@@ -179,12 +179,18 @@ func retryWindowsCleanup(remove func() error) error {
 		delay = min(delay*2, 200*time.Millisecond)
 	}
 }
-func copyFixture(src, dst string) error {
-	return copyFixtureModule(src, dst, framework+"/examples/ent", fixtureModule)
-}
 
-func copyBusinessFixture(src, dst string) error {
-	return copyFixtureModule(src, dst, framework+"/examples/business", "example.org/consumer/business")
+// Released modules through v0.3.1 stored their fixtures directly under examples.
+// Select both the path and the imports from the same layout.
+func fixturePath(source, current, previous string, remote bool) string {
+	if remote {
+		if _, err := os.Lstat(filepath.Join(source, current)); os.IsNotExist(err) {
+			if _, oldErr := os.Lstat(filepath.Join(source, previous)); oldErr == nil {
+				return previous
+			}
+		}
+	}
+	return current
 }
 
 func copyFixtureModule(src, dst, old, module string) error {

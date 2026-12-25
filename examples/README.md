@@ -1,40 +1,26 @@
 # 示例导航
 
-库按公共能力组织；业务工程按功能聚合。先按目标选择下面三个入口，再按需阅读专项示例。
+在仓库根目录执行下列命令。第一次运行建议先看 basic，再挑一个应用跟读。新建工程时使用[独立服务模板](../templates/service/README.md)，只复制需要的功能。
 
-## 三个起点
+| 想完成的任务 | 阅读入口 | 验证命令 |
+|---|---|---|
+| 跑通第一个请求 | [basic](basic/README.md) | `go run ./examples/basic` |
+| 实现带权限和事务的 CRUD | [分类 API](applications/api/README.md) | `go test ./examples/applications/api/...` |
+| 同一端口提供前端、API 和文档 | [portal](applications/portal/README.md) | `go run ./examples/applications/portal` |
+| 实现具体 HTTP 能力 | [HTTP 专项示例](http/README.md) | `go test ./examples/http/...` |
+| 选择数据访问方式 | [SQL](database/sql/README.md) · [Ent](database/ent/README.md) · [事务与重放](database/transactions/README.md) | `go test ./examples/database/...` |
+| 装配运行环境 | [配置](infrastructure/configuration/README.md) · [观测](infrastructure/observability/README.md) · [后台任务](infrastructure/background/README.md) · [工具组合](infrastructure/toolkit/README.md) | `go test ./examples/infrastructure/...` |
 
-| 目标 | 从哪里开始 | 读完或运行后应掌握什么 |
-| --- | --- | --- |
-| 理解并运行一个 HTTP 服务 | [basic/main.go](basic/main.go) | 从 [DTO 和处理函数](basic/internal/greeting/http.go) 到路由组、健康检查和生命周期，无需 SQL 或 Redis |
-| 创建自己的业务工程 | [templates/service](../templates/service/README.md) | 复制独立 module，调整模块路径和依赖版本，在 bootstrap 装配按功能组织的业务 |
-| 参考完整业务实现 | [business](business/README.md) → [运行步骤](business/RUNNING.md) | 五个分类 CRUD 入口，以及 DTO、VO、Handler、Service、Store、权限与事务的职责 |
+## 如何读一个功能
 
-basic 用于理解启动机制，模板用于建立工程，business 用于参考业务实现。完整分类服务需要数据库；
-PostgreSQL 为默认推荐，驱动和连接地址由业务选择。业务只复制需要的工程或功能，不复制整个 examples 目录。
+从[请求 DTO](applications/api/internal/category/model/dto.go)看路径、方法和输入规则，再看[路由组](applications/api/internal/category/router.go)如何选择处理方法。沿着 [Handler](applications/api/internal/category/handler.go) 进入[业务用例](applications/api/internal/category/domain/service.go)，最后对照[输出 VO](applications/api/internal/category/model/vo.go)确认允许公开的字段。
 
-## 按需选择专项示例
+[业务建模](../docs/modeling.md)说明何时需要独立的 domain 和 store。还可以参考[嵌套更新与授权](applications/api/internal/profile/README.md)和[接收与重放](applications/api/internal/devicesync/README.md)，这两个专项示例没有挂载到分类服务。
 
-| 目标 | 入口 | 组织方式 |
-| --- | --- | --- |
-| 配置与生命周期 | [configured](configured/README.md) | 配置来源优先级、配置检查与重载 |
-| 跨模块事务与重放 | [transactions](transactions/README.md) | 商品和事件原子写入、订单结算、提交后通知及重放 |
-| SQL 仓储、分页与事务 | [records](records/README.md) | 业务服务与 SQL 适配；运行前按说明配置存储 |
-| Ent Schema 与生成客户端 | [ent](ent/README.md) | 保持 Ent 生成目录，业务工程可按功能抽出适配 |
-| 认证与观测 | [authenticated](authenticated/README.md)、[observability](observability/README.md) | 身份、路由政策与遥测装配 |
-| 档案授权与设备同步 | [profile](business/internal/profile/README.md)、[devicesync](business/internal/devicesync/README.md) | 强类型下游、嵌套更新、可靠接收、失败重放与有界调度；不默认挂载到分类服务 |
-| 协议、后台与工具组合 | [protocols](protocols/README.md)、[background](background/README.md)、[toolkit](toolkit/README.md) | 各自能力边界的专项示例 |
+## 验证边界
 
-## DTO 路由与同仓站点
+`go test ./examples/... -count=1` 编译和测试根模块中的示例。应用启动所需的数据库和凭据见各自说明。另行运行以下检查。
 
-[portal](portal/README.md) 将 Meta、字段转换、文件响应、脱敏操作事件与 embed 页面接入同一个服务。
-
-## 入口实验
-
-[contracts](contracts/README.md) 比较类型化组合助手与现有 binding 的声明方式；
-[transactions](transactions/README.md) 中的 Meta 扫描也是比较原型。实验入口仅存在于示例内，未发布为公共 API。
-新模块使用公开的 endpoint 和 router.Meta，已有业务也可继续使用 binding 和 router.Route.Bind/Collect，签名以所选版本源码为准。
-
-## 验证范围
-
-根目录 `go test ./... -count=1` 覆盖 examples 的测试与编译；templates/service 是嵌套独立 module，需通过 `scripts/verify-service.ps1` 或 `scripts/consumer` 单独验收。[SQLite 事务测试](transactions/README.md)也是独立模块。真实数据库与 Redis 需按[实库验收说明](../docs/integration-testing.md)单独验证。
+- 独立 SQLite 模块执行 `go -C examples/database/transactions/sqlitetest test ./... -count=1`。
+- 模板和生成模块执行 `./scripts/verify-service.ps1` 或 `sh scripts/verify-service.sh`。
+- 外部数据库、Redis 和故障恢复见[实库验收](../docs/integration-testing.md)。
