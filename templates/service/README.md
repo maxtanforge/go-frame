@@ -22,7 +22,7 @@ go list -m github.com/maxtanforge/go-frame
 go test ./...
 ```
 
-当前模板固定 `v0.3.0`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
+当前模板固定 `v0.3.1`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
 
 ## 装配接口与依赖
 
@@ -75,7 +75,7 @@ go test ./...
 
 ```sh
 go mod edit -dropreplace=github.com/maxtanforge/go-frame
-go get github.com/maxtanforge/go-frame@v0.3.0
+go get github.com/maxtanforge/go-frame@v0.3.1
 go mod tidy
 go list -m github.com/maxtanforge/go-frame
 go test ./...

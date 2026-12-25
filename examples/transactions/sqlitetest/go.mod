@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	entgo.io/ent v0.14.6
-	github.com/maxtanforge/go-frame v0.3.0
+	github.com/maxtanforge/go-frame v0.3.1
 	modernc.org/sqlite v1.62.0
 )
 

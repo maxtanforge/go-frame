@@ -2,14 +2,14 @@
 
 go-frame 是 Go 服务基础库。业务通过构造函数装配 HTTP、生命周期、数据库、Redis 和观测能力，并持有自己的业务规则和部署配置。路由使用 chi，日志使用 slog，数据库层支持按需接入 Ent 等 ORM。
 
-最低 Go 版本为 [1.27.5](go.mod)，当前版本为 `v0.3.0`。源码版本见 [VERSION](VERSION)，可下载的版本见 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases)。
+最低 Go 版本为 [1.27.5](go.mod)，当前版本为 `v0.3.1`。源码版本见 [VERSION](VERSION)，可下载的版本见 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases)。
 
 | 你的目标 | 入口 |
 |---|---|
 | 先跑一个 HTTP 服务 | [快速开始](#快速开始) · [阅读第一个接口](docs/business-integration.md#第一个接口) |
 | 从零创建业务工程 | [独立服务模板](templates/service/README.md) |
 | 给现有服务增加能力 | [按职责选包](docs/packages.md) · [查看 API 边界](docs/reference.md) |
-| 升级已有项目 | [v0.3.0 迁移清单](docs/README.md#v030-接入) · [完整更新日志](CHANGELOG.md) |
+| 升级已有项目 | [v0.3.1 升级清单](docs/README.md#v031-升级清单) · [从 v0.2.x 升级](docs/README.md#v030-接入) · [完整更新日志](CHANGELOG.md) |
 
 ## 快速开始
 
@@ -40,7 +40,7 @@ PowerShell 可直接读取响应字段。
 在业务模块内导入所需的能力包，例如 `github.com/maxtanforge/go-frame/pagination`。确认目标标签可用后，固定版本并运行项目测试。
 
 ```sh
-go get github.com/maxtanforge/go-frame@v0.3.0
+go get github.com/maxtanforge/go-frame@v0.3.1
 go mod tidy
 go test ./...
 ```
@@ -48,7 +48,7 @@ go test ./...
 ## 如何添加接口
 
 1. 在请求 DTO 上用 `router.Meta` 声明方法、路径和操作 ID。在字段上声明来源和校验规则。
-2. 用 `endpoint.NewGroup` 组织模块，将中间件函数传给 `Use`，将处理函数交给 `Bind`。
+2. 用 `endpoint.NewGroup` 组织模块，将中间件函数传给 `Use`，用 `Bind` 绑定一个方法或控制器，用 `BindMethods` 显式列出多个方法。
 3. 启动时 `Build` 一次。公开服务用 `router.NewDeclared`，需要认证的服务用 `router.NewAuthenticated`。
 
 [完整代码](examples/basic/internal/greeting/http.go) · [路由组与分页](http/endpoint/README.md) · [请求值转换](http/request/README.md) · [生成 OpenAPI](http/openapi/README.md)

@@ -1,5 +1,24 @@
 # 更新日志
 
+## 未发布
+
+## [v0.3.1]
+
+本版完善 DTO 输入、文件传输和 OpenAPI。升级时请核对健康检查日志和分页校验消息的变化。
+
+- 修复嵌入字段的必填声明与 `dive,present` 冲突。OpenAPI 区分数组元素的可空性与字段必填，避免将数字下限误作字符串长度。严格响应模式拒绝 JSON 不支持的映射键。
+- 修复单方法策略重复绑定、null 消息覆盖、组级日期默认值、非法 JSON 默认值和上传空占位的处理。DTO 可用 `msg`、数组通用消息和 `Context.AnyPresent`。
+- `Group.AccessLog` 支持组级静默与慢请求阈值。OpenAPI 描述数字文本、字段长度、常见错误状态及可选枚举。
+- `Group.WithMultipart` 支持带路径和表单字段的暂存上传，文件数量与大小沿用上传限额，OpenAPI 同步描述文件字段。表单解码现在也检查字段名和值的 UTF-8。
+- `respond.GeneratedFile` 支持按需生成下载，保留原有 `respond.File` 的字段和可比较性。
+- `Group.BindMethods` 支持显式选择方法。新增与编辑可用嵌入字段的 `present` 分别声明必填项，`optional.Field.ValueOr` 仅在字段省略时使用后备值。自定义消息覆盖路径参数和正文格式错误。
+- DTO 支持按字段保留 JSON 子树，数字与字符串转换可用于数组元素。`FileLimits` 可为不同上传字段设置数量、大小、类型与空文件策略。
+- `middleware.AccessPolicy` 按模板过滤成功日志、采样和保留慢请求，指标与操作审计保持独立。OpenAPI 可描述 Bearer、API Key 和标准错误响应。
+- 分页校验可以通过 `tags.Options.Messages` 覆盖字段消息。Ent 示例使用独立 SQLite 连接验证提交后刷新和失败边界。
+- 内置 `/readyz` 和 `/healthz` 成功时默认静默访问与操作记录。需要保留时设置 `router.Options.LogHealth` 并关闭显式 `QuietHealth`。失败记录和指标继续保留。
+- `request.Options.WithInput` 在结构检查后应用组级输入规则。分页绑定问题改为按字段返回 `min`、`max`、`offset`，请核对依赖旧错误码和首条消息的调用方。
+- `auth.ResolveIdentity` 在一次验证后加载业务身份。`openapi.NewHandler` 复用生成结果，`StrictResponses` 可在启动时检查响应模型。
+
 ## [v0.3.0]
 
 本版将 DTO 路由声明、输入校验、操作日志和 OpenAPI 文档串在同一套接口定义上。已有服务可继续使用显式路由，逐个模块迁移。
