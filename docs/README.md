@@ -19,9 +19,9 @@
 | 本地开发和验收 | [开发与独立消费](development.md) · [验证命令](verification.md) · [实库与部署演练](integration-testing.md) |
 | 部署或发版 | [运行约束](operations.md) · [版本发布](releases.md) · [更新日志](../CHANGELOG.md) |
 
-## 开发分支的示例路径
+## v0.3.2 示例路径
 
-[示例导航](../examples/README.md)按入门、完整应用、HTTP、数据库和基础设施组织。`v0.3.1` 及更早标签仍使用原目录。切换源码版本时请同步调整本地启动配置和脚本路径。
+[示例导航](../examples/README.md)按入门、完整应用、HTTP、数据库和基础设施组织。从 `v0.3.1` 或更早的源码迁移时，请按下表更新示例目录。切换源码版本时请同步调整本地启动配置和脚本路径。
 
 | 原目录 | 当前目录 |
 |---|---|
@@ -31,12 +31,15 @@
 | `examples/ent`、`examples/records`、`examples/transactions` | `examples/database/ent`、`examples/database/sql`、`examples/database/transactions` |
 | `examples/configured`、`examples/observability`、`examples/background`、`examples/toolkit` | `examples/infrastructure/` 下的 `configuration`、`observability`、`background`、`toolkit` |
 
-## v0.3.1 升级清单
+## v0.3.2 升级清单
 
-从 v0.3.0 升级时，在业务模块中执行 `go get github.com/maxtanforge/go-frame@v0.3.1`、`go mod tidy` 和 `go test ./...`。从 v0.2.x 升级还需核对[上一版迁移项](#v030-接入)。
+从 v0.3.0 或 v0.3.1 升级时，在业务模块中执行 `go get github.com/maxtanforge/go-frame@v0.3.2`、`go mod tidy` 和 `go test ./...`。从 v0.2.x 升级还需核对[上一版迁移项](#v030-接入)。
 
 | 检查项 | 升级后需要验证的行为 |
 |---|---|
+| [多传字段](../http/request/README.md#多传字段) | 查询、JSON 和表单文本默认忽略未声明字段。需要拒绝时使用 `g.RejectUnknown()` 或单接口的 `g.With().RejectUnknown()`。 |
+| [自定义校验](../validation/tags/README.md) | 共享字段用匿名嵌入。带校验方法的子对象和 `optional.Field[T]` 使用具名字段。检查原有路由注册及 PATCH 的缺失、null 与零值场景。 |
+| [组级配置](../http/endpoint/README.md) | 局部 `Binding` 继承未指定的配置，`WithInput(nil)` 清除输入选择函数，空消息 map 清除继承的消息。 |
 | [探针和访问日志](operations.md#生命周期与健康检查) | 内置探针成功时默认静默，失败和指标保留。若告警依赖成功日志，开启 `LogHealth` 并检查显式过滤与采样设置。 |
 | [分页消息](../pagination/README.md#自定义绑定错误) | 路由绑定按字段报告 `min`、`max`、`offset`。检查依赖首条消息或规则码的客户端。独立调用 `Policy.Bind` 仍返回 `ErrInvalid`。 |
 | [请求与校验](business-integration.md#新增与编辑) | 分别测试缺失、空串、null、零值、日期与数组元素。表单字段名和值必须是有效 UTF-8。 |
@@ -52,7 +55,7 @@
 | 检查项 | 升级动作 | 验证重点 |
 |---|---|---|
 | 工具链 | 开发机和构建机都执行 `go version`，使用 Go 1.27.5 或更高兼容版本 | 显式使用的 `go.work` 满足各模块版本要求。精简镜像提供命名时区数据 |
-| [请求 DTO](../http/request/README.md) | 查询、JSON 和表单文本默认忽略多余字段。路径和正文共存时使用 `Body` | 分别测试缺失、显式 null、非法输入和日期默认值。多来源可合并问题先报告路径字段 |
+| [请求 DTO](../http/request/README.md) | 查询、JSON 和表单文本默认忽略多余字段。路径和正文共存时使用 `Body` | 验证单接口严格模式保留组级配置，覆盖嵌套字段缺失、显式 null、切片元素错误路径和日期默认值 |
 | [分页](../pagination/README.md) | 手工输入用 `Policy.Bind`，嵌入 `pagination.Input` 后使用 `Window()` | 分别测试省略、显式传 0 和超过最大页大小 |
 | [配置](../config/loader/README.md) | 清理显式 dotenv 中未声明的键，检查 YAML 数字原文 | 验证前导零和部署时使用的真实环境名 |
 | [Redis](../lock/redis/README.md) | 为锁、缓存分配不同且无冒号的命名空间 | 切换前处理存量租约，避免新旧锁名同时生效 |

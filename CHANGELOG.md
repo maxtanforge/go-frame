@@ -1,9 +1,12 @@
 # 更新日志
 
-## 未发布
+## [v0.3.2]
 
-- **行为变更**　与 v0.3.1 相比，DTO 默认忽略未声明的查询参数、JSON 字段和表单文本字段。需要保留严格检查的接口请在 `binding.Options.Limits` 设置 [`request.Options{RejectUnknown: true}`](http/request/README.md#多传字段)。必填、类型转换、请求限制和路径匹配规则保持不变。
-
+- 路由组 `Binding` 继承未指定的输入与校验选项，消息按键覆盖。`g.With().RejectUnknown()` 只收紧一个接口。查询参数的契约标记和 OpenAPI 的空串规则与绑定行为对齐。
+- 自定义校验支持查询缺失对象的已声明子字段。子字段错误会标记父对象无效，命名切片可按下标报告错误。修复直接校验 nil 指针的解码状态。
+- **升级检查**　匿名嵌入只复用字段和标签。带 `Validate(*validation.Context)` 的子对象请使用具名字段，匿名嵌入在注册时返回 `ErrSchema`。`optional.Field[T]` 也必须直接声明为具名字段。
+- `WithInput(nil)` 可清除组级输入选择函数，`tags.Options.WithDefaults` 支持按键继承消息。启用枚举导出时，OpenAPI 保留 `trim` 字段的候选值并描述带空白的输入。
+- **行为变更**　与 v0.3.1 相比，DTO 默认忽略未声明的查询参数、JSON 字段和表单文本字段。需要保留严格检查的接口请在 `binding.Options.Limits` 设置 [`request.Options{RejectUnknown: true}`](https://github.com/maxtanforge/go-frame/blob/v0.3.2/http/request/README.md#多传字段)。必填、类型转换、请求限制和路径匹配规则保持不变。
 - 将 `golang.org/x/tools` 更新到 v0.50.0，修复 Ent 生成器无法读取 Go 1.27.5 编译数据的问题。候选验证会重新生成两套示例客户端并检查差异。
 - 示例按完整应用、HTTP、数据库和基础设施分类。完整分类服务的五个接口使用 DTO Meta 路由组，保留原路径、访问策略和创建审计顺序。
 - 服务模板、CRUD 脚手架和分类模块统一使用 `router.go`、`handler.go`、`model/dto.go` 和 `model/vo.go`。新增、编辑、日期校验、上传、下载和 OpenAPI 提供独立示例。
