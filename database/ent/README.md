@@ -146,3 +146,5 @@ CreateBulk 为每个创建 mutation 执行 hook，事务客户端沿用注册的
 `WithTxResult(ctx, client.Tx, fn)` 只在成功提交后返回回调结果，其他情况返回结果零值与错误。复用 WithTx 的回滚与取消规则。跨模块显式借用事务客户端，不在回调内使用根客户端。优先返回独立快照，避免延迟读取已结束的事务。
 
 SQL 侧同样提供 [database.WithTxResult](../README.md)。跨模块用例共享事务客户端，子步骤不自行提交。提交钩子返回错误时不可推断业务已经回滚。需要可靠投递的消息应在事务内持久化。
+
+提交后动作可使用 `WithTxResult` 返回独立快照，确认提交成功后再调用外部服务。见 [SQLite 双连接验证](../../examples/transactions/sqlitetest/ent_test.go)。
