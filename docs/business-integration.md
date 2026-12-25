@@ -32,6 +32,19 @@ func routes(h *Handler, audit func(http.Handler) http.Handler) (router.Group, er
 
 可运行的 [最小接口](../examples/basic/internal/greeting/http.go) 为保留原有 URL 显式关闭版本。新模块默认 v1。更多输入规则见 [请求解码](../http/request/README.md)。
 
+## 新增与编辑
+
+同一资源的新增和编辑可以复用一组允许写入的字段。参考[完整 DTO 和请求测试](../examples/portal/write_test.go)，在路由组上用 `BindMethods(h.Create, h.Edit)` 选择方法。路径参数和 JSON 同时出现时，将正文字段放入 `Body`。
+
+| 意图 | 声明和预期结果 |
+|---|---|
+| 新增要求显式传入开关 | 共享结构用 `optional.Field[bool]`，在新增 DTO 的嵌入处声明 `present:"Enabled"`。缺失返回 400，显式 `false` 有效。 |
+| 编辑保留原值 | 只写入 `Present` 为真的字段。允许清空的字段标注 `nullable:"true"`，再用 `Null` 区分清空和赋值。用 `Context.AnyPresent` 拒绝空补丁。 |
+| 新增默认优先级 | `int` 字段声明 `input:"trim,empty=omit,null=omit,accept=string" d:"10"`。省略、空白和 null 使用 10，数字 0 和字符串 "0" 都保留为 0。 |
+| 指定错误提示 | `msg` 设置字段提示，`tags.Options.Messages` 按字段路径和规则细化。默认错误响应仅公开首条安全消息。 |
+
+[日期测试](../examples/portal/validation_test.go)覆盖日期格式、日历有效性、默认日期和起止顺序。跨字段比较由 DTO 的 `Validate` 实现。配置组级转换前先核对[作用范围](../http/request/README.md#为一组接口配置输入规则)。
+
 ## 装配顺序
 
 业务代码采用 feature/service/store 分工，入口显式持有配置、日志、连接池与后台服务。
@@ -58,9 +71,9 @@ XML 使用标准 xml 标签映射和值校验；缺失/默认值规则与 JSON �
 
 验证业务接入时，按实际采用的能力保留少量认证与输入失败、事务提交/回滚、上传清理和后台停机的组合验收；再对实际部署的 MySQL/PG（二选一）、Redis、队列和平台回调做集成验收。仓库单元测试不会访问生产服务。业务测试不需要逐接口重复框架解码与响应机制的完整矩阵。
 
-## 普通业务入口：有类型的处理函数与显式路由
+## 已有显式路由的接入方式
 
-binding 已提供 Query、JSON、Path、JSONWithPath。普通入口优先使用这些能力，在注册时准备输入和字段规则，业务回调返回明确类型；不必逐接口手写 Decode → Validate → Adapter。构造错误返回启动装配点处理。
+新模块优先使用上面的 DTO 路由组。已有显式路由可使用 `binding.Query`、`JSON`、`Path` 和 `JSONWithPath`，在注册时准备输入和字段规则。构造错误交给启动装配点处理。
 
 下面是分类详情入口的完整声明示例。Category 是业务查询结果，categoryResponse 是 HTTP 表示；服务接口和主体转换函数由业务定义，框架不假定主体 ID 一定是整数。
 

@@ -14,13 +14,13 @@
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配所有权，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
 | HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配；出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
-| 公开接口文档 | http/openapi | 只读取已编译的路由快照，独立生成 JSON。路由、请求和业务包不需要依赖生成器 |
-| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 共享时间格式。site 只依赖处理器和路径匹配能力 |
+| 公开接口文档 | http/openapi | 只读取已编译的路由快照，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
+| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、三态字段布局和字段存在性声明，绑定层把已编译的默认值策略传给校验器。site 只依赖处理器和路径匹配能力 |
 | 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
-| 身份与观测 | auth、telemetry | 值模型与适配隔离，关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证不选择 token 实现 |
+| 身份与观测 | auth、telemetry | 值模型与适配隔离，关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证借用验证器和业务身份解析函数，内置健康探针共享访问与操作记录的静默标记，访问日志读取路由组静默和慢请求策略，采样不影响操作审计与指标 |
 | 工程工具 | cmd/frame、internal/dev、internal/consumer、scripts | 不进入公开运行能力的依赖链 |
 
 根包只提供库说明，不提供资源查询容器或符号别名。业务入口持有具体资源，分别注入
@@ -62,14 +62,15 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
-| DTO 路由组 | `endpoint.NewGroup`、`Group.Bind/Build/BuildNamed`、`router.Parameter.Required`、`router.Meta`、`NewDeclared/NewAuthenticated` | 启动编译，默认 v1。已声明路由提供 Policies、Contract 和中间件执行顺序 |
-| 身份与单资源授权 | `auth.Bearer`、`WithIdentity`、`Identity[T]`、`AccessFunc` | 一次验证，独立资源策略不产生用户身份 |
-| DTO 与错误 | `request.PrepareType`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile` | 输入策略逐字段声明，业务映射错误，框架负责输出和错误观察 |
+| 探针日志 | `router.Options.LogHealth`、`router.Options.AccessLog`、`Group.AccessLog`、`router.RouteLog`、`middleware.AccessPolicy`、`middleware.AccessOptions.Policy` | 默认只省略内置探针成功时的访问与操作记录，指标照常采集 |
+| DTO 路由组 | `endpoint.NewGroup`、`Group.Bind/BindMethods/Build/BuildNamed`、`Group.WithMultipart`、`request.MultipartOptions.Clone`、`request.MultipartOptions.FileLimits`、`request.FileLimits`、`router.Parameter.MinFiles/MaxFiles/Multiple`、`router.ParameterDescription.Multiple`、`router.Parameter.Required`、`router.Meta`、`NewDeclared/NewAuthenticated` | 启动编译，默认 v1。已声明路由提供 Policies、Contract 和中间件执行顺序 |
+| 身份与单资源授权 | `auth.Bearer`、`auth.ResolveIdentity`、`WithIdentity`、`Identity[T]`、`AccessFunc` | 一次验证，独立资源策略不产生用户身份 |
+| DTO 与错误 | `request.PrepareType`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明，业务映射错误，框架负责输出和错误观察 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |
 | 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
-| 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
-| 部分更新字段 | `optional.Field[T]` | 未传、null、具体值分离；业务决定可写列与可空规则 |
-| 接口文档 | `openapi.Generate`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，文档访问由应用控制 |
+| 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
+| 部分更新字段 | `optional.Field[T]`、`Field.ValueOr`、嵌入字段的 `present` | 未传、null、具体值分离；业务决定可写列与可空规则 |
+| 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，文档访问由应用控制 |
 | 分页与公开目录 | `endpoint.Group.Pagination`、`request.Schema.Pagination`、`router.Declared.Describe`、`Authenticated.Describe` | 请求与目录共享策略。公开描述按操作 ID 选择，内部快照保留规则与类型 |
 | 同端口分流 | `site.New`、`MatchesPath` | API、探针、站点分别交给原处理器，保留错误方法语义 |
 
@@ -148,7 +149,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 |---|---|---|
 | 声明式请求 DTO | `request.Prepare`、`binding.Query/JSON/Path/JSONWithPath` | 编译输入名称/默认值/状态，组合值规则和强类型 handler；不扫描控制器 |
 | HTTP 入口声明 | `router.Route.Bind`、`Collect`、`NewAuthenticated` | 保留构造错误；启动前拒绝同方法的重复路径与等价模式覆盖，合并模块后再检查；不同匹配器的语义交集由应用评审 |
-| 表单与流式文件 | `binding.Form`、`binding.PrepareMultipart`、`request.StreamMultipart` | 字段复用声明式校验；文件由每请求业务回调暂存，完整校验后提交；请求错误时业务负责回滚 |
+| 表单与流式文件 | `binding.Form`、`binding.PrepareMultipart`、`binding.WithStagedForm`、`request.Schema.DecodeFormValuesInto`、`request.StreamMultipart` | 字段复用声明式校验；声明式上传在指定目录暂存，业务完成校验后提交；请求错误时业务负责回滚 |
 | XML 协议接入 | `request.ReadXML/DecodeXMLBytes`、`binding.PrepareXML/XML`、`respond.XML/Text` | 原生 xml 标签、有界解码、原始报文供验签；XML 为值校验，不支持 JSON 的默认值与存在性；第三方协议签名和解密由应用负责 |
 | 低层 query/path DTO | `request.DecodeQuery`、`DecodePath` | 显式平铺标签，不自动执行 d/v |
 | 请求 JSON 解码、大小限制、验证 | `request.DecodeJSON` | 入站协议工具；业务约束仍由业务决定 |

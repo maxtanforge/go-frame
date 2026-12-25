@@ -26,21 +26,21 @@
 
 | 包 | 能力与边界 |
 |---|---|
-| [`http/endpoint`](../http/endpoint/README.md) | 按 DTO 声明多级路由组、默认 v1、独立组标识和校验后拦截 |
+| [`http/endpoint`](../http/endpoint/README.md) | 按 DTO 声明多级路由组、`BindMethods` 选定方法、`AccessLog` 设置分组慢请求阈值、默认 v1、独立组标识、校验后拦截和 `WithMultipart` 多段上传 |
 | [`http/router`](../http/router/README.md) | 可选 chi 路由装配、健康端点、统一 404/405、panic 恢复和声明式认证策略、按阶段组装中间件、按操作 ID 选择公开描述 |
 | [`http/server`](../http/server/README.md) | 标准库 HTTP 服务、TLS、资源限制及生命周期 |
 | [`http/site`](../http/site/README.md) | 同端口分流 API、健康检查、站点和 WebSocket |
-| [`http/middleware`](../http/middleware/README.md) | 请求完成日志、路由模板、响应字节、耗时、指标回调、协作 deadline、并发准入、限流与在途防重 |
+| [`http/middleware`](../http/middleware/README.md) | 请求完成日志、`AccessPolicy` 按模板过滤成功请求并保留慢请求、路由模板、响应字节、耗时、指标回调、协作 deadline、并发准入、限流与在途防重 |
 | [`http/health`](../http/health/README.md) | 将 health 报告输出为 HTTP 健康端点 |
-| [`http/request`](../http/request/README.md) | 严格 JSON/query/path 解码、参数边界和安全字段错误、显式空值、数字、字符串和时间策略 |
-| [`http/binding`](../http/binding/README.md) | 声明式 DTO、Query、JSON、Path、双来源绑定，以及表单、文件和 XML 接入。`WithStagedFiles` 在整个请求校验通过后才调用保存回调 |
-| [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、错误映射、终态观察和流式文件响应 |
-| [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON，文档发布由应用负责 |
+| [`http/request`](../http/request/README.md) | 严格 JSON/query/path 解码、参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件 |
+| [`http/binding`](../http/binding/README.md) | 声明式 DTO、Query、JSON、Path、双来源绑定，以及表单、文件和 XML 接入。`WithStagedFiles` 在完整校验后调用保存回调，`WithStagedForm` 供自定义协议适配器校验原始字段 |
+| [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、错误映射、终态观察和流式文件响应，`GeneratedFile` 按需生成内容 |
+| [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON，支持显式认证方式、统一失败响应、长度约束及可选枚举，可严格检查响应模型并用 `NewHandler` 复用文档，文档发布由应用负责 |
 | [`http/client`](../http/client/README.md) | 复用连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用 |
-| [`auth/principal`](../auth/principal/README.md)、[`auth/token`](../auth/token/README.md)、[`auth/http`](../auth/http/README.md) | 请求身份、加密令牌、公开名单与默认认证、业务身份快照和单项资源授权 |
-| [`validation`](../validation/README.md) | 无协议依赖的公共字段校验契约和固定规则 |
-| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，区分安全字段诊断与 schema 错误。endpoint 与 binding 对可合并的字段问题均按路径优先返回 |
-| [`optional`](../optional/README.md) | PATCH 字段缺失、null 和实际值的三态表示 |
+| [`auth/principal`](../auth/principal/README.md)、[`auth/token`](../auth/token/README.md)、[`auth/http`](../auth/http/README.md) | 请求身份、加密令牌、公开名单与默认认证、`ResolveIdentity` 单次验签后补全身份和单项资源授权 |
+| [`validation`](../validation/README.md) | 无协议依赖的公共字段校验契约、`Context.AnyPresent` 与固定规则 |
+| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，区分安全字段诊断与 schema 错误，`Prepared.BindingIssues` 按字段覆盖绑定消息，支持 msg、数组通用键和组级日期默认值。endpoint 与 binding 对可合并的字段问题均按路径优先返回 |
+| [`optional`](../optional/README.md) | PATCH 字段缺失、null 和实际值的三态表示，`ValueOr` 仅对缺失字段使用后备值 |
 
 ### 数据与缓存
 
@@ -92,6 +92,6 @@
 
 ## 日志、指标与追踪边界
 
-`RedactPath` 选中的请求在访问与操作记录中使用路由模板，并省略路径参数。指标使用有界的 `RequestEvent.Route` 和 `MetricMethod`；`OnRequest` 同步执行。操作事件另行配置参数采集，recorder 默认关闭 query、params 和 body 采集，服务模板只对显式启用的业务路由记录操作，参数采集由各接口按白名单开启。正常完成的健康探针可通过 `QuietHealth` 静默，中止、取消或超时仍保留已提交的状态。[访问日志](../http/middleware/README.md) · [操作事件](../telemetry/operation/README.md)
+`RedactPath` 选中的请求在访问与操作记录中使用路由模板，并省略路径参数。指标使用有界的 `RequestEvent.Route` 和 `MetricMethod`；`OnRequest` 同步执行。操作事件另行配置参数采集，recorder 默认关闭 query、params 和 body 采集，服务模板只对显式启用的业务路由记录操作，参数采集由各接口按白名单开启。内置健康探针正常完成时默认静默访问和操作日志，`LogHealth` 可恢复记录，中止、取消或超时仍保留已提交的状态。[访问日志](../http/middleware/README.md) · [操作事件](../telemetry/operation/README.md)
 
 请求关联 ID 通过 context 和响应头传播。默认生成器使用进程共享的节点 0，服务模板按 `ID_NODE` 创建生成器，多副本须分配不同节点。业务可用 `trace.WithSnowflake` 共用已有生成器。生成失败时 router 记录原因，默认返回通用 JSON 500。W3C 追踪另由 OTel 适配器包裹 router，并通过路由中间件补全模板。应用拥有 provider 和 exporter，须在关闭日志前完成 flush 和 shutdown。[请求关联](../telemetry/trace/README.md) · [标准追踪](../telemetry/otel/README.md)

@@ -19,6 +19,20 @@
 | 本地开发和验收 | [开发与独立消费](development.md) · [验证命令](verification.md) · [实库与部署演练](integration-testing.md) |
 | 部署或发版 | [运行约束](operations.md) · [版本发布](releases.md) · [更新日志](../CHANGELOG.md) |
 
+## v0.3.1 升级清单
+
+从 v0.3.0 升级时，在业务模块中执行 `go get github.com/maxtanforge/go-frame@v0.3.1`、`go mod tidy` 和 `go test ./...`。从 v0.2.x 升级还需核对[上一版迁移项](#v030-接入)。
+
+| 检查项 | 升级后需要验证的行为 |
+|---|---|
+| [探针和访问日志](operations.md#生命周期与健康检查) | 内置探针成功时默认静默，失败和指标保留。若告警依赖成功日志，开启 `LogHealth` 并检查显式过滤与采样设置。 |
+| [分页消息](../pagination/README.md#自定义绑定错误) | 路由绑定按字段报告 `min`、`max`、`offset`。检查依赖首条消息或规则码的客户端。独立调用 `Policy.Bind` 仍返回 `ErrInvalid`。 |
+| [请求与校验](business-integration.md#新增与编辑) | 分别测试缺失、空串、null、零值、日期与数组元素。表单字段名和值必须是有效 UTF-8。 |
+| [方法绑定](../http/endpoint/README.md) | `With` 派生的单方法配置只能使用一次。需要绑定多个方法时，在普通路由组调用 `BindMethods`。 |
+| [OpenAPI](../http/openapi/README.md) | 重新生成文档并比较必填字段、数组和文件模型。启用 `StrictResponses` 后，在启动测试中检查自定义编码器与响应类型。 |
+
+按需接入[多段上传](../http/endpoint/README.md#文件上传)和[生成式下载](../http/respond/README.md#直接生成下载内容)。使用 Ent 时，可参考[提交后刷新](../examples/transactions/README.md#ent-事务提交与刷新)示例，用独立连接检查事务可见性。
+
 ## v0.3.0 接入
 
 从 v0.2.7 升级时，先核对下表中的行为变化。已有路由可以保留显式声明。新模块参考 [DTO 路由组](../http/endpoint/README.md) 和 [portal](../examples/portal/README.md)，多个模块共享 URL 前缀时用 `BuildNamed` 区分。
@@ -38,7 +52,7 @@
 
 ## 交付与验证边界
 
-框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
+框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。用 [portal](../examples/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
 
 | 想确认什么 | 验收入口 |
 |---|---|
@@ -47,3 +61,5 @@
 | 业务工程能否编译和运行 | [模板验证](verification.md#独立服务模板) · [独立消费验收](verification.md#独立消费工程验收) |
 | 真实依赖与断连恢复 | [实库测试](integration-testing.md#真实依赖) |
 | 指定版本是否已发布且能下载 | [发布后验收](releases.md#发布后验收) |
+
+[日期校验](../http/endpoint/README.md#日期和时间范围) 覆盖必填、格式和起止顺序。[上传限制](../http/request/FORM.md#单个上传字段) 只检查客户端声明的媒体类型，业务负责验证实际内容。枚举公开范围和编辑可写字段由业务选择。

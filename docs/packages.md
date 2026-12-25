@@ -52,3 +52,11 @@ HTTP 接入以 [endpoint.Group](../http/endpoint/README.md) 为起点。[respond
 [request](../http/request/README.md) 按字段格式绑定日期默认值，[tags](../validation/tags/README.md) 在启动时检查声明。路径和查询同时出错时的返回顺序见[报表历史示例](../examples/portal/validation_test.go)。
 
 分页接入从 [pagination.Policy](../pagination/README.md) 和 [Group.Pagination](../http/endpoint/README.md) 开始。生成接口说明时使用 [Declared.Describe](../http/router/README.md) 选择可公开的声明。
+
+[输入规则](../http/request/README.md#为一组接口配置输入规则) 通过 `request.Options.WithInput` 与 `InputRule` 按组复用。[身份补全](../auth/http/README.md#一次验签后补全身份) 使用 `auth.ResolveIdentity`。[文档处理器](../http/openapi/README.md#在启动时检查并提供文档) 用 `openapi.NewHandler` 预生成文档。[路由器](../http/router/README.md#健康探针日志) 默认静默内置探针的成功记录，`LogHealth` 可恢复。
+
+[声明式文件上传](../http/endpoint/README.md#文件上传) 使用 `Group.WithMultipart`。底层适配器使用 `binding.WithStagedForm` 和 `request.Schema.DecodeFormValuesInto`。文件参数在路由契约和描述中通过 `Multiple` 标明可重复性。[下载生成器](../http/respond/README.md#直接生成下载内容) 使用 `respond.GeneratedFile`。[绑定问题](../validation/tags/README.md#绑定阶段的字段消息) 使用 `tags.Prepared.BindingIssues`。
+
+[新增和编辑](../http/endpoint/README.md#新增和编辑共用字段) 通过 `Group.BindMethods` 显式注册，用 `present`、`d` 和 `optional.Field.ValueOr` 区分必填与缺省值。[输入转换](../http/request/README.md#在-dto-上声明转换和默认值) 支持数字、文本、数组和 JSON 子树。[上传](../http/request/FORM.md) 可用 `FileLimits` 指定各键数量。[访问日志](../http/middleware/README.md#成功请求的访问日志策略) 可用 `middleware.AccessPolicy` 过滤与采样。[认证与错误响应](../http/openapi/README.md#认证和失败响应) 在生成文档时显式开启。
+
+[日期与编辑校验](../http/endpoint/README.md#日期和时间范围) 使用 `Context.AnyPresent`、`msg` 和数组通用提示。手工组合时由 `Schema.DefaultInputs` 提供默认值格式。[路由组日志](../http/endpoint/README.md#路由组配置边界) 使用 `Group.AccessLog` 与 `router.RouteLog`。上传配置可用 `MultipartOptions.Clone` 复制。OpenAPI 可通过 `IncludeEnums` 显式导出枚举。
