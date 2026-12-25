@@ -32,14 +32,14 @@
 | [`http/site`](../http/site/README.md) | 同端口分流 API、健康检查、站点和 WebSocket |
 | [`http/middleware`](../http/middleware/README.md) | 请求完成日志、`AccessPolicy` 按模板过滤成功请求并保留慢请求、路由模板、响应字节、耗时、指标回调、协作 deadline、并发准入、限流与在途防重 |
 | [`http/health`](../http/health/README.md) | 将 health 报告输出为 HTTP 健康端点 |
-| [`http/request`](../http/request/README.md) | DTO 默认忽略多余字段，`RejectUnknown` 开启严格检查。路径精确匹配，低层解码保留严格检查。支持参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件 |
+| [`http/request`](../http/request/README.md) | DTO 默认忽略多余字段，`Group.RejectUnknown` 开启严格检查，`Options.WithDefaults` 继承未指定的输入选项。路径精确匹配，低层解码保留严格检查。支持参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件 |
 | [`http/binding`](../http/binding/README.md) | 声明式 DTO、Query、JSON、Path、双来源绑定，以及表单、文件和 XML 接入。`WithStagedFiles` 在完整校验后调用保存回调，`WithStagedForm` 供自定义协议适配器校验原始字段 |
 | [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、错误映射、终态观察和流式文件响应，`GeneratedFile` 按需生成内容 |
 | [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON，支持显式认证方式、统一失败响应、长度约束及可选枚举，可严格检查响应模型并用 `NewHandler` 复用文档，文档发布由应用负责 |
 | [`http/client`](../http/client/README.md) | 复用连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用 |
 | [`auth/principal`](../auth/principal/README.md)、[`auth/token`](../auth/token/README.md)、[`auth/http`](../auth/http/README.md) | 请求身份、加密令牌、公开名单与默认认证、`ResolveIdentity` 单次验签后补全身份和单项资源授权 |
 | [`validation`](../validation/README.md) | 无协议依赖的公共字段校验契约、`Context.AnyPresent` 与固定规则 |
-| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，区分安全字段诊断与 schema 错误，`Prepared.BindingIssues` 按字段覆盖绑定消息，支持 msg、数组通用键和组级日期默认值。endpoint 与 binding 对可合并的字段问题均按路径优先返回 |
+| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，注册时拒绝匿名嵌入带校验方法的类型，`Options.WithDefaults` 合并路由组校验配置，`Prepared.BindingIssues` 按字段覆盖绑定消息，支持 msg、数组通用键和组级日期默认值。endpoint 与 binding 对可合并的字段问题均按路径优先返回 |
 | [`optional`](../optional/README.md) | PATCH 字段缺失、null 和实际值的三态表示，`ValueOr` 仅对缺失字段使用后备值 |
 
 ### 数据与缓存

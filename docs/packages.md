@@ -49,7 +49,7 @@
 
 HTTP 接入以 [endpoint.Group](../http/endpoint/README.md) 为起点。[respond.Messages](../http/respond/README.md) 提供可选的默认消息表。[config.Source.EnvKeys](../config/loader/README.md) 用于检查键集合已知的配置来源。
 
-[request](../http/request/README.md) 默认忽略 DTO 未声明的查询、JSON 和表单文本字段，`RejectUnknown` 可开启严格检查。请求按字段格式绑定日期默认值，[tags](../validation/tags/README.md) 在启动时检查声明。路径和查询同时出错时的返回顺序见[报表历史示例](../examples/http/validation/validation_test.go)。
+[request](../http/request/README.md) 默认忽略 DTO 未声明的查询、JSON 和表单文本字段，`Group.With().RejectUnknown()` 可为单个接口开启严格检查。`request.Options.WithDefaults` 继承未设置的选项。请求按字段格式绑定日期默认值，[tags](../validation/tags/README.md) 在启动时检查声明。路径和查询同时出错时的返回顺序见[报表历史示例](../examples/http/validation/validation_test.go)。
 
 分页接入从 [pagination.Policy](../pagination/README.md) 和 [Group.Pagination](../http/endpoint/README.md) 开始。生成接口说明时使用 [Declared.Describe](../http/router/README.md) 选择可公开的声明。
 
@@ -59,4 +59,4 @@ HTTP 接入以 [endpoint.Group](../http/endpoint/README.md) 为起点。[respond
 
 [新增和编辑](../http/endpoint/README.md#新增和编辑共用字段) 通过 `Group.BindMethods` 显式注册，用 `present`、`d` 和 `optional.Field.ValueOr` 区分必填与缺省值。[输入转换](../http/request/README.md#在-dto-上声明转换和默认值) 支持数字、文本、数组和 JSON 子树。[上传](../http/request/FORM.md) 可用 `FileLimits` 指定各键数量。[访问日志](../http/middleware/README.md#成功请求的访问日志策略) 可用 `middleware.AccessPolicy` 过滤与采样。[认证与错误响应](../http/openapi/README.md#认证和失败响应) 在生成文档时显式开启。
 
-[日期与编辑校验](../http/endpoint/README.md#日期和时间范围) 使用 `Context.AnyPresent`、`msg` 和数组通用提示。手工组合时由 `Schema.DefaultInputs` 提供默认值格式。[路由组日志](../http/endpoint/README.md#路由组配置边界) 使用 `Group.AccessLog` 与 `router.RouteLog`。上传配置可用 `MultipartOptions.Clone` 复制。OpenAPI 可通过 `IncludeEnums` 显式导出枚举。
+[日期与编辑校验](../http/endpoint/README.md#日期和时间范围) 使用 `Context.AnyPresent`、`msg` 和数组通用提示。独立子对象校验使用具名字段，跨字段规则放在外层 DTO。手工组合时用 `tags.Options.WithDefaults` 继承校验配置，由当前 `Schema.DefaultInputs` 提供默认值格式。[路由组日志](../http/endpoint/README.md#路由组配置边界) 使用 `Group.AccessLog` 与 `router.RouteLog`。上传配置可用 `MultipartOptions.Clone` 复制。OpenAPI 可通过 `IncludeEnums` 显式导出枚举。

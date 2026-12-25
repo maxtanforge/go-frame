@@ -22,7 +22,9 @@ go-frame 提供业务服务反复使用的运行机制。业务工程选择能�
 
 ## 请求与数据边界
 
-新 JSON 接口从[请求 DTO 和路由组](../http/endpoint/README.md)开始。`router.Meta` 声明方法、路径和操作 ID，`Group.Bind` 注册控制器，显式选择方法用 `Group.BindMethods`，两者都在启动期校验处理函数与字段契约。访问日志和 OpenAPI 使用同一份路由声明。接入已有 HTTP 协议时，按需使用 `router.Route` 或独立的 `request`、`respond` 适配器。
+新 JSON 接口从[请求 DTO 和路由组](../http/endpoint/README.md)开始。`router.Meta` 声明方法、路径和操作 ID，`Group.Bind` 注册控制器，显式选择方法用 `Group.BindMethods`，两者都在启动期校验处理函数与字段契约。访问日志和 OpenAPI 使用同一份路由声明。请求绑定、默认值检查和 OpenAPI 共用 `input` 标签解析规则，字段类型和输入来源由绑定层检查。局部设置只覆盖明确指定的选项，避免切换严格模式时丢失组级限制。接入已有 HTTP 协议时，按需使用 `router.Route` 或独立的 `request`、`respond` 适配器。
+
+匿名嵌入只复用字段与标签。Go 的方法提升与 JSON 名称无关，因此带自定义校验的子对象使用具名字段。注册时检查方法集，避免根据编译器生成的源码位置猜测方法归属。
 
 HTTP 适配层绑定并验证请求 DTO，把输入转换为业务命令或查询。业务用例依赖自身定义的接口，持久化适配负责执行 SQL 或 Ent 操作。结果由 HTTP 层映射成响应 DTO 和公开错误。签名回调和流式传输可以使用原生 HTTP 处理入口。
 
