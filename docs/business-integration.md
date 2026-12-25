@@ -34,7 +34,7 @@ func routes(h *Handler, audit func(http.Handler) http.Handler) (router.Group, er
 
 ## 新增与编辑
 
-同一资源的新增和编辑可以复用一组允许写入的字段。参考[完整 DTO 和请求测试](../examples/portal/write_test.go)，在路由组上用 `BindMethods(h.Create, h.Edit)` 选择方法。路径参数和 JSON 同时出现时，将正文字段放入 `Body`。
+同一资源的新增和编辑可以复用一组允许写入的字段。参考[请求 DTO](../examples/http/validation/dto.go) 和[请求测试](../examples/http/validation/write_test.go)，在路由组上用 `BindMethods(h.Create, h.Edit)` 选择方法。路径参数和 JSON 同时出现时，将正文字段放入 `Body`。
 
 | 意图 | 声明和预期结果 |
 |---|---|
@@ -43,7 +43,7 @@ func routes(h *Handler, audit func(http.Handler) http.Handler) (router.Group, er
 | 新增默认优先级 | `int` 字段声明 `input:"trim,empty=omit,null=omit,accept=string" d:"10"`。省略、空白和 null 使用 10，数字 0 和字符串 "0" 都保留为 0。 |
 | 指定错误提示 | `msg` 设置字段提示，`tags.Options.Messages` 按字段路径和规则细化。默认错误响应仅公开首条安全消息。 |
 
-[日期测试](../examples/portal/validation_test.go)覆盖日期格式、日历有效性、默认日期和起止顺序。跨字段比较由 DTO 的 `Validate` 实现。配置组级转换前先核对[作用范围](../http/request/README.md#为一组接口配置输入规则)。
+[日期测试](../examples/http/validation/validation_test.go)覆盖日期格式、日历有效性、默认日期和起止顺序。跨字段比较由 DTO 的 `Validate` 实现。配置组级转换前先核对[作用范围](../http/request/README.md#为一组接口配置输入规则)。
 
 ## 装配顺序
 
@@ -52,17 +52,17 @@ func routes(h *Handler, audit func(http.Handler) http.Handler) (router.Group, er
 
 企业项目的开发规范可以作为接入参考：统一入口声明、用例输入输出、错误码、数据访问和缓存键，比单纯增加组件更能减少重复工作。依赖仍显式装配，业务规则、公开接口与事务范围由应用决定。
 
-目标是统一基础架构体系：业务主要实现规则和用例，框架承担连接生命周期、输入机制、事务收尾和通用诊断。启动层显式创建和注入 SQL、Redis、ID、时钟、日志等依赖；用例接收自身定义的最小能力接口。具体接线见 [事务消费示例](../examples/transactions/README.md)，其双写仓储共用 `database.Executor`，明确区分业务命令与 HTTP DTO。
+目标是统一基础架构体系：业务主要实现规则和用例，框架承担连接生命周期、输入机制、事务收尾和通用诊断。启动层显式创建和注入 SQL、Redis、ID、时钟、日志等依赖；用例接收自身定义的最小能力接口。具体接线见 [事务消费示例](../examples/database/transactions/README.md)，其双写仓储共用 `database.Executor`，明确区分业务命令与 HTTP DTO。
 
 | 阶段 | 装配与验证 |
 |---|---|
 | 工程与配置 | 从 [独立模板](../templates/service/README.md) 创建业务 module；启动前运行配置检查，日志通过 app/startup 管理，环境和密钥归业务部署 |
 | 数据与缓存 | 在 resource Hook 创建/探活 SQL、Redis，创建 Ent client 和审计 hook；缓存及锁借用 Redis，最后只由 pool 所有者关闭 |
-| 身份与路由 | 参考 [认证示例](../examples/authenticated/README.md)，公开接口精确声明，其余需认证；HTTP principal 转为领域 actor，操作日志 Sink 显式配置 |
+| 身份与路由 | 参考 [认证示例](../examples/http/authentication/README.md)，公开接口精确声明，其余需认证；HTTP principal 转为领域 actor，操作日志 Sink 显式配置 |
 | DTO 与用例 | Query/JSON/Path/Form 使用 binding；XML、Multipart 用专门入口。服务接收 context 和业务值，校验错误完整保留，HTTP 只返回首条安全消息 |
-| Ent 与事务 | 参考 [Ent 示例](../examples/ent/README.md)，实体规则共享纯值检查；系统审计字段在 hook 中填写，写字段白名单在业务映射，跨实体写显式 WithTx |
-| 回调与文件 | [协议示例](../examples/protocols/README.md) 展示 XML 原文验签入口与上传暂存清理；公开平台回调仍必须验签，返回确认前完成必要持久化 |
-| 定时任务与队列 | [background](../examples/background/README.md) 在启动时注册 Task/Group/schedule；处理函数归业务，锁可选，队列确认与死信由业务协议适配 |
+| Ent 与事务 | 参考 [Ent 示例](../examples/database/ent/README.md)，实体规则共享纯值检查；系统审计字段在 hook 中填写，写字段白名单在业务映射，跨实体写显式 WithTx |
+| 回调与文件 | [协议示例](../examples/http/protocols/README.md) 和[上传示例](../examples/http/upload/README.md) 分别展示 XML 原文验签与暂存清理；公开平台回调仍必须验签，返回确认前完成必要持久化 |
+| 定时任务与队列 | [background](../examples/infrastructure/background/README.md) 在启动时注册 Task/Group/schedule；处理函数归业务，锁可选，队列确认与死信由业务协议适配 |
 | 停机 | 先停止新请求/调度/消息拉取，取消或等待在途业务，在预算内确认消息，随后关闭数据库、Redis 和日志；不得由借用方重复关闭连接 |
 
 XML 使用标准 xml 标签映射和值校验；缺失/默认值规则与 JSON 不同，详见能力文档。上传文件在完整 DTO 校验前只暂存，认证和配额应先于读取。操作日志不要默认记录 XML 原文、上传字节、令牌或敏感字段。
@@ -183,13 +183,13 @@ func (p categoryPath) Validate(c *validation.Context) {
 
 Routes 返回的声明由组合根交给认证路由装配；actorID 从已验证 context 映射业务主体，转换失败返回错误。Service 仍负责分类存在性、账本权限与业务状态，不能把 v 标签当作授权。示例为独立编译把声明集中在一个包；实际工程的实体和领域错误定义在业务包，HTTP 适配引用它们，业务不反向导入 HTTP 包。示例没有数据库实现，也没有改变 ledger 的现有接口。
 
-当前接入使用显式注册：`Route.Bind` 接收 handler 构造结果，`router.Collect` 返回整批声明或包含模块、方法、路径的错误，并保留原始 cause。[frame 示例](../examples/transactions/README.md) 比较了显式路由与启动期 Meta 工厂字段扫描；该扫描器仅是示例原型，尚未提供框架 Meta 或 gRPC API。HTTP 和未来 gRPC 可分别适配到同一业务 Input / Result；身份、错误与 PATCH 表示需按协议明确映射，不能仅加标签就视为完成跨协议迁移。
+已有的显式路由可以继续使用 `Route.Bind` 和 `router.Collect`，参考[事务示例](../examples/database/transactions/README.md)。新模块使用 [DTO Meta 路由组](../examples/applications/api/internal/category/router.go)。两个入口都需要在启动时检查注册错误。
 
 `Collect` 与 `NewAuthenticated` 会拒绝同方法下等价模式的覆盖，例如 `/categories/{id}` 与 `/categories/{name}`；模块分别构造后，合并声明仍须交给 `NewAuthenticated` 检查。不同方法、不同正则及静态路径重叠保留 chi 匹配规则；检查不判断任意正则的交集，也不替代业务权限审查。
 
-JSON 创建入口采用相同模式：独立请求 DTO → 显式业务命令 → Service → 响应 DTO。PATCH 用 optional.Field 保留三态，规则与目录示例见[建模指南](modeling.md)。完整可运行的创建、查询、PATCH 和删除参考 [Ent HTTP 示例](../examples/ent/http.go)。
+JSON 创建入口采用相同模式：独立请求 DTO → 显式业务命令 → Service → 响应 DTO。PATCH 用 optional.Field 保留三态，规则与目录示例见[建模指南](modeling.md)。完整可运行的创建、查询、PATCH 和删除参考 [Ent HTTP 示例](../examples/database/ent/http.go)。
 
-需要将业务类型与 HTTP 完全隔离时，参考[分类业务契约示例](../examples/business/README.md)：领域 ID 解析、权限和状态规则在业务包，路径和 PATCH DTO 在适配包，已知领域错误在适配边界映射，未知存储原因保留内部诊断。PATCH 的省略、null、空字符串分别转换为保持、清空、设置，不能直接用 `*string` 丢失三态。错误映射使用 `errors.Is`，不按文本识别数据库错误；取消和超时保持原有 context 原因。
+需要将业务类型与 HTTP 完全隔离时，参考[分类业务契约示例](../examples/applications/api/README.md)：领域 ID 解析、权限和状态规则在业务包，路径和 PATCH DTO 在适配包，已知领域错误在适配边界映射，未知存储原因保留内部诊断。PATCH 的省略、null、空字符串分别转换为保持、清空、设置，不能直接用 `*string` 丢失三态。错误映射使用 `errors.Is`，不按文本识别数据库错误；取消和超时保持原有 context 原因。
 
 同一模块的类型化入口可复用 `binding.Options{MapError: httpError}`。回调直接返回业务错误，binding 只对这些错误调用 mapper；输入解码、字段校验和构造错误不经过它，取消与 deadline 错误保持原语义。mapper 返回 nil 不能吞掉失败；映射没有保留原始 cause 时，binding 会补足 cause。低层 Prepared / Adapter 流程仍在业务阶段显式调用本模块的映射函数。
 
@@ -203,7 +203,7 @@ JSON 创建入口采用相同模式：独立请求 DTO → 显式业务命令 �
 | 路径与查询组合 | binding.PathWithQuery，路径和查询使用独立 DTO，按来源顺序合并字段错误 |
 | 同步、识别、流式或平台回调 | 按协议组合低层工具，保留错误码、验签、限额与提交顺序 |
 
-经过 HTTP 契约测试的分类创建参考见 [业务示例](../examples/business/README.md)：注册时准备路径与正文规则，有效父路径先设置 book 资源，正文或业务失败保留它，创建成功才切换到 category。仅挂载审计元数据不能代替 recorder.Middleware；资源设置错误应明确处理。记录 HTTP 执行过程不代表数据库事务提交或审计持久化。
+经过 HTTP 契约测试的分类创建参考见 [业务示例](../examples/applications/api/README.md)：注册时准备路径与正文规则，有效父路径先设置 book 资源，正文或业务失败保留它，创建成功才切换到 category。仅挂载审计元数据不能代替 recorder.Middleware；资源设置错误应明确处理。记录 HTTP 执行过程不代表数据库事务提交或审计持久化。
 
 同一入口只设置一个字段校验所有者。binding 已组合解码和标签校验，不在回调中重复 Validate；低层 Decode 与业务规则的职责以对应 API 文档为准。自定义 DTO 校验、原始格式规则和跨字段约束迁移时需单独核对。
 
@@ -215,27 +215,27 @@ Prepared JSON 使用声明式字段绑定，不能假定会执行 DTO 的自定�
 
 | 需求 | 可运行参考 | 业务需要明确的内容 |
 |---|---|---|
-| 查询与过滤 | [Ent Service.Find / List](../examples/ent/service.go) | 原生 predicate、权限与可见范围；HTTP 响应由适配层选择公开字段 |
+| 查询与过滤 | [Ent Service.Find / List](../examples/database/ent/service.go) | 原生 predicate、权限与可见范围；HTTP 响应由适配层选择公开字段 |
 | 分页与排序 | 同一示例的 NewSorter / QueryPage | 排序字段白名单和稳定的唯一排序；Count 与列表不是自动一致性快照 |
 | PATCH | 同一示例的 Service.Patch | 省略保持、null 清空、零值写入；仅显式声明的字段参与更新 |
 | 跨操作事务 | 同一示例的 Create / Patch / Delete 与 writeEvent | 所有写入使用 tx 或 tx.Client()，不能在回调中改用根客户端 |
 | 错误分类 | 同一示例的 ErrorClassifier 与 mapNotFound | 业务决定公开代码；原始 cause 保留，未知存储错误不能伪装成输入错误 |
-| 原始 SQL | [frame 双写示例](../examples/transactions/README.md)、[records 存储](../examples/records/internal/sqlstore/store.go) | 参数化、显式 Executor、Rows 关闭与扫描错误；事务不通过 context 自动传播 |
+| 原始 SQL | [frame 双写示例](../examples/database/transactions/README.md)、[records 存储](../examples/database/sql/internal/sqlstore/store.go) | 参数化、显式 Executor、Rows 关闭与扫描错误；事务不通过 context 自动传播 |
 
 事务成功后才能使关联缓存失效；缓存删除失败不意味着数据库事务可以回滚。需要可靠跨副本失效时，由业务选择持久化事件或其他一致性机制。SQL 事务不会覆盖 Redis 写入，也不自动提供跨存储原子性。
 
-缓存接线与业务键、TTL 和故障政策见 [cache 业务用法](../cache/README.md#业务键与失败政策)。已有 [toolkit.Cached](../examples/toolkit/coordination.go) 展示显式读穿透，缓存后端错误和回填失败直接返回，不自动降级。需要回源优先的业务应自行声明并观察降级政策。
+缓存接线与业务键、TTL 和故障政策见 [cache 业务用法](../cache/README.md#业务键与失败政策)。已有 [toolkit.Cached](../examples/infrastructure/toolkit/coordination.go) 展示显式读穿透，缓存后端错误和回填失败直接返回，不自动降级。需要回源优先的业务应自行声明并观察降级政策。
 
 ## 从真实业务边界选择组合
 
-v0.2.2 新增的两个[业务示例](../examples/business/README.md)不默认挂载到分类服务，
+v0.2.2 新增的两个[业务示例](../examples/applications/api/README.md)不默认挂载到分类服务，
 可以通过测试独立运行，并被 `scripts/consumer` 复制到仓库外重新验收：
 
 | 场景 | 可执行参考 | 需要保留的业务契约 |
 | --- | --- | --- |
-| 档案更新 | [profile](../examples/business/internal/profile/README.md) | 每次检查操作者与目标用户；授权依赖失败不能当成无权；嵌套 PATCH 保留字段存在性；档案与变更记录一起提交 |
+| 档案更新 | [profile](../examples/applications/api/internal/profile/README.md) | 每次检查操作者与目标用户；授权依赖失败不能当成无权；嵌套 PATCH 保留字段存在性；档案与变更记录一起提交 |
 | 强类型下游调用 | 同一示例的 upstream 适配 | 凭据按请求取得；区分传输、状态、协议与业务拒绝；完整调用结果覆盖正文读取、解码和业务信封校验 |
-| 设备同步 | [devicesync](../examples/business/internal/devicesync/README.md) | 先持久化再调度；已接收不等于完成；失败重放使用原事件 ID；接收端原子幂等由业务确认 |
+| 设备同步 | [devicesync](../examples/applications/api/internal/devicesync/README.md) | 先持久化再调度；已接收不等于完成；失败重放使用原事件 ID；接收端原子幂等由业务确认 |
 | 后台准入与停机 | 同一示例的 worker 适配 | 有界提交，不为每次请求先建 goroutine；关闭准入后在预算内排空，超时取消；未完成工作从持久化状态恢复 |
 
 出站阶段判断使用 `errors.As` 获取 `httpclient.OperationError`；响应超限使用
@@ -260,7 +260,7 @@ HTTP 或 route 测试文件名不代表测试多余。例如注销命令是否�
 
 ## 先跑完整接入链路
 
-[Ent 综合示例](../examples/ent/README.md) 在同一组业务端点组合默认认证、DTO、Ent 事务、
+[Ent 综合示例](../examples/database/ent/README.md) 在同一组业务端点组合默认认证、DTO、Ent 事务、
 身份审计、操作日志和路由指标。专项示例仍供按需选择组件。系统任务应显式提供系统 actor，
 HTTP 身份不能作为后台默认身份；用例不必引入令牌或 HTTP 类型。
 

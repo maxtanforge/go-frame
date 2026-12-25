@@ -29,7 +29,7 @@ decoder, err := binding.PrepareMultipart[Input](binding.MultipartOptions{
 
 底层 `request.StreamMultipart` 不创建临时文件、不选择上传目录、不把文件全部读进内存。业务负责暂存、关闭和删除：后续字段、文件或校验仍可能失败，不能在文件回调中直接提交业务状态。文件名是非可信元数据，不用作磁盘路径。失败时不无界排空剩余请求，HTTP server 负责关闭 body；配置 server 读取超时，context 不能强行中断任意 Reader。
 
-完整暂存及清理实现见 [上传示例](../../examples/protocols/upload.go)，测试覆盖校验失败和成功后的临时文件清理。
+完整暂存及清理实现见 [上传示例](../../examples/http/upload/upload.go)，测试覆盖校验失败和成功后的临时文件清理。
 
 使用 [Group.WithMultipart](../endpoint/README.md#文件上传) 时，框架在应用指定的私有目录暂存文件并负责清理。`Schema.DecodeFormValuesInto` 将受限的表单键值写入新 DTO，支持保留已绑定的路径字段。该方法检查字段数量、值数量、累计字节和 UTF-8，业务校验仍由上层执行。
 

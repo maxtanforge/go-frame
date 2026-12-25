@@ -41,7 +41,7 @@ oneof 的数字候选必须适合目标字段位宽，例如 int8 的候选值�
 
 在匿名嵌入的值结构体上声明 `present:"Name,Enabled"`，会为选定的直接 `optional.Field` 增加 `v:"present"` 检查。填写导出 Go 字段名，未知、重复、已声明 present 或非可选字段在启动时拒绝。用于 JSON DTO。`required` 在三态字段有值时检查非零，布尔字段要允许 false 时只用 present。
 
-字段缺失使用 `ReportFields.Name.present`，非空校验用 `ReportFields.Name.required`，格式转换用 `ReportFields.Rank.type`。路径加 JSON 正文的编辑 DTO 使用 `Body.Rank.type`。默认消息结合 label 和规则生成，HTTP 400 的 `message` 返回首条安全提示。参见[完整断言](../../examples/portal/write_test.go)。
+字段缺失使用 `ReportFields.Name.present`，非空校验用 `ReportFields.Name.required`，格式转换用 `ReportFields.Rank.type`。路径加 JSON 正文的编辑 DTO 使用 `Body.Rank.type`。默认消息结合 label 和规则生成，HTTP 400 的 `message` 返回首条安全提示。参见[完整断言](../../examples/http/validation/write_test.go)。
 
 ## 提示优先级
 

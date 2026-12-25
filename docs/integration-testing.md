@@ -20,22 +20,22 @@ Sentinel 需要另行提供隔离环境。设置 `FRAME_TEST_SENTINEL_ADDR` 和 
 | 单个 SQL 适配器 | 对应方言的 `FRAME_TEST_*_DSN` | `go test ./database/postgres -run '^TestIntegration$' -count=1 -v` 或 `go test ./database/mysql -run '^TestIntegration$' -count=1 -v` |
 | Redis 及其缓存、租约适配器 | `FRAME_TEST_REDIS_ADDR` | `go test ./redis ./cache/redis ./lock/redis -run Integration -count=1 -timeout=2m -v` |
 | 分类业务的 PostgreSQL 迁移和 CRUD | `FRAME_BUSINESS_TEST_POSTGRES_DSN` | Windows 使用 `./scripts/integration.ps1 -Business`，Unix 使用 `sh scripts/integration.sh --business` |
-| 档案示例的新建表与审计表升级 | 对应方言的 `FRAME_TEST_*_DSN` | `go test ./examples/records/internal/sqlstore -run TestAuditHistoryIntegration -count=1 -v` |
+| 档案示例的新建表与审计表升级 | 对应方言的 `FRAME_TEST_*_DSN` | `go test ./examples/database/sql/internal/sqlstore -run TestAuditHistoryIntegration -count=1 -v` |
 
 集成脚本在缺少所选模式要求的连接时直接失败。直接运行包测试可能显示 SKIP，应核对对应后端的子测试确实执行。
 
 - SQL 适配器创建带 `frame_test_` 前缀的唯一测试表，检查事务提交与回滚、分页、毫秒审计字段，以及单连接池耗尽时的取消和期限。测试只删除本次创建的表。进程被强制终止后，应确认测试已停止，再到专用库核对和清理遗留对象。
 - Redis 使用随机命名空间和有过期时间的键。缓存覆盖未命中、空值、二进制值、有界 Lua 读取、过期和删除。锁覆盖竞争、限时等待、续租超过原 TTL、释放后再次获取、所有者校验和自然过期。清理仅删除夹具键，完成租约清理后关闭借用的客户端。故障转移、fencing、集群拓扑和业务恰好执行一次需另行验证。
-- 分类业务使用单连接临时表，权限和范围见[分类服务说明](../examples/business/RUNNING.md)。档案示例在随机命名的表上执行建表或升级，再连续改名两次并核对审计事件。所需 DDL 权限及迁移命令见[档案示例](../examples/records/README.md)。
+- 分类业务使用单连接临时表，权限和范围见[分类服务说明](../examples/applications/api/RUNNING.md)。档案示例在随机命名的表上执行建表或升级，再连续改名两次并核对审计事件。所需 DDL 权限及迁移命令见[档案示例](../examples/database/sql/README.md)。
 
 <a id="ent-crud-integration"></a>
 
 ## Ent CRUD 与分页快照
 
-上述综合脚本使用 `-run Integration` 选择两个 Ent 测试。单独执行时使用 `go test ./examples/ent -run Integration -count=1 -v`。
+上述综合脚本使用 `-run Integration` 选择两个 Ent 测试。单独执行时使用 `go test ./examples/database/ent -run Integration -count=1 -v`。
 
 - `TestIntegrationEnt` 按方言读取连接变量，固定一条连接并使用会话内临时表验证 CRUD。未配置的方言会跳过。
-- `TestIntegrationPostgresPageSnapshot` 需要 `FRAME_TEST_POSTGRES_DSN` 和建 schema 权限。它在唯一命名的 `frame_page_*` schema 中核对总数与行来自同一快照，结束后使用 `CASCADE` 清理该 schema。连接格式和隔离边界见 [Ent 示例](../examples/ent/README.md)。
+- `TestIntegrationPostgresPageSnapshot` 需要 `FRAME_TEST_POSTGRES_DSN` 和建 schema 权限。它在唯一命名的 `frame_page_*` schema 中核对总数与行来自同一快照，结束后使用 `CASCADE` 清理该 schema。连接格式和隔离边界见 [Ent 示例](../examples/database/ent/README.md)。
 
 ## 连接恢复与 HTTP 过载
 

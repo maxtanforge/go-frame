@@ -55,8 +55,10 @@ go test ./...
 
 ## 下一步
 
-- 在同一端口提供 API、页面和 OpenAPI 文档，参考 [portal](examples/portal/README.md)。
-- 实现带持久化的业务接口，从[分类 CRUD 的运行步骤](examples/business/RUNNING.md)开始。
+[按任务查找示例](examples/README.md) · [HTTP 专项示例](examples/http/README.md) · [新增、编辑和日期校验](examples/http/validation/README.md)
+
+- 在同一端口提供 API、页面和 OpenAPI 文档，参考 [portal](examples/applications/portal/README.md)。
+- 实现带持久化的业务接口，从[分类 CRUD 的运行步骤](examples/applications/api/RUNNING.md)开始。
 - 查组件、架构、开发、验证与发布流程，见[文档导航](docs/README.md)。
 
 ## 许可证

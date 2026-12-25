@@ -8,7 +8,7 @@ with the `(http.Handler, error)` returned by binding, then call
 `Collect(module, declarations...)`. Collection checks declarations before
 returning a route list; a failure returns no list and retains the original cause
 with module/method/path context. Feed the list into `NewAuthenticated` at startup.
-See the [business example](../../examples/transactions/README.md).
+See the [business example](../../examples/database/transactions/README.md).
 `Bind` rejects a route whose `Handler` is already set. `Collect` and
 `NewAuthenticated` reject exact method/path duplicates and declarations that
 overwrite an equivalent chi pattern, such as `GET /items/{id}` and

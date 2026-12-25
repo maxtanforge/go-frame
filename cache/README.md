@@ -43,7 +43,7 @@ Tests use an injected memory clock and Redis command fakes, without network list
 
 按业务域统一维护 namespace、逻辑 key 和 TTL，例如 Redis namespace 为 `billing-v1`，逻辑 key 为 `profile:42`，物理 key 为 `billing-v1:profile:42`，TTL 为一分钟。namespace 的版本表示缓存数据格式；变更结构时显式选择新版本，旧键依靠已设置的 TTL 退出。它不是权限或租户隔离机制，鉴权应在读取缓存结果前完成。
 
-业务层集中维护这些常量与 key 构造规则，将用户输入转换成业务认可的标识后再构造键。不要为每次读取新建 Redis 连接；借用同一个 Pool.Client 构造适配器并注入用例。`examples/toolkit.NewRedisCache` 使用示例 namespace `toolkit`；真实业务可直接调用上面的 `rediscache.New` 选择所属域。
+业务层集中维护这些常量与 key 构造规则，将用户输入转换成业务认可的标识后再构造键。不要为每次读取新建 Redis 连接；借用同一个 Pool.Client 构造适配器并注入用例。`examples/infrastructure/toolkit.NewRedisCache` 使用示例 namespace `toolkit`；真实业务可直接调用上面的 `rediscache.New` 选择所属域。
 
 | 读取或更新结果 | 业务处理 |
 |---|---|

@@ -72,7 +72,7 @@ if err != nil {
 
 Fetch 每次按同一权限范围、相同排序读取最多 size+1 条，严格排除上次最后一条可见记录。探测行只判断是否有下一页。按时间排序时，游标还须含唯一 ID 作为次序相同的补充键。比较器须与数据库排序规则一致。重复键、倒序和游标没有向前推进时返回 `ErrCursorOrder`。
 
-`Walk(ctx, nil, consume)` 同步消费非空批次。取消或回调失败后停止读取。业务自行决定是否需要快照、恢复点和对外游标编码。示例 [ExportActive](../examples/transactions/export.go) 使用可参数化的 SQL，按唯一文本 ID 遍历。
+`Walk(ctx, nil, consume)` 同步消费非空批次。取消或回调失败后停止读取。业务自行决定是否需要快照、恢复点和对外游标编码。示例 [ExportActive](../examples/database/transactions/export.go) 使用可参数化的 SQL，按唯一文本 ID 遍历。
 
 HTTP 绑定按 `current`、`size` 的声明顺序返回字段问题。下限、每页上限和偏移边界分别使用 `min`、`max` 和 `offset`。`Policy.Bind` 与 `NewWindow` 继续以 `ErrInvalid` 报告无效窗口。
 

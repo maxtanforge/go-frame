@@ -20,7 +20,7 @@ MySQL 导入 `database/mysql`，调用 `mysql.Open(mysql.Options{DSN: ..., Pool:
 
 自定义 TLS、凭据提供器等高级场景可直接配置驱动的 `driver.Connector`，再调用 `database.Open(connector, poolOptions)`。成功构造后连接池归 DB 所有；参数校验失败时框架不会关闭调用方的 connector。Close 幂等，重复调用返回同一关闭结果。
 
-`database.Executor` 是 `*sql.DB` 与 `*sql.Tx` 共用的查询接口，包含 ExecContext、QueryContext 和 QueryRowContext。业务仓储显式接收它，事务内的多个操作始终传递同一个执行器。可选 [frame 实例入口](../docs/architecture.md) 借用具名 DB，以 `WithTx` 向业务回调提供事务执行器；连接的创建和关闭仍由启动层负责，见 [frame 消费示例](../examples/transactions/README.md)。
+`database.Executor` 是 `*sql.DB` 与 `*sql.Tx` 共用的查询接口，包含 ExecContext、QueryContext 和 QueryRowContext。业务仓储显式接收它，事务内的多个操作始终传递同一个执行器。可选 [frame 实例入口](../docs/architecture.md) 借用具名 DB，以 `WithTx` 向业务回调提供事务执行器；连接的创建和关闭仍由启动层负责，见 [frame 消费示例](../examples/database/transactions/README.md)。
 
 ## 可选 Ent
 
@@ -29,7 +29,7 @@ MySQL 导入 `database/mysql`，调用 `mysql.Open(mysql.Options{DSN: ..., Pool:
 不导入具体数据库驱动、不 Ping、不自动迁移；客户端使用业务项目自己的生成代码。
 `Driver.Close` 不关闭借用池，真正的关闭仍由本包的池所有者完成。
 原生 Ent 事务与本包 SQL 事务不会自动相互加入，事务中必须始终使用同一事务客户端。
-完整接线见 [Ent 商品样例](../examples/ent/README.md)。
+完整接线见 [Ent 商品样例](../examples/database/ent/README.md)。
 
 ## 驱动差异
 
@@ -55,4 +55,4 @@ pgx 连接行为参考 [官方 stdlib 文档](https://pkg.go.dev/github.com/jack
 
 跨模块用例由外层开启事务，内层显式接收相同的 `*sql.Tx`，并把错误传回外层。再次调用根连接池的 WithTx 会另开事务，单连接池还可能等待自己释放连接。框架不隐式传播事务或模拟保存点。提交失败时结果可能未知，不自动重试。
 
-[CheckoutAndSignal](../examples/transactions/checkout.go) 展示提交后唤醒。待投递记录在事务内写入。唤醒失败时保留已提交的事件 ID，仅重试通知或交给后台扫描。
+[CheckoutAndSignal](../examples/database/transactions/checkout.go) 展示提交后唤醒。待投递记录在事务内写入。唤醒失败时保留已提交的事件 ID，仅重试通知或交给后台扫描。

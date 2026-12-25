@@ -76,7 +76,7 @@
 
 普通入口由 endpoint.Group 在启动时完成输入与校验编译，请求到达后完成解码和字段校验。业务回调可通过 `MapError` 映射错误，`respond.Messages` 配置框架默认消息，`httperror.Error.Message` 对客户端公开，`Err` 保存内部原因。字段错误、取消、超时与响应已提交时的处理见[输入输出与失败契约](architecture.md#输入输出与失败契约)。
 
-普通 API 与 SSE 共用服务时，可关闭全局路由超时，单独为普通 API 组设置 `middleware.Deadline`。SSE 还需检查服务端写超时，使用请求 context 管理断开和心跳；首次提交响应后只能继续流式输出或结束传输。[HTTP 服务](../http/server/README.md) · [流式协议示例](../examples/protocols/README.md)
+普通 API 与 SSE 共用服务时，可关闭全局路由超时，单独为普通 API 组设置 `middleware.Deadline`。SSE 还需检查服务端写超时，使用请求 context 管理断开和心跳；首次提交响应后只能继续流式输出或结束传输。[HTTP 服务](../http/server/README.md) · [流式协议示例](../examples/http/protocols/README.md)
 
 出站 client 按上游或超时策略复用。JSON 入口限制响应大小并关闭 body，原生 `Do` 的响应体由调用方关闭。传输、解码、非 2xx 等错误由业务映射为公开错误。`OnRequest` 只观测至响应头，完整业务调用的耗时还包括读取、解码与信封校验。[出站 HTTP](../http/client/README.md)
 

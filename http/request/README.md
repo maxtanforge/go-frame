@@ -40,7 +40,7 @@ JSON 支持有界嵌套 struct、切片和 optional.Field，拒绝未知字段�
 | optional.Field null | 仅 nullable:"true" 允许；业务明确调用 Clear |
 | optional.Field 具体值 | Present=true，Null=false，业务调用 Set |
 
-d 只支持标量及其指针，不支持切片、复杂对象或 optional.Field；不能与 present 同用。PATCH 不从 Ent nullable 或 Immutable 推导接口可写性。示例见 [Ent 商品](../../examples/ent/README.md)。
+d 只支持标量及其指针，不支持切片、复杂对象或 optional.Field；不能与 present 同用。PATCH 不从 Ent nullable 或 Immutable 推导接口可写性。示例见 [Ent 商品](../../examples/database/ent/README.md)。
 
 ## 低层显式解码
 
@@ -79,7 +79,7 @@ ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 J
 | `input:"accept=integer"` | 字符串额外接收整数。accept=number 保留小数与指数的 JSON 原文，不经过 float64 |
 | `input:"time=date"` | time.Time 按日期解析，另支持 datetime、rfc3339。无偏移的值使用 Options.Location，未提供则使用 UTC |
 
-日期默认值与字段使用相同的格式。例如 `input:"time=date" d:"2026-01-01"` 在参数缺失时取配置时区的当天零点。未声明时间格式时，`d` 使用 Unix 毫秒。见[报表历史示例](../../examples/portal/validation_test.go)。
+日期默认值与字段使用相同的格式。例如 `input:"time=date" d:"2026-01-01"` 在参数缺失时取配置时区的当天零点。未声明时间格式时，`d` 使用 Unix 毫秒。见[报表历史示例](../../examples/http/validation/validation_test.go)。
 
 `input:"time=date,accept=millis"` 还允许 JSON 整数毫秒。先转换到指定时区，再取当天零点。datetime 和 rfc3339 配合 accept=millis 时保留时刻。字符串形式的毫秒值、浮点数和指数形式均拒绝。
 

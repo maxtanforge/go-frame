@@ -1,6 +1,6 @@
 # 用请求 DTO 声明路由
 
-`endpoint` 在启动时检查显式传入的控制器指针或方法。一个模块通常保留 router.go、handler.go 和 model 下的 dto.go、vo.go。存储接口留给业务用例，具体实现放 store。可运行接线见 [portal](../../examples/portal/main.go)。
+`endpoint` 在启动时检查显式传入的控制器指针或方法。一个模块通常保留 router.go、handler.go 和 model 下的 dto.go、vo.go。存储接口留给业务用例，具体实现放 store。可运行接线见 [portal](../../examples/applications/portal/internal/report/router.go)。
 
 ```go
 type PageReq struct {
@@ -64,7 +64,7 @@ if err := items.Bind(handler.List); err != nil {
 | 普通 JSON | `json:"status"` | 默认拒绝未声明的键 |
 | 路径加正文 | 顶层 `ID string` 标 path，另有未标注的 Body 值结构 | Body 直接对应 JSON 对象。内部字段只写 query 或 form 会导致注册失败 |
 | 可省略且有默认值 | `Name *string` 配合 `d:"ok" v:"required"` | 省略取默认值，显式 null 返回 400 |
-| 日期默认值 | `Since time.Time` 配合 `input:"time=date" d:"2026-01-01"` | 按声明格式检查并在缺失时填入，详见[报表历史示例](../../examples/portal/validation_test.go) |
+| 日期默认值 | `Since time.Time` 配合 `input:"time=date" d:"2026-01-01"` | 按声明格式检查并在缺失时填入，详见[报表历史示例](../../examples/http/validation/validation_test.go) |
 
 路径与查询、表单或 JSON 同时存在字段问题时，路径优先。HTTP 只展示首条安全消息，错误观察器可读取完整问题列表。解析失败、媒体类型不支持、大小超限或取消会终止处理，保留对应错误。
 
@@ -72,7 +72,7 @@ if err := items.Bind(handler.List); err != nil {
 
 ## 复用组级输入策略
 
-将 [request.Options.WithInput](../request/README.md#为一组接口配置输入规则) 的返回值放入 `binding.Options.Limits`，在父组设置 `Binding` 后创建子组。公开性和中间件一致的一组方法可直接 `g.Bind(&controller{})`，只发现带 `router.Meta` 的方法。单独配置的方法不要再由同一控制器重复注册。示例见 [portal](../../examples/portal/main.go)。
+将 [request.Options.WithInput](../request/README.md#为一组接口配置输入规则) 的返回值放入 `binding.Options.Limits`，在父组设置 `Binding` 后创建子组。公开性和中间件一致的一组方法可直接 `g.Bind(&controller{})`，只发现带 `router.Meta` 的方法。单独配置的方法不要再由同一控制器重复注册。示例见 [portal](../../examples/applications/portal/internal/report/router.go)。
 
 ## 文件上传
 
@@ -93,7 +93,7 @@ if err := upload.Bind(h.Attach); err != nil {
 
 方法签名为 `Attach(context.Context, *Attach, []binding.StagedFile) (VO, error)`，也可以只返回 error。`WithMultipart` 只作用于选中的方法。支持路径参数和普通 form 字段，不合并 URL 查询。只收文件时 DTO 可仅嵌入 Meta。普通字段与文件字段重名会在启动时失败。
 
-框架按请求限额流式暂存文件，完整解码并校验路径、表单后再执行拦截器和方法。`FileFields` 限定允许的文件键，`MaxFiles` 限制整个请求的文件总数。`FileLimits` 可按字段限制数量，实际内容检查与持久化由方法负责。使用应用提供的私有目录，临时文件随同步调用结束清理。不要把临时路径交给异步任务。完整接线见 [AttachmentRoutes](../../examples/protocols/upload.go)。
+框架按请求限额流式暂存文件，完整解码并校验路径、表单后再执行拦截器和方法。`FileFields` 限定允许的文件键，`MaxFiles` 限制整个请求的文件总数。`FileLimits` 可按字段限制数量，实际内容检查与持久化由方法负责。使用应用提供的私有目录，临时文件随同步调用结束清理。不要把临时路径交给异步任务。完整接线见 [AttachmentRoutes](../../examples/http/upload/upload.go)。
 
 ## 新增和编辑共用字段
 
@@ -124,7 +124,7 @@ type EditReport struct {
 
 在路由组上用 `g.BindMethods(h.Create, h.Edit)` 只注册列出的方法。任一方法无效会使整棵树构建失败。需要自动收集控制器中的全部 Meta 方法时用 `g.Bind(h)`。`Public`、`With`、`WithAccess` 与 `WithMultipart` 只接受单方法注册。
 
-参见[新增和编辑测试](../../examples/portal/write_test.go)，包含 HTTP 400 的 message、自定义字段提示、默认参数、空更新和 OpenAPI 必填项。
+参见[新增和编辑测试](../../examples/http/validation/write_test.go)，包含 HTTP 400 的 message、自定义字段提示、默认参数、空更新和 OpenAPI 必填项。
 
 ## 日期和时间范围
 
@@ -142,7 +142,7 @@ func (q *ReportPeriod) Validate(c *validation.Context) {
 }
 ```
 
-`present` 要求传入非 null 的日期。`time=date` 解析年月日，拒绝不存在的日期。日期相同允许通过。若允许省略并填默认日期，把该字段的 `v:"present"` 换为 `d:"2026-01-01"`。见[日期范围和错误提示](../../examples/portal/validation_test.go)。
+`present` 要求传入非 null 的日期。`time=date` 解析年月日，拒绝不存在的日期。日期相同允许通过。若允许省略并填默认日期，把该字段的 `v:"present"` 换为 `d:"2026-01-01"`。见[日期范围和错误提示](../../examples/http/validation/validation_test.go)。
 
 字段上声明 `msg:"请指定启用状态"` 可覆盖该字段的默认提示。要区分未传和格式错误，用 `tags.Options.Messages` 分别指定 `Start.present` 和 `Start.type`。批量请求支持 `Rows[].Name.required`。编辑时可用 `c.AnyPresent("Body.Name", "Body.Note")` 判断是否至少提交了一个可写字段。
 

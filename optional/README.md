@@ -27,4 +27,4 @@ MarshalJSON 明确拒绝将 Field 用作响应，防止输出 Present/Null/Value
 响应 VO 需显式选择普通值或可空值；请求缺失语义不能直接作为响应表示。
 null 是否允许、哪些字段可更新、如何转换成数据库 NULL 都由业务决定。
 
-`rank.ValueOr(10)` 仅在字段缺失时返回 10，传入 0 或 false 保留原值，显式 null 保留解码后的零值。需要区分清空和赋值时读取 `Null`。后备值不会改写 `Present`，也不参与绑定或校验。新增与局部编辑的共用写法见[报表示例](../examples/portal/write_test.go)。
+`rank.ValueOr(10)` 仅在字段缺失时返回 10，传入 0 或 false 保留原值，显式 null 保留解码后的零值。需要区分清空和赋值时读取 `Null`。后备值不会改写 `Present`，也不参与绑定或校验。新增与局部编辑的共用写法见[报表示例](../examples/http/validation/write_test.go)。

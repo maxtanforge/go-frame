@@ -7,8 +7,8 @@ development; service structure is maintained in the business repository using
 ## Development supervisor
 
 From the repository root, run `go run ./cmd/frame dev`. The default package is
-`./examples/configured`, with application arguments
-`run --config examples/configured/config.yaml --watch-config`.
+`./examples/infrastructure/configuration`, with application arguments
+`run --config examples/infrastructure/configuration/config.yaml --watch-config`.
 
 Use `--dir`, `--package`, `--interval` (500ms), `--debounce` (300ms), and
 `--stop-timeout` (12s) to configure the supervisor. Application arguments follow
@@ -52,4 +52,4 @@ No shell evaluates user flags or application arguments.
 
 实现 Service 后显式调用 Register。生成的组要求认证，不自动注册、不写数据库、不修改 go.mod。已存在的模块目录会报错。若写入过程中出现磁盘错误，检查并处理新建目录中的部分文件后再运行。
 
-脚手架包含创建、详情、更新、删除和列表五条路由。列表 DTO 嵌入 pagination.Input，Service.List 接收已验证的 Window，Handler 使用 Map 输出公开 VO。生成的测试覆盖路由认证声明、正常分页和非法大小。
+脚手架用 `BindMethods` 显式注册创建、详情、更新、删除和列表五条路由。处理方法和 DTO 的分工见[分类示例](../../examples/applications/api/README.md)。列表 DTO 嵌入 pagination.Input，Service.List 接收已验证的 Window，Handler 使用 Map 输出公开 VO。生成的测试覆盖路由认证声明、正常分页和非法大小。

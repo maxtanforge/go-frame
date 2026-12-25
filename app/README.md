@@ -196,8 +196,8 @@ Task 停机后仅将直接取消或单条 `Unwrap() error` 链最终指向
 
 ## 业务模块装配
 
-`app.RegisterModules` 先检查每个 `Module.Hook` 的名称和 DependsOn 依赖，按依赖顺序调用 Register，返回可直接交给 `app.New` 的 hooks。仅声明路由时只需 Hook.Name 和 Register。注册步骤只修改新建的装配对象，失败后丢弃未完成的对象。需要释放的资源在 Start 获取、Stop 释放，以沿用启动回滚和逆序关闭。见 [portal](../examples/portal/main.go)。
+`app.RegisterModules` 先检查每个 `Module.Hook` 的名称和 DependsOn 依赖，按依赖顺序调用 Register，返回可直接交给 `app.New` 的 hooks。仅声明路由时只需 Hook.Name 和 Register。注册步骤只修改新建的装配对象，失败后丢弃未完成的对象。需要释放的资源在 Start 获取、Stop 释放，以沿用启动回滚和逆序关闭。见 [portal](../examples/applications/portal/main.go)。
 
 ## 服务组的实际组合
 
-[配置热加载示例](../examples/configured/main.go) 在根组下挂载 HTTP 服务和 workers 子组，子组拥有配置监听任务。子组可以作为单元复用启停逻辑，每个实例只能有一个所有者。只有一个后台任务并且没有单独分组需求时，直接注册到根组即可。
+[配置热加载示例](../examples/infrastructure/configuration/main.go) 在根组下挂载 HTTP 服务和 workers 子组，子组拥有配置监听任务。子组可以作为单元复用启停逻辑，每个实例只能有一个所有者。只有一个后台任务并且没有单独分组需求时，直接注册到根组即可。

@@ -49,7 +49,7 @@
 
 HTTP 接入以 [endpoint.Group](../http/endpoint/README.md) 为起点。[respond.Messages](../http/respond/README.md) 提供可选的默认消息表。[config.Source.EnvKeys](../config/loader/README.md) 用于检查键集合已知的配置来源。
 
-[request](../http/request/README.md) 按字段格式绑定日期默认值，[tags](../validation/tags/README.md) 在启动时检查声明。路径和查询同时出错时的返回顺序见[报表历史示例](../examples/portal/validation_test.go)。
+[request](../http/request/README.md) 按字段格式绑定日期默认值，[tags](../validation/tags/README.md) 在启动时检查声明。路径和查询同时出错时的返回顺序见[报表历史示例](../examples/http/validation/validation_test.go)。
 
 分页接入从 [pagination.Policy](../pagination/README.md) 和 [Group.Pagination](../http/endpoint/README.md) 开始。生成接口说明时使用 [Declared.Describe](../http/router/README.md) 选择可公开的声明。
 

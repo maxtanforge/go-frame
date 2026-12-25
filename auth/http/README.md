@@ -51,7 +51,7 @@ r, err := router.NewAuthenticated(lg, router.AuthenticatedOptions{
 内置健康端点默认也受保护，需要时通过 `PublicEndpoints` 分别公开 GET／HEAD。
 应用自定义中间件不得在通过认证后将请求重写到另一个资源，或把未验证身份发布到 context。
 
-参见 [完整接线示例](../../examples/authenticated/README.md) 和 [令牌协议](../token/README.md)。
+参见 [完整接线示例](../../examples/http/authentication/README.md) 和 [令牌协议](../token/README.md)。
 
 ## 一次验证与业务身份
 
@@ -59,10 +59,10 @@ r, err := router.NewAuthenticated(lg, router.AuthenticatedOptions{
 
 Authenticate 与 Verifier 二选一。`Unauthorized` 可定制拒绝时的业务码和安全提示。独立资源检查 `AccessFunc` 取得命中的方法、模板、路径参数和查询值，用于验证签名附件等单项授权，不颁发用户身份。签名、到期规则及权限归业务管理。
 
-`Optional` 仅在提取结果为空且错误是 `ErrMissing` 或其单链包装时放行，混合错误和带值的缺失错误均拒绝。多来源冲突的处理见 [portalToken](../../examples/portal/auth_test.go)。资源路由从匹配到鉴权及最终分发必须保持原始查询串。
+`Optional` 仅在提取结果为空且错误是 `ErrMissing` 或其单链包装时放行，混合错误和带值的缺失错误均拒绝。多来源冲突的处理见 [portalToken](../../examples/applications/portal/auth_test.go)。资源路由从匹配到鉴权及最终分发必须保持原始查询串。
 
 ## 一次验签后补全身份
 
 已有实现 `Verifier` 的令牌验证器时，在 `AuthenticatedOptions.Authenticate` 使用 `auth.ResolveIdentity(verifier, resolve)`，保持 `Verifier` 插槽为空。验证通过且主体合法后，`resolve(ctx, principal)` 查询业务身份。查询成功才发布原始主体和 `Identity[T]`，包括主体的签发方和令牌 ID。解析函数返回 `principal.ErrUnauthenticated` 表示账号无效，后端故障返回普通错误。`Unauthorized` 只处理凭据拒绝，可用 `errors.Is` 区分过期原因。
 
-一次调用已经返回业务身份且只需投影主体时继续使用 `WithIdentity`。请求头兼容、角色和缓存失效策略由业务负责。见 [认证接线](../../examples/portal/auth.go) 和 [异常测试](../../examples/portal/auth_test.go)。
+一次调用已经返回业务身份且只需投影主体时继续使用 `WithIdentity`。请求头兼容、角色和缓存失效策略由业务负责。见 [认证接线](../../examples/applications/portal/auth.go) 和 [异常测试](../../examples/applications/portal/auth_test.go)。

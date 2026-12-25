@@ -13,7 +13,7 @@ if err != nil {
 }
 ```
 
-完整示例见 [portal](../../examples/portal/main.go)。生成器不自动开放文档路由。按部署环境决定是将 spec 写入文件、在内部服务提供，还是公开其中的接口。
+完整示例见 [portal](../../examples/applications/portal/main.go)。生成器不自动开放文档路由。按部署环境决定是将 spec 写入文件、在内部服务提供，还是公开其中的接口。
 
 | 范围 | 行为 |
 |---|---|

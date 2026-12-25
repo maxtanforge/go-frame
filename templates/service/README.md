@@ -4,10 +4,10 @@
 SQL/Redis 默认关闭，认证按业务需要显式接入。业务按功能聚合，库组件仍从各自能力包导入。
 
 只想理解启动机制，可先读 [basic](../../examples/basic/main.go)；
-需要 DTO、VO、Service、Store 和事务的完整参考，读[分类业务](../../examples/business/README.md)。
+需要 DTO、VO、Service、Store 和事务的完整参考，读[分类业务](../../examples/applications/api/README.md)。
 档案授权、强类型下游调用和设备事件恢复见分类业务目录中的
-[profile](../../examples/business/internal/profile/README.md) 与
-[devicesync](../../examples/business/internal/devicesync/README.md)。
+[profile](../../examples/applications/api/internal/profile/README.md) 与
+[devicesync](../../examples/applications/api/internal/devicesync/README.md)。
 其他能力接线见[示例导航](../../examples/README.md)。
 
 ## 创建业务工程
@@ -36,7 +36,7 @@ Dockerfile、编排清单和发布流程由业务工程按实际环境维护；�
 自定义脱敏名单与内置、上层名单累加。
 字段选择、内置脱敏和大小限制见 [操作日志](../../telemetry/operation/README.md)。
 
-在 [routes.go](internal/greeting/http/routes.go) 中，若确需留存经审核的 `name` 字段，可改用以下声明。启用后字段值会进入日志，生产环境需先确认数据保留策略。
+在 [router.go](internal/greeting/router.go) 中，若确需留存经审核的 `name` 字段，可改用以下声明。启用后字段值会进入日志，生产环境需先确认数据保留策略。
 
 ```go
 g := endpoint.NewGroup("").WithoutVersion().Operation(operationhttp.Metadata{
@@ -132,12 +132,10 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 
 - `cmd/api`：进程入口、退出码和构建信息。
 - `internal/bootstrap`：命令、配置、信号、日志、资源、HTTP 和应用生命周期的显式组装。
-- `internal/greeting`：不依赖 HTTP、数据库或框架的业务规则。
-- `internal/greeting/http`：同一功能内的 HTTP 适配子包，包名 greetinghttp；请求 DTO 放在 dto_request.go，响应视图对象 GreetingVO 放在 vo_response.go；handler.go 的命名 Handler.Greet 调用业务并显式映射 VO，errors.go 转换公开错误，routes.go 返回整批声明，由 bootstrap 注册。
+- [路由注册](internal/greeting/router.go)在启动时绑定 `Handler.Greet`。请求声明位于 [model/dto.go](internal/greeting/model/dto.go)，响应字段位于 [model/vo.go](internal/greeting/model/vo.go)。
+- [处理方法](internal/greeting/handler.go)调用[业务服务](internal/greeting/service.go)，错误映射见 [errors.go](internal/greeting/errors.go)。
 
-新增功能按 `internal/<功能>` 聚合业务模型、用例和接口；协议放在该功能的 `http` 子包，
-需要持久化时再增加具体 store 适配。适配包向业务包依赖，由 bootstrap 注入资源并装配。
-业务无需复制框架的能力包目录，也无需预建 domain/application/adapter 空层级。
+新功能使用 `internal/<功能>/router.go`、`handler.go` 与 `model`。需要复用纯业务规则时可独立为 `domain` 包，需要持久化时再实现 `store`。资源和路由由 bootstrap 统一装配。
 
 需要业务 CRUD 时按 [可选 Ent 接入](docs/ent-crud.md) 装配生成客户端、审计、事务和分页；该扩展要求锁定包含 CRUD 辅助函数的提交。默认问候服务无需 Ent。
 

@@ -2,7 +2,7 @@
 
 **入门**　按 [运行服务](../README.md#快速开始) → [添加接口](business-integration.md#第一个接口) → [创建独立项目](../templates/service/README.md) 阅读。
 
-**进阶**　按需选择 [认证与中间件](../http/router/README.md)、[事务与分页](../examples/transactions/README.md)、[静态站点和 API 共用端口](../http/site/README.md) 或 [可观测性](operations.md#配置日志与密钥)。
+**进阶**　按需选择 [认证与中间件](../http/router/README.md)、[事务与分页](../examples/database/transactions/README.md)、[静态站点和 API 共用端口](../http/site/README.md) 或 [可观测性](operations.md#配置日志与密钥)。
 
 **查表**　找包名看 [包目录](packages.md)，查行为看 [能力边界](reference.md)，决定代码归属看 [架构分组索引](architecture.md#公共方法放在哪里)。
 
@@ -19,6 +19,18 @@
 | 本地开发和验收 | [开发与独立消费](development.md) · [验证命令](verification.md) · [实库与部署演练](integration-testing.md) |
 | 部署或发版 | [运行约束](operations.md) · [版本发布](releases.md) · [更新日志](../CHANGELOG.md) |
 
+## 开发分支的示例路径
+
+[示例导航](../examples/README.md)按入门、完整应用、HTTP、数据库和基础设施组织。`v0.3.1` 及更早标签仍使用原目录。切换源码版本时请同步调整本地启动配置和脚本路径。
+
+| 原目录 | 当前目录 |
+|---|---|
+| `examples/business`、`examples/portal` | `examples/applications/api`、`examples/applications/portal` |
+| `examples/authenticated`、`examples/protocols` | `examples/http/authentication`、`examples/http/protocols`，上传独立在 `examples/http/upload` |
+| `examples/contracts` | [路由组](../examples/http/routing/README.md)与[中间件](../examples/http/middleware/README.md)使用正式 API |
+| `examples/ent`、`examples/records`、`examples/transactions` | `examples/database/ent`、`examples/database/sql`、`examples/database/transactions` |
+| `examples/configured`、`examples/observability`、`examples/background`、`examples/toolkit` | `examples/infrastructure/` 下的 `configuration`、`observability`、`background`、`toolkit` |
+
 ## v0.3.1 升级清单
 
 从 v0.3.0 升级时，在业务模块中执行 `go get github.com/maxtanforge/go-frame@v0.3.1`、`go mod tidy` 和 `go test ./...`。从 v0.2.x 升级还需核对[上一版迁移项](#v030-接入)。
@@ -31,11 +43,11 @@
 | [方法绑定](../http/endpoint/README.md) | `With` 派生的单方法配置只能使用一次。需要绑定多个方法时，在普通路由组调用 `BindMethods`。 |
 | [OpenAPI](../http/openapi/README.md) | 重新生成文档并比较必填字段、数组和文件模型。启用 `StrictResponses` 后，在启动测试中检查自定义编码器与响应类型。 |
 
-按需接入[多段上传](../http/endpoint/README.md#文件上传)和[生成式下载](../http/respond/README.md#直接生成下载内容)。使用 Ent 时，可参考[提交后刷新](../examples/transactions/README.md#ent-事务提交与刷新)示例，用独立连接检查事务可见性。
+按需接入[多段上传](../http/endpoint/README.md#文件上传)和[生成式下载](../http/respond/README.md#直接生成下载内容)。使用 Ent 时，可参考[提交后刷新](../examples/database/transactions/README.md#ent-事务提交与刷新)示例，用独立连接检查事务可见性。
 
 ## v0.3.0 接入
 
-从 v0.2.7 升级时，先核对下表中的行为变化。已有路由可以保留显式声明。新模块参考 [DTO 路由组](../http/endpoint/README.md) 和 [portal](../examples/portal/README.md)，多个模块共享 URL 前缀时用 `BuildNamed` 区分。
+从 v0.2.7 升级时，先核对下表中的行为变化。已有路由可以保留显式声明。新模块参考 [DTO 路由组](../http/endpoint/README.md) 和 [portal](../examples/applications/portal/README.md)，多个模块共享 URL 前缀时用 `BuildNamed` 区分。
 
 | 检查项 | 升级动作 | 验证重点 |
 |---|---|---|
@@ -52,12 +64,12 @@
 
 ## 交付与验证边界
 
-框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。用 [portal](../examples/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
+框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。用 [portal](../examples/applications/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
 
 | 想确认什么 | 验收入口 |
 |---|---|
 | 能力包和示例是否通过测试 | [根模块验证](verification.md) |
-| 跨模块事务回滚、并发竞争和重放 | [独立 SQLite 测试](../examples/transactions/README.md#跨模块共享事务) |
+| 跨模块事务回滚、并发竞争和重放 | [独立 SQLite 测试](../examples/database/transactions/README.md#跨模块共享事务) |
 | 业务工程能否编译和运行 | [模板验证](verification.md#独立服务模板) · [独立消费验收](verification.md#独立消费工程验收) |
 | 真实依赖与断连恢复 | [实库测试](integration-testing.md#真实依赖) |
 | 指定版本是否已发布且能下载 | [发布后验收](releases.md#发布后验收) |

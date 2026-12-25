@@ -35,9 +35,9 @@ routes.Get("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 
 ## OTLP 导出(可选绑定)
 
-[telemetry/metric/otel](otel/)(包名 `metricotel`)把每次观测双写进 otel
+[telemetry/metric/otel](otel)(包名 `metricotel`)把每次观测双写进 otel
 `Float64Histogram`（`http.server.request.duration`，秒；`http.route` / `http.request.method` 属性）,复用既有 otel 依赖家族,不新增 require。Meter、
-SDK 与 exporter 由业务构造和关闭(装配参考 [observability 示例](../../examples/observability/README.md),
+SDK 与 exporter 由业务构造和关闭(装配参考 [observability 示例](../../examples/infrastructure/observability/README.md),
 示例同时演示本地直方图、`/metrics` 文本端点与 otel stdout 导出)。
 
 Observe(ctx, Observation) 返回错误；nil context、负数、NaN、Inf 不计入本地或导出统计。

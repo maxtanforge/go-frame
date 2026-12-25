@@ -4,4 +4,4 @@
 
 包只依赖标准库。不安装信号、不修改全局 logger、不加载环境变量、不打开端口，不调用 os.Exit。版本输出是包含 version/commit/build_time/go_version 的 JSON，缺省值为 dev/unknown。非法命令不回显输入参数；回调和 writer 错误原样返回，调用方负责安全诊断及退出码。
 
-参见 [完整消费示例](../../examples/configured/README.md)。
+参见 [完整消费示例](../../examples/infrastructure/configuration/README.md)。

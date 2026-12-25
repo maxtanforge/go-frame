@@ -24,7 +24,7 @@
 | 工程工具 | cmd/frame、internal/dev、internal/consumer、scripts | 不进入公开运行能力的依赖链 |
 
 根包只提供库说明，不提供资源查询容器或符号别名。业务入口持有具体资源，分别注入
-消费者定义的小接口；显式 SQL 事务和双写接线见 [事务示例](../examples/transactions/README.md)。
+消费者定义的小接口；显式 SQL 事务和双写接线见 [事务示例](../examples/database/transactions/README.md)。
 
 `app` 负责启动顺序、失败回滚、排空与逆序清理，不导入配置、资源或启动适配子包。
 `app/resource` 将打开、探活与关闭接入 Hook。具体连接和健康报告由业务 bootstrap 组装。
@@ -216,7 +216,7 @@ database.Executor 为池和 SQL 事务共享的执行接口。一个原子用例
 
 事务成功提交，回调失败或已知取消回滚，panic/Goexit 尝试清理并继续传播。回调失败与 context 取消同时发生时，两个原因均保留。提交结果不明不能自动重试；SQL Commit 后事务可能已终结，Ent 的提交 hook 可能在实际提交前失败，因此两者清理行为遵循各自生命周期。清理时只忽略最终指向 sql.ErrTxDone 的单条包装链；复合错误完整保留，避免丢失独立的回滚钩子失败。再次 WithTx 不自动加入已有事务，不提供 savepoint、跨 DB 原子性或 Redis 回滚；幂等、outbox 和补偿由业务选择。
 
-跨仓储事务与事务外副作用的完整接线见[事务示例](../examples/transactions/README.md)。远端已执行而本地尚未确认时，恢复处理可能重放；接收端幂等契约见[设备同步](../examples/business/internal/devicesync/README.md)。
+跨仓储事务与事务外副作用的完整接线见[事务示例](../examples/database/transactions/README.md)。远端已执行而本地尚未确认时，恢复处理可能重放；接收端幂等契约见[设备同步](../examples/applications/api/internal/devicesync/README.md)。
 
 数据库驱动、Schema 和迁移归业务。Redis 后端故障以错误返回；Pipeline 不保证原子性，TxPipeline 和 Lua 也不提供业务错误回滚。[SQL 适配](../database/README.md) · [Redis 适配](../redis/README.md)
 

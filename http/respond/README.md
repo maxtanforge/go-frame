@@ -60,7 +60,7 @@ HTTP 边界统一使用 `httperror.Error`。
 
 在 router.Options.Errors 配置 `ErrorPolicy`。MapError 将业务错误转成带公开提示的 httperror.Error，业务码由调用方定义。已分类的绑定、认证、上下文错误走原有处理。OnError 在请求结束时观察一次终态，包含 HTTP 状态、业务码、阶段、接口标识、trace ID 与内部原因。直接写出的错误状态也会触发观察，但可能没有 Go 错误。
 
-`WriteFile` 接管 File.Body，取消时 Close 必须能打断 Read。首次读取失败可返回标准错误。传输未完成时把错误返回给 `Adapter`，由它记录 stream 失败并通过 `http.ErrAbortHandler` 中止传输，不追加 JSON。客户端须检查读取错误。全部发送完成后出现的 Close 错误单独记录，保留已完成的响应。名称使用文件名，不允许路径。示例见 [portal](../../examples/portal/main.go)。
+`WriteFile` 接管 File.Body，取消时 Close 必须能打断 Read。首次读取失败可返回标准错误。传输未完成时把错误返回给 `Adapter`，由它记录 stream 失败并通过 `http.ErrAbortHandler` 中止传输，不追加 JSON。客户端须检查读取错误。全部发送完成后出现的 Close 错误单独记录，保留已完成的响应。名称使用文件名，不允许路径。示例见 [portal](../../examples/applications/portal/internal/report/handler.go)。
 
 ## 默认公开消息
 
@@ -91,4 +91,4 @@ return respond.GeneratedFile{
 }, nil
 ```
 
-生成器在请求内同步执行，第一次非空写入时才提交响应头。成功且没有内容时返回空文件。HEAD 只校验元数据，不调用生成器。生成器需自行关闭所创建的资源、检查编码器的 Flush 错误并响应取消，不能保留 writer。写出之前的错误走标准错误响应，部分写出后的失败会中止传输。参见 [portal 下载](../../examples/portal/main.go)。
+生成器在请求内同步执行，第一次非空写入时才提交响应头。成功且没有内容时返回空文件。HEAD 只校验元数据，不调用生成器。生成器需自行关闭所创建的资源、检查编码器的 Flush 错误并响应取消，不能保留 writer。写出之前的错误走标准错误响应，部分写出后的失败会中止传输。参见 [portal 下载](../../examples/applications/portal/internal/report/handler.go)。

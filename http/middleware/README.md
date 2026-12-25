@@ -88,7 +88,7 @@ maxWaiters=0 可配 WaitTimeout=0，表示容量不足立即拒绝。等待不�
 
 - `RateLimit(interval, burst)` 创建令牌桶，初始可用 burst 个令牌，每 interval 补充一个。共享同一个返回函数的路由共享额度，超限返回 429 和 Retry-After。并发容量限制继续使用 Admission。
 - `RejectConcurrent(capacity, key)` 仅在请求执行期间占用键。同键并发返回 409，不同键超出容量返回 503。键函数在认证后使用可信身份、操作和已校验的请求号构造键，最多 512 字节。返回和 panic 都会释放。
-- 以上状态在单进程内生效。跨副本重放和请求结束后的幂等处理见 [CheckoutOnce](../../examples/transactions/replay.go)。组合示例见 [SubmissionLimits](../../examples/toolkit/traffic.go)。
+- 以上状态在单进程内生效。跨副本重放和请求结束后的幂等处理见 [CheckoutOnce](../../examples/database/transactions/replay.go)。组合示例见 [SubmissionLimits](../../examples/infrastructure/toolkit/traffic.go)。
 
 内置探针默认在处理器执行时标记，访问和操作记录在请求完成后分别判断结果。`router.Options.LogHealth` 可恢复内置探针的成功日志。独立使用 `AccessLog` 或禁用内置挂载时，`QuietHealth` 仍由调用方显式选择。
 

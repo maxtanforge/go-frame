@@ -57,7 +57,7 @@ runtime alive until App finishes. Handle failures that occur before App owns the
 hooks by closing any already-created SDK/client resources in the composition root.
 The adapter does not install an exporter, Collector, dashboard or signal handler.
 
-The runnable [observability example](../../examples/observability/README.md) owns
+The runnable [observability example](../../examples/infrastructure/observability/README.md) owns
 explicit stdout exporters, resource attributes, sampling and bounded shutdown.
 Reserve cleanup time with `app.Options.CleanupReserve` so an exhausted HTTP drain
 does not consume the SDK's entire shutdown deadline. This remains a cooperative
@@ -69,4 +69,4 @@ otelhttp behavior and uses `http.DefaultTransport`; use WrapTransport for owned
 framework clients. Decorators with additional owned resources must arrange their
 own lifecycle cleanup.
 
-`adapter.TraceDependency(ctx, "sql.orders.status", fn)` 或 `adapter.TraceDependency(ctx, "cache.orders.read", fn)` 在当前请求下记录客户端跨度。将回调收到的子 context 传给数据库或缓存。名称使用固定低基数标识，禁止拼接业务 ID、SQL、缓存键或凭证。适配器仅标记失败状态，不记录错误原文。panic 会继续传播。见[依赖调用示例](../../examples/observability/dependencies.go)。
+`adapter.TraceDependency(ctx, "sql.orders.status", fn)` 或 `adapter.TraceDependency(ctx, "cache.orders.read", fn)` 在当前请求下记录客户端跨度。将回调收到的子 context 传给数据库或缓存。名称使用固定低基数标识，禁止拼接业务 ID、SQL、缓存键或凭证。适配器仅标记失败状态，不记录错误原文。panic 会继续传播。见[依赖调用示例](../../examples/infrastructure/observability/dependencies.go)。

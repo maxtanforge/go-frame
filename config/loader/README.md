@@ -45,7 +45,7 @@ final decoded value. Omitting this callback rejects `--env-file`.
 it requires at least one explicit file and `Watch()` reports the requested mode.
 The adapter itself starts no watcher, resources or goroutines. Consumers own
 watching, dynamic-field allowlists, immutable snapshots and rejection policy;
-`examples/configured` demonstrates these with `config/reload`. Recreating inputs
+`examples/infrastructure/configuration` demonstrates these with `config/reload`. Recreating inputs
 is necessary to capture changed environment or command-line values.
 
 ## 输入错误与升级

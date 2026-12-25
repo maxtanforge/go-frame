@@ -6,7 +6,7 @@
 
 | 要确认的状态 | 依据 |
 |---|---|
-| 源码声明 | [VERSION](../VERSION)、[更新日志](../CHANGELOG.md)、[服务模板](../templates/service/go.mod)和[独立 SQLite 模块](../examples/transactions/sqlitetest/go.mod) 的框架版本一致 |
+| 源码声明 | [VERSION](../VERSION)、[更新日志](../CHANGELOG.md)、[服务模板](../templates/service/go.mod)和[独立 SQLite 模块](../examples/database/transactions/sqlitetest/go.mod) 的框架版本一致 |
 | 标签归属 | 远端标签解析出的提交与待发布提交一致，且属于 `origin/main` 历史 |
 | 版本可用 | 无本地替换的独立工程下载、测试并构建成功，报告中的 `source_commit` 与标签提交一致 |
 | 发布完成 | [Release 工作流](https://github.com/maxtanforge/go-frame/actions/workflows/release.yml) 成功，并能在 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases) 查看该版本 |

@@ -206,12 +206,14 @@ Linux 上运行脚本才是 Linux 执行验证。在 Windows 上设置 GOOS=linu
 
 ```powershell
 go test ./http/endpoint -run '^$' -bench BenchmarkQueryHandler -benchmem -count=3
-go -C examples/transactions/sqlitetest test ./... -count=5
+go -C examples/database/transactions/sqlitetest test ./... -count=5
 go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
 ./scripts/api-diff.ps1 -Base v0.2.7 -CheckLibrary
 ```
 
 基准使用相同 DTO、分页查询、处理函数和响应写入，包含 httptest 请求与记录器开销。SQLite 测试使用独立模块，标准库 database/sql 不含驱动，测试驱动不会进入框架依赖。它检查本地文件库中的事务可见性，生产方言和隔离级别需另测。
+
+候选版本的 Linux 任务还会执行 `go generate ./examples/applications/api/internal/ent ./examples/database/ent/ent`，检查两个生成目录中是否出现修改、删除或未跟踪文件。本地复现会写入生成目录，先保存已有改动。`go test ./internal/architecture -run TestExample` 检查模板与完整示例的目录结构、示例 README 和本地文件链接。
 
 候选版本的 Linux 任务单独运行三轮无 race 插桩的查询基准。用 `go test ./http/endpoint -run '^TestQueryHandlerAllocationBudget$' -bench '^BenchmarkQueryHandler$' -benchmem -benchtime=250ms -count=3 -v` 复现。Go 1.27.5 下 Binding 和 Meta 的参考值分别为每次 48 和 49 次分配。测试在预热后各执行 100 次，任一路径平均分配超过 56 次会失败。共享运行器的耗时只供观察。工具链或请求流程变动时，先核对重复测量结果及分配来源，再决定是否调整上限。
 
@@ -219,4 +221,4 @@ go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
 
 推送 dev 或对 dev、main 发起 PR 时，[候选版本检查](../.github/workflows/verify.yml) 运行 Linux race、独立 SQLite、模板生成和 v0.2.7 API 比较。完整 verify 包含独立 SQLite，快速 Changed 模式跳过。`./scripts/verify.ps1 -Consumer` 或 `sh scripts/verify.sh --consumer` 还会在临时服务副本内生成 orders 并验证。固定版本模板验证不运行本地生成器。
 
-从仓库根目录运行 `go test ./http/openapi ./examples/portal` 验证文档选择、分页、转换、表单、文件及路由。执行 `go test ./http/middleware ./app ./telemetry/otel ./examples/protocols` 覆盖流量、模块依赖、调用链路和暂存文件清理。独立 SQLite 模块另测重复请求、事务回滚及游标导出。
+从仓库根目录运行 `go test ./http/openapi ./examples/applications/portal` 验证文档选择、分页、转换、表单、文件及路由。执行 `go test ./http/middleware ./app ./telemetry/otel ./examples/http/protocols ./examples/http/upload` 覆盖流量、模块依赖、调用链路和暂存文件清理。独立 SQLite 模块另测重复请求、事务回滚及游标导出。
