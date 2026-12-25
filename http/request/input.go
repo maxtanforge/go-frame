@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/maxtanforge/go-frame/id"
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/internal/timeinput"
 )
 
@@ -34,17 +35,14 @@ type fieldRules struct {
 // Paths, IDs and JSON string options are excluded. Explicit input tags win.
 // Passing nil clears the selection.
 func (o Options) WithInput(prepare func(Source, reflect.StructField) InputRule) Options {
-	o.input = nil
-	if prepare != nil {
-		o.input = &fieldRules{prepare: prepare}
-	}
+	// A non-nil holder distinguishes an explicit reset from inheritance.
+	o.input = &fieldRules{prepare: prepare}
 	return o
 }
 
 type inputPolicy struct {
-	trim                        bool
-	empty, null, accept, layout string
-	location                    *time.Location
+	dtofields.Input
+	location *time.Location
 }
 
 var decimalText = regexp.MustCompile("^-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?$")
@@ -71,7 +69,7 @@ func (f *Field) compileInput(sf reflect.StructField, o Options) error {
 		return nil
 	}
 	if !ok {
-		if o.input == nil {
+		if o.input == nil || o.input.prepare == nil {
 			return nil
 		}
 		f.rule = o.input.prepare(o.Source, sf)
@@ -84,85 +82,51 @@ func (f *Field) compileInput(sf reflect.StructField, o Options) error {
 			return nil
 		}
 	}
+	in, valid := dtofields.ParseInput(raw)
+	if !valid || raw == "" || !f.acceptsInput(in, t, o.Source, array) {
+		return invalid()
+	}
 	f.Input = raw
-	seen := map[string]bool{}
-	p := &f.policy
-	for _, option := range strings.Split(raw, ",") {
-		key, value, eq := strings.Cut(option, "=")
-		if seen[key] || key == "" {
-			return invalid()
-		}
-		seen[key] = true
-		switch key {
-		case "trim":
-			if eq {
-				return invalid()
-			}
-			p.trim = true
-		case "empty":
-			if value != "omit" && value != "reject" {
-				return invalid()
-			}
-			p.empty = value
-		case "null":
-			if o.Source != JSON || f.Nullable || (value != "omit" && value != "reject") {
-				return invalid()
-			}
-			p.null = value
-		case "accept":
-			if o.Source != JSON {
-				return invalid()
-			}
-			switch value {
-			case "millis":
-				if t != preparedTime {
-					return invalid()
-				}
-			case "integer", "number", "json":
-				if t.Kind() != reflect.String {
-					return invalid()
-				}
-			case "string":
-				if t.Kind() < reflect.Int || t.Kind() > reflect.Float64 || t.Kind() == reflect.Uintptr {
-					return invalid()
-				}
-			default:
-				return invalid()
-			}
-			p.accept = value
-		case "time":
-			if t != preparedTime {
-				return invalid()
-			}
-			layout, valid := timeinput.Layout(value)
-			if !valid {
-				return invalid()
-			}
-			p.layout = layout
-			p.location = o.Location
-			if p.location == nil {
-				p.location = time.UTC
-			}
-		default:
-			return invalid()
-		}
-	}
-	if array && (p.empty != "" || (p.accept != "string" && p.accept != "integer" && p.accept != "number")) {
-		return invalid()
-	}
-	if p.accept == "json" && (p.trim || p.empty != "" || f.rule.Text != nil) {
-		return invalid()
-	}
-	if p.accept == "millis" && p.layout == "" {
-		return invalid()
+	f.policy = inputPolicy{Input: in, location: o.Location}
+	if in.Layout != "" && f.policy.location == nil {
+		f.policy.location = time.UTC
 	}
 	return nil
+}
+
+func (f *Field) acceptsInput(in dtofields.Input, t reflect.Type, source Source, array bool) bool {
+	if in.Null != "" && (source != JSON || f.Nullable) {
+		return false
+	}
+	if in.Accept != "" && source != JSON {
+		return false
+	}
+	if in.Layout != "" && t != preparedTime {
+		return false
+	}
+	if array && (in.Empty != "" || in.Accept == "") {
+		return false
+	}
+	switch in.Accept {
+	case "":
+		return true
+	case "millis":
+		return in.Layout != ""
+	case "integer", "number":
+		return t.Kind() == reflect.String
+	case "json":
+		return !array && t.Kind() == reflect.String && !in.Trim && in.Empty == "" && f.rule.Text == nil
+	case "string":
+		return t.Kind() >= reflect.Int && t.Kind() <= reflect.Float64 && t.Kind() != reflect.Uintptr
+	default:
+		return false
+	}
 }
 
 // normalize runs only after structural limits and duplicate keys have been checked.
 func (p inputPolicy) normalize(raw any) (any, bool, bool) {
 	if raw == nil {
-		return nil, p.null == "omit", p.null != "reject"
+		return nil, p.Null == "omit", p.Null != "reject"
 	}
 	var s string
 	switch v := raw.(type) {
@@ -174,18 +138,23 @@ func (p inputPolicy) normalize(raw any) (any, bool, bool) {
 	case string:
 		s = v
 	case json.Number:
-		if p.accept == "number" || p.accept == "integer" && !strings.ContainsAny(string(v), ".eE") {
+		if p.Accept == "number" || p.Accept == "integer" && !strings.ContainsAny(string(v), ".eE") {
 			return string(v), false, true
 		}
 		return raw, false, true
 	default:
 		return raw, false, true
 	}
-	if p.trim {
+	if p.Trim {
 		s = strings.TrimSpace(s)
 	}
-	if s == "" && p.empty != "" {
-		return raw, p.empty == "omit", p.empty != "reject"
+	if s == "" {
+		switch p.EmptyMode(false) {
+		case "omit":
+			return raw, true, true
+		case "reject":
+			return raw, false, false
+		}
 	}
 	if _, ok := raw.([]string); ok {
 		return []string{s}, false, true
@@ -199,7 +168,7 @@ func (f *Field) normalize(raw any, limit int64) (any, bool, bool) {
 	}
 	// Encode only the validated subtree. Decoder.UseNumber preserves decimal
 	// tokens, and nil follows normal optional, pointer and null policies.
-	if f.policy.accept == "json" && raw != nil {
+	if f.policy.Accept == "json" && raw != nil {
 		data, err := json.Marshal(raw)
 		if err != nil || int64(len(data)) > limit {
 			return nil, false, false
@@ -239,10 +208,10 @@ func (f *Field) normalize(raw any, limit int64) (any, bool, bool) {
 }
 
 func (f Field) setText(v reflect.Value, s string) bool {
-	if f.policy.layout == "" {
+	if f.policy.Layout == "" {
 		return setText(v, s)
 	}
-	t, ok := timeinput.Parse(s, f.policy.layout, f.policy.location)
+	t, ok := timeinput.Parse(s, f.policy.Layout, f.policy.location)
 	if !ok {
 		return false
 	}

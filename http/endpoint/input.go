@@ -163,9 +163,9 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options, upload *multipa
 				source = request.JSON
 			}
 		}
+		r.Contract.IgnoreUnknown = !opts.RejectUnknown
 		if source == request.JSON || source == request.Form {
 			r.Contract.BodySource = string(source)
-			r.Contract.IgnoreUnknown = !opts.RejectUnknown
 		}
 		opts.Source = source
 		d.main, err = request.PrepareType(mainType, opts, hasPath && !d.body)

@@ -149,7 +149,7 @@ if err != nil {
 }
 ```
 
-描述包含方法、路径模板、版本、摘要、标签、访问模式、参数名和来源、可空及默认值标记、分页策略与响应状态等。只选择允许公开的接口，并审查其静态标题和标签。不会输出默认值原文、校验参数、反射类型、业务标签、中间件或审计配置。访问模式为 `public`、`authenticated` 或 `resource`。该方法不挂载 HTTP 路由。生成 OpenAPI JSON 请用 [openapi.Generate](../openapi/README.md)。`Contract.BodySource` 和 `IgnoreUnknown` 描述请求体及未知字段策略，`Parameter.WireType` 和 `Parameter.StringEncoded` 仅在进程内提供，后者标记 JSON 的 `,string` 编码。
+描述包含方法、路径模板、版本、摘要、标签、访问模式、参数名和来源、可空及默认值标记、分页策略与响应状态等。只选择允许公开的接口，并审查其静态标题和标签。不会输出默认值原文、校验参数、反射类型、业务标签、中间件或审计配置。访问模式为 `public`、`authenticated` 或 `resource`。该方法不挂载 HTTP 路由。生成 OpenAPI JSON 请用 [openapi.Generate](../openapi/README.md)。`Contract.BodySource` 描述请求体来源，`Contract.IgnoreUnknown` 描述查询、JSON 或表单文本的未知字段策略。路径始终精确匹配，`Parameter.WireType` 和 `Parameter.StringEncoded` 仅在进程内提供，后者标记 JSON 的 `,string` 编码。
 
 `Parameter.Required()` 表示内置规则会否拒绝省略字段。路径总是必填，present 要求传入非 null。可选字段的 required 只约束有效输入。dive 后的规则属于元素。手工编写的多字段业务校验仍由服务端执行。
 

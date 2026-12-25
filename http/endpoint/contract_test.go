@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -17,6 +18,8 @@ import (
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/optional"
+	"github.com/maxtanforge/go-frame/validation"
+	"github.com/maxtanforge/go-frame/validation/tags"
 	"github.com/stretchr/testify/require"
 )
 
@@ -257,5 +260,90 @@ func TestUnknownFieldPolicy(t *testing.T) {
 			flag = `"additionalProperties":false`
 		}
 		require.Equal(t, 2, strings.Count(string(spec), flag))
+	}
+}
+
+type strictInput struct {
+	router.Meta `method:"POST" path:"/save"`
+	Count       int    `json:"count" v:"present"`
+	Note        string `json:"note"`
+}
+
+func (s *strictInput) Validate(c *validation.Context) {
+	if c.Valid("Count") && s.Count == 7 {
+		c.Add("Count", "validation", "保留编号")
+	}
+}
+
+func TestRouteStrictnessPreservesConfiguration(t *testing.T) {
+	opts := request.Options{MaxBytes: 48, IgnoreUnknown: true}.WithInput(func(_ request.Source, f reflect.StructField) request.InputRule {
+		if f.Name == "Count" {
+			return request.InputRule{Input: "accept=string"}
+		}
+		return request.InputRule{}
+	})
+	g := endpoint.NewGroup("/api").Binding(binding.Options{Limits: opts, Validation: tags.Options{Messages: map[string]string{"Count.present": "请输入编号"}}})
+	save := func(_ context.Context, in *strictInput) (int, error) { return in.Count, nil }
+	require.NoError(t, g.Group("/strict").With().RejectUnknown().Bind(save))
+	require.NoError(t, g.Group("/default").Bind(save))
+	child := g.Group("/child").With().Binding(binding.Options{
+		Limits:     request.Options{RejectUnknown: true},
+		Validation: tags.Options{Messages: map[string]string{"Count.type": "编号格式错误"}},
+	})
+	require.NoError(t, child.Bind(save))
+	group, err := g.Build()
+	require.NoError(t, err)
+	api, err := router.NewDeclared(nil, router.DeclaredOptions{Groups: []router.Group{group}})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		route, body string
+		status      int
+		want        string
+	}{
+		{"strict", `{"count":"3"}`, 200, `"data":3`},
+		{"child", `{"count":"3"}`, 200, `"data":3`},
+		{"child", `{"count":"bad"}`, 400, "编号格式错误"},
+		{"child", `{}`, 400, "请输入编号"},
+		{"child", `{"count":3,"extra":true}`, 400, "请求包含未知参数"},
+		{"child", `{"count":3,"note":"abcdefghijklmnopqrstuvwxyzabcdefghijklmnop"}`, 413, ""},
+		{"strict", `{"count":"7"}`, 400, "保留编号"},
+		{"strict", `{}`, 400, "请输入编号"},
+		{"strict", `{"count":"3","extra":true}`, 400, "请求包含未知参数"},
+		{"strict", `{"count":3,"note":"abcdefghijklmnopqrstuvwxyzabcdefghijklmnop"}`, 413, ""},
+		{"default", `{"count":"3","extra":true}`, 200, `"data":3`},
+	} {
+		r := httptest.NewRequest("POST", "/api/"+tc.route+"/v1/save", strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		require.Equal(t, tc.status, w.Code, tc)
+		require.Contains(t, w.Body.String(), tc.want)
+	}
+}
+
+func TestQueryContractUnknownPolicy(t *testing.T) {
+	type list struct {
+		router.Meta `method:"GET" path:"/items" operationId:"items.list"`
+		N           int `query:"n"`
+	}
+	for _, strict := range []bool{false, true} {
+		g := endpoint.NewGroup("/api").Binding(binding.Options{Limits: request.Options{RejectUnknown: strict}})
+		api := buildAPI(t, g, func(_ context.Context, q *list) (int, error) { return q.N, nil }, nil)
+		found := false
+		for _, p := range api.Policies() {
+			if p.Contract != nil && p.Contract.OperationID == "items.list" {
+				found = true
+				require.Equal(t, !strict, p.Contract.IgnoreUnknown)
+				require.Empty(t, p.Contract.BodySource)
+			}
+		}
+		require.True(t, found)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/items?n=3&extra=1", nil))
+		if strict {
+			require.Equal(t, 400, w.Code)
+		} else {
+			require.Equal(t, 200, w.Code)
+		}
 	}
 }

@@ -457,7 +457,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 			if item == nil {
 				valid = v.Index(i).Kind() == reflect.Pointer
 			} else {
-				if f.policy.accept != "" {
+				if f.policy.Accept != "" {
 					// Slice policies cannot drop items or change their indices.
 					item, _, _ = f.policy.normalize(item)
 				}
@@ -470,8 +470,8 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 		}
 		return true
 	}
-	if f.policy.layout != "" {
-		if millis, ok := raw.(json.Number); ok && f.policy.accept == "millis" {
+	if f.policy.Layout != "" {
+		if millis, ok := raw.(json.Number); ok && f.policy.Accept == "millis" {
 			ms, err := millis.Int64()
 			if err != nil {
 				return false
@@ -480,7 +480,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 			if at.Year() < 1 || at.Year() > 9999 {
 				return false
 			}
-			if f.policy.layout == time.DateOnly {
+			if f.policy.Layout == time.DateOnly {
 				at = time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, f.policy.location)
 			}
 			v.Set(reflect.ValueOf(at))
@@ -510,7 +510,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 	}
 	switch val := raw.(type) {
 	case string:
-		if f.policy.accept == "string" {
+		if f.policy.Accept == "string" {
 			return decimalText.MatchString(val) && setText(v, val)
 		}
 		if v.Kind() != reflect.String {

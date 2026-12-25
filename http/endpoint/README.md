@@ -24,7 +24,7 @@ Handler 的导出方法形如 `Page(context.Context, *PageReq) (PageVO, error)`�
 - `Use(permission, audit)` 按进入顺序执行标准 HTTP 函数。`UseAt(router.Matched, fn)` 在认证之前执行，此时没有可信用户。`With(fn).Bind(h.Export)` 只影响指定方法，避免再对整个控制器重复 Bind。`Public()` 只给单个固定路径使用。`WithAccess(check)` 独立验证指定资源。
 - `Intercept` 在绑定与校验成功后运行。首个拦截器在最外层。可以提前返回，也可以同步调用一次 next，传递原 context 或其子 context。返回值须符合方法声明。重复执行方法会失败。
 - 直接在字段声明 query、form 或 json。路径参数写 `ID string `path:"id"`` 并在路由使用 `/{id}`。同时有 JSON 时把其他字段放在未标注的值结构体 `Body` 下，请求体仍直接发送该对象。不要在路径和请求体重复声明 ID。多段上传使用 `WithMultipart`。XML 和已有复杂自定义绑定走显式适配器。
-- `Binding` 使用 binding.Options 中的 Limits 和 Validation。路径来自 chi，错误映射统一配置在 router.Options.Errors。设置 PathParams 或 MapError 将导致启动失败。
+- `Binding` 按项覆盖当前组的输入和校验设置。零值继承已有配置，校验消息按键覆盖，显式空 map 清除继承的消息。`WithInput` 整体替换选择函数，`WithInput(nil)` 只清除继承的选择函数。路径来自 chi，错误映射统一配置在 router.Options.Errors。设置 PathParams 或 MapError 将导致启动失败。
 - 仅返回 error 默认成功包络，可声明 `status:"204"`。下载返回 `(respond.File, error)` 或 `(respond.GeneratedFile, error)`。`Policies()` 的 Contract 包含接口标识、分组、版本、参数来源、类型、校验、缺省值、转换和响应说明。元数据不含请求值，默认值和摘要应可公开。用 [openapi.Generate](../openapi/README.md) 从已编译的目录生成 JSON。
 
 `With().Operation(operationhttp.Metadata{Action:"legacy.create"}).Bind(h.Create)` 可单独保留旧审计动作。未显式给出的 Action 和 Description 分别继承 operationId 和 summary。Contract.Envelope 表示是否使用响应信封，RequestType 与 ResponseType 提供进程内类型供文档适配，序列化目录时跳过这两个反射类型。
@@ -69,11 +69,12 @@ if err := items.Bind(handler.List); err != nil {
 查询、JSON 和表单文本都[默认忽略多传字段](../request/README.md#多传字段)。要防止客户端拼错报表筛选条件，可[只对该接口启用严格模式](../../examples/http/validation/validation_test.go)。
 
 ```go
-strict := binding.Options{Limits: request.Options{RejectUnknown: true}}
-if err := g.With().Binding(strict).Bind(h.History); err != nil {
+if err := g.With().RejectUnknown().Bind(h.History); err != nil {
     return err
 }
 ```
+
+`g.RejectUnknown()` 作用于随后注册的接口及此后创建的子组。`With()` 让设置仅作用于一个方法。两种写法都保留组级转换、请求大小限制、自定义消息和校验预算。要为严格组中的个别接口恢复宽松模式，使用 `g.With().Binding(binding.Options{Limits: request.Options{IgnoreUnknown: true}})`。
 
 路径与查询、表单或 JSON 同时存在字段问题时，路径优先。HTTP 只展示首条安全消息，错误观察器可读取完整问题列表。解析失败、媒体类型不支持、大小超限或取消会终止处理，保留对应错误。
 
@@ -134,6 +135,8 @@ type EditReport struct {
 在路由组上用 `g.BindMethods(h.Create, h.Edit)` 只注册列出的方法。任一方法无效会使整棵树构建失败。需要自动收集控制器中的全部 Meta 方法时用 `g.Bind(h)`。`Public`、`With`、`WithAccess` 与 `WithMultipart` 只接受单方法注册。
 
 参见[新增和编辑测试](../../examples/http/validation/write_test.go)，包含 HTTP 400 的 message、自定义字段提示、默认参数、空更新和 OpenAPI 必填项。
+
+上例中 `ReportFields` 只复用字段与标签，跨字段校验由外层 DTO 负责。若共享类型实现了 `Validate(*validation.Context)`，请改用具名字段。匿名嵌入会在注册时被拒绝，JSON 标签不会改变 Go 的方法提升规则。
 
 ## 日期和时间范围
 

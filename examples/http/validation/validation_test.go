@@ -47,8 +47,7 @@ func TestReportHistory(t *testing.T) {
 
 func TestStrictReportFilters(t *testing.T) {
 	g := endpoint.NewGroup("/reports")
-	strict := binding.Options{Limits: request.Options{RejectUnknown: true}}
-	require.NoError(t, g.With().Binding(strict).Bind(func(_ context.Context, q *HistoryReq) (string, error) {
+	require.NoError(t, g.With().RejectUnknown().Bind(func(_ context.Context, q *HistoryReq) (string, error) {
 		return q.Since.Format(time.DateOnly), nil
 	}))
 	group, err := g.Build()
@@ -67,10 +66,25 @@ func TestReportInputs(t *testing.T) {
 	// still rechecks data access for the actor at execution time.
 	rules, err := tags.Prepare(reflect.TypeFor[MonthQuery](), tags.Options{})
 	require.NoError(t, err)
-	page, err := binding.Query(func(_ context.Context, q *MonthQuery) (*int, error) { return q.Month, nil }, binding.Options{})
+	base := request.Options{MaxBytes: 1024}
+	page, err := binding.Query(func(_ context.Context, q *MonthQuery) (*int, error) { return q.Month, nil }, binding.Options{Limits: base})
 	require.NoError(t, err)
-	export, err := binding.Query(func(_ context.Context, q *MonthQuery) (*string, error) { v := strconv.Itoa(*q.Month); return &v, nil }, binding.Options{})
+	strict := request.Options{RejectUnknown: true}.WithDefaults(base)
+	exportMessages := tags.Options{Messages: map[string]string{"Month.type": "导出月份格式错误"}}.WithDefaults(tags.Options{Language: "zh"})
+	export, err := binding.Query(func(_ context.Context, q *MonthQuery) (*string, error) { v := strconv.Itoa(*q.Month); return &v, nil }, binding.Options{Limits: strict, Validation: exportMessages})
 	require.NoError(t, err)
+	for _, tc := range []struct {
+		handler http.Handler
+		status  int
+	}{{page, 200}, {export, 400}} {
+		w := httptest.NewRecorder()
+		tc.handler.ServeHTTP(w, httptest.NewRequest("GET", "/?month=202612&extra=1", nil))
+		require.Equal(t, tc.status, w.Code)
+	}
+	invalid := httptest.NewRecorder()
+	export.ServeHTTP(invalid, httptest.NewRequest("GET", "/?month=bad", nil))
+	require.Equal(t, 400, invalid.Code)
+	require.Contains(t, invalid.Body.String(), "导出月份格式错误")
 	for _, tc := range []struct{ month, message string }{{"", "统计月份必填"}, {"0", "统计月份格式错误"}, {"202613", "统计月份格式错误"}, {"202612", ""}} {
 		q := MonthQuery{}
 		query := ""

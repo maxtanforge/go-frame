@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/internal/timeinput"
 	"github.com/maxtanforge/go-frame/validation"
 )
@@ -22,12 +23,11 @@ func (p *Prepared) checkDefault(f reflect.StructField, key, s string, rules []ru
 	if !explicit {
 		input = p.options.DefaultInputs[key]
 	}
-	for opt := range strings.SplitSeq(input, ",") {
-		if opt == "accept=json" && (!json.Valid([]byte(s)) || strings.TrimSpace(s) == "null") {
-			return validation.ErrSchema
-		}
+	policy, ok := dtofields.ParseInput(input)
+	if !ok || policy.Accept == "json" && (!json.Valid([]byte(s)) || strings.TrimSpace(s) == "null") {
+		return validation.ErrSchema
 	}
-	v, err := defaultValue(f.Type, s, input)
+	v, err := defaultValue(f.Type, s, policy.Layout)
 	if err != nil {
 		return err
 	}
@@ -52,10 +52,10 @@ func (p *Prepared) checkDefault(f reflect.StructField, key, s string, rules []ru
 	}
 	return nil
 }
-func defaultValue(t reflect.Type, s, input string) (reflect.Value, error) {
+func defaultValue(t reflect.Type, s, layout string) (reflect.Value, error) {
 	v := reflect.New(t).Elem()
 	if t.Kind() == reflect.Pointer {
-		child, err := defaultValue(t.Elem(), s, input)
+		child, err := defaultValue(t.Elem(), s, layout)
 		if err != nil {
 			return v, err
 		}
@@ -67,16 +67,6 @@ func defaultValue(t reflect.Type, s, input string) (reflect.Value, error) {
 		return v, validation.ErrSchema
 	}
 	if t == reflect.TypeFor[time.Time]() {
-		var layout string
-		for option := range strings.SplitSeq(input, ",") {
-			if name, found := strings.CutPrefix(option, "time="); found {
-				format, ok := timeinput.Layout(name)
-				if !ok || layout != "" {
-					return v, validation.ErrSchema
-				}
-				layout = format
-			}
-		}
 		at, ok := timeinput.Parse(s, layout, time.UTC)
 		if !ok {
 			return v, validation.ErrSchema

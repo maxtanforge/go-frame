@@ -1,6 +1,7 @@
 package request
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -37,6 +38,23 @@ type Options struct {
 	Location                      *time.Location
 	MaxBytes                      int64
 	MaxDepth, MaxItems, MaxFields int
+}
+
+// WithDefaults fills unset fields from base. Pagination and the unknown-field
+// mode each inherit as one policy. An explicit selector replaces the base selector.
+func (o Options) WithDefaults(base Options) Options {
+	o.input = cmp.Or(o.input, base.input)
+	o.Source = cmp.Or(o.Source, base.Source)
+	o.Pagination = cmp.Or(o.Pagination, base.Pagination)
+	if !o.IgnoreUnknown && !o.RejectUnknown {
+		o.IgnoreUnknown, o.RejectUnknown = base.IgnoreUnknown, base.RejectUnknown
+	}
+	o.Location = cmp.Or(o.Location, base.Location)
+	o.MaxBytes = cmp.Or(o.MaxBytes, base.MaxBytes)
+	o.MaxDepth = cmp.Or(o.MaxDepth, base.MaxDepth)
+	o.MaxItems = cmp.Or(o.MaxItems, base.MaxItems)
+	o.MaxFields = cmp.Or(o.MaxFields, base.MaxFields)
+	return o
 }
 
 // Field is a read-only snapshot of one field's compiled input declaration.
@@ -139,6 +157,11 @@ func PrepareType(t reflect.Type, o Options, splitPath bool) (*Schema, error) {
 	return &Schema{t, o, fs}, nil
 }
 func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth int, count *int, splitPath bool) ([]Field, error) {
+	// Only a direct, named optional.Field is unwrapped by the field binder.
+	// Never compile its implementation fields as client-controlled properties.
+	if dtofields.Optional(t) {
+		return nil, schemaError("optional.Field must be a named DTO field, not a root, pointer, element or nested wrapper")
+	}
 	if seen[t] || depth >= o.MaxDepth {
 		return nil, schemaError("recursive or overly deep DTO")
 	}
@@ -177,6 +200,9 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 		if _, ok := sf.Tag.Lookup("default"); ok {
 			return nil, schemaError(sf.Name + ": use d instead of default")
 		}
+		if err := dtofields.CheckEmbedding(sf, reflect.TypeFor[interface{ Validate(*validation.Context) }]()); err != nil {
+			return nil, schemaError(err.Error())
+		}
 		jt := strings.Split(sf.Tag.Get("json"), ",")
 		if jt[0] == "-" {
 			for _, tag := range []string{"d", "v", "query", "form", "path", "nullable", "input"} {
@@ -185,6 +211,9 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 				}
 			}
 			continue
+		}
+		if sf.Anonymous && dtofields.Optional(sf.Type) {
+			return nil, schemaError(sf.Name + ": optional.Field requires a named field")
 		}
 		if !sf.IsExported() {
 			return nil, schemaError(sf.Name + ": field is not writable")
@@ -196,11 +225,6 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 					return nil, schemaError(sf.Name + ": tags on flattened embedding unsupported")
 				}
 			}
-			custom := reflect.TypeFor[interface{ Validate(*validation.Context) }]()
-			if sf.Type.Implements(custom) || reflect.PointerTo(sf.Type).Implements(custom) {
-				return nil, schemaError(sf.Name + ": custom validator on flattened embedding unsupported")
-			}
-
 			children, e := prepareFields(sf.Type, o, seen, depth+1, count, false)
 			if e != nil {
 				return nil, e
@@ -316,7 +340,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 					return nil, schemaError(sf.Name + ": present conflicts with default")
 				}
 			}
-			if f.policy.accept == "json" {
+			if f.policy.Accept == "json" {
 				if !validJSONDefault(f.Default, o, depth+1) {
 					return nil, schemaError(sf.Name + ": invalid JSON default")
 				}

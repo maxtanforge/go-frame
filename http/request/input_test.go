@@ -356,3 +356,35 @@ func TestUnknownFieldOptions(t *testing.T) {
 	_, _, err = form.DecodeFormValues(map[string][]string{"id": {"1"}, "extra": {"2"}})
 	require.Error(t, err)
 }
+
+func TestOptionsWithDefaults(t *testing.T) {
+	base := request.Options{Source: request.Query, Location: time.UTC, MaxBytes: 100, MaxDepth: 4, MaxItems: 20, MaxFields: 6, RejectUnknown: true, Pagination: pagination.DefaultPolicy()}
+	require.Equal(t, base, request.Options{}.WithDefaults(base))
+	child := request.Options{Source: request.JSON, MaxItems: 3, IgnoreUnknown: true}.WithDefaults(base)
+	require.Equal(t, request.JSON, child.Source)
+	require.Equal(t, 3, child.MaxItems)
+	require.Equal(t, base.MaxBytes, child.MaxBytes)
+	require.True(t, child.IgnoreUnknown)
+	require.False(t, child.RejectUnknown)
+	require.True(t, base.RejectUnknown)
+	_, err := request.Prepare[struct{ N int }](request.Options{MaxBytes: -1}.WithDefaults(base))
+	require.ErrorIs(t, err, request.ErrSchema)
+}
+
+func TestRejectMisplacedPresenceWrapper(t *testing.T) {
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[optional.Field[string]](),
+		reflect.TypeFor[struct{ Name *optional.Field[string] }](),
+		reflect.TypeFor[struct{ Names []optional.Field[string] }](),
+		reflect.TypeFor[struct{ Names []*optional.Field[string] }](),
+		reflect.TypeFor[struct {
+			Name optional.Field[optional.Field[string]]
+		}](),
+		reflect.TypeFor[struct{ optional.Field[string] }](),
+	} {
+		_, err := request.PrepareType(typ, request.Options{Source: request.JSON}, false)
+		require.ErrorIs(t, err, request.ErrSchema, "%v", typ)
+	}
+	_, err := request.Prepare[struct{ Names optional.Field[[]string] }](request.Options{Source: request.JSON})
+	require.NoError(t, err)
+}

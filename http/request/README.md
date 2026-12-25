@@ -26,11 +26,13 @@ Prepare 检查声明并生成可并发复用的计划；每次 Decode 创建新 
 
 如果筛选参数拼错时需要报错，可设置 `request.Options{RejectUnknown: true}`。旧版 `IgnoreUnknown: true` 与现在的默认行为一致，同时设置两项会在注册时失败。路径参数始终精确匹配。上传文件字段按上传配置检查。
 
+`local.WithDefaults(base)` 返回一份配置副本，用 `base` 填充未指定的选项。分页策略、未知字段模式、输入规则选择函数分别整体继承。显式调用 `WithInput(nil)` 可单独清除继承的选择函数，字段自身的 `input` 标签仍然生效。显式的 `IgnoreUnknown` 可覆盖父组的严格模式，反之亦然。示例见[报表查询和导出](../../examples/http/validation/validation_test.go)。
+
 请求大小、深度、字段数量和 JSON 重复键检查仍覆盖整个请求。低层 `DecodeJSON` 和 `DecodeQuery` 保留原有严格行为。
 
 ## 名称、类型和边界
 
-默认外部名称为 snake_case：Current → current、UserID → user_id、HTTPCode → http_code。json 指定名称，query/path 可覆盖对应来源的名称；只接受最终名称，不兼容多个别名。json:"-" 排除字段，排除字段不得声明 d/v 或来源标签。匿名 struct 可以展平，名称冲突、不可写字段、递归 DTO、旧 validate/default 标签在准备阶段拒绝。
+默认外部名称为 snake_case：Current → current、UserID → user_id、HTTPCode → http_code。json 指定名称，query/path 可覆盖对应来源的名称；只接受最终名称，不兼容多个别名。json:"-" 排除字段，排除字段不得声明 d/v 或来源标签。匿名 struct 可以展平。实现 `Validate(*validation.Context)` 的子对象必须使用具名字段。名称冲突、不可写字段、递归 DTO、旧 validate/default 标签在准备阶段拒绝。
 
 Query/Path 支持平铺标量与指针，Query 还支持以重复键传入的标量切片。文本布尔仅 true/false，整数保持精度，浮点必须有限，不隐式 trim 或把空串改为零；时间点使用 Unix 毫秒。time.Duration 禁止隐式单位，使用带 _ms 的整数字段。Path 必须存在，不能声明 d，不重复解码路由器已解码的路径。
 
@@ -49,6 +51,8 @@ JSON 支持有界嵌套 struct、切片和 optional.Field，默认忽略未声�
 | optional.Field 未传 | Present=false，业务不调用 setter |
 | optional.Field null | 仅 nullable:"true" 允许；业务明确调用 Clear |
 | optional.Field 具体值 | Present=true，Null=false，业务调用 Set |
+
+`optional.Field[T]` 应直接用作具名字段，例如 `Name optional.Field[string]` 或 `Tags optional.Field[[]string]`。注册时拒绝将它用作根对象、匿名字段、指针或切片元素，避免将内部状态暴露为请求字段。
 
 d 只支持标量及其指针，不支持切片、复杂对象或 optional.Field；不能与 present 同用。PATCH 不从 Ent nullable 或 Immutable 推导接口可写性。示例见 [Ent 商品](../../examples/database/ent/README.md)。
 

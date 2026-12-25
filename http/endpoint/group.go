@@ -118,15 +118,23 @@ func (g *Group) Labels(labels router.Labels) *Group {
 	return g
 }
 
-// Binding configures validation and decoding for subsequent routes.
+// Binding overrides supplied options for subsequent routes. Unset limits and
+// validation settings inherit from the group. Messages override individual keys.
 func (g *Group) Binding(o binding.Options) *Group {
 	if o.MapError != nil || o.PathParams != nil {
 		g.invalidate(errors.New("endpoint: paths come from chi and errors from router.Options.Errors"))
 	}
-	if o.Limits.Pagination == (pagination.Policy{}) {
-		o.Limits.Pagination = g.options.Limits.Pagination
-	}
+	o.Limits = o.Limits.WithDefaults(g.options.Limits)
+	o.Validation = o.Validation.WithDefaults(g.options.Validation)
 	g.options = o
+	return g
+}
+
+// RejectUnknown rejects undeclared query, JSON and form keys without changing
+// other binding settings. Use With().RejectUnknown() for a single method.
+func (g *Group) RejectUnknown() *Group {
+	g.options.Limits.IgnoreUnknown = false
+	g.options.Limits.RejectUnknown = true
 	return g
 }
 
