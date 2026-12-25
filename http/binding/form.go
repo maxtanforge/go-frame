@@ -38,8 +38,7 @@ func PrepareMultipart[T any](options ...MultipartOptions) (*MultipartDecoder[T],
 	if err := o.Upload.Validate(); err != nil {
 		return nil, err
 	}
-	o.Upload.FileFields = append([]string(nil), o.Upload.FileFields...)
-	o.Upload.AllowedMediaTypes = append([]string(nil), o.Upload.AllowedMediaTypes...)
+	o.Upload = o.Upload.Clone()
 	d, err := newDecoder[T](request.Form, o.Fields)
 	if err != nil {
 		return nil, err

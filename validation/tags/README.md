@@ -32,3 +32,19 @@ Prepare 在注册时检查类型、规则名、参数与适用类型，返回不
 Options 还可设置 MaxWork（默认 65536）、MaxCustomIssues（4096）、MaxDepth（16）、MaxFields（64）、MaxRules（每字段 32）。零值选择默认值，负值为声明错误。执行前按展开后的实际对象/数组计算工作量，超出 MaxWork 或自定义 Add 预算返回 validation.ErrLimit（tags.ErrLimit 为同一错误）；它是输入限制，也匹配 ErrInvalid，不是声明错误 ErrSchema。超限不返回部分结果。Prepared.Collect 分开返回字段规则和自定义错误，供组合层维持字段/规则顺序与自定义追加顺序；普通业务使用 Validate 即可。
 
 oneof 的数字候选必须适合目标字段位宽，例如 int8 的候选值不能包含 300。自定义校验使用对应作用域的 Go 字段名，未知字段按 schema 错误处理。
+
+## 绑定阶段的字段消息
+
+`binding.ValidateDecoded` 调用 `Prepared.BindingIssues`，按已编译的 `Messages` 覆盖绑定问题的公开消息。使用完整 Go 字段路径，嵌入分页对应 `Input.Current.gte`、`Input.Size.gte`、`Input.Size.lte`、`Input.Current.offset`，格式问题使用 `Input.Size.type`。路径找不到或不能唯一对应时保留原消息。返回副本保留原始问题代码、顺序和协议字段路径。
+
+## 共用字段的必填范围
+
+在匿名嵌入的值结构体上声明 `present:"Name,Enabled"`，会为选定的直接 `optional.Field` 增加 `v:"present"` 检查。填写导出 Go 字段名，未知、重复、已声明 present 或非可选字段在启动时拒绝。用于 JSON DTO。`required` 在三态字段有值时检查非零，布尔字段要允许 false 时只用 present。
+
+字段缺失使用 `ReportFields.Name.present`，非空校验用 `ReportFields.Name.required`，格式转换用 `ReportFields.Rank.type`。路径加 JSON 正文的编辑 DTO 使用 `Body.Rank.type`。默认消息结合 label 和规则生成，HTTP 400 的 `message` 返回首条安全提示。参见[完整断言](../../examples/portal/write_test.go)。
+
+## 提示优先级
+
+字段通过 `msg:"请指定启用状态"` 配置通用提示。校验与绑定的消息先查 `Options.Messages` 中的精确规则键，再查将下标替换成 `[]` 的通用键，随后采用字段 msg，最后使用默认消息。比如 `Rows[1].Rank.type` 优先于 `Rows[].Rank.type`。拒绝 null 时先查 nullable 消息。提示仅使用开发者声明的静态文本，不能含控制字符，长度不超过 1024 字节。
+
+`DefaultInputs` 供解码器传入已编译的默认值输入策略，按 Go 字段路径索引，例如 `Body.Rows[].Date`。显式 input 标签优先。这样 `WithInput` 选择的日期格式与校验器使用同一套声明。

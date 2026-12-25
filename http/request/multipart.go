@@ -4,13 +4,26 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
+
+// FileLimits restricts one allowed file field. A zero Max uses the total limit.
+type FileLimits struct {
+	// MaxBytes applies to each individual file. Zero inherits MaxFileBytes.
+	MaxBytes          int64    `json:"max_bytes,omitempty"`
+	AllowedMediaTypes []string `json:"allowed_media_types,omitempty"`
+	// AllowEmpty accepts named zero-byte files for this configured field.
+	AllowEmpty bool `json:"allow_empty,omitempty"`
+	Min        int  `json:"min,omitempty"`
+	Max        int  `json:"max,omitempty"`
+}
 
 // MultipartOptions bounds the complete request and each streamed part. Files
 // require explicit field names. AllowedMediaTypes checks declarations only;
@@ -19,6 +32,19 @@ type MultipartOptions struct {
 	MaxBytes, MaxFileBytes, MaxFieldBytes int64
 	MaxFiles, MaxFields, MaxParts         int
 	FileFields, AllowedMediaTypes         []string
+	FileLimits                            map[string]FileLimits
+}
+
+// Clone returns independent upload policies for registering handlers.
+func (o MultipartOptions) Clone() MultipartOptions {
+	o.FileFields = slices.Clone(o.FileFields)
+	o.AllowedMediaTypes = slices.Clone(o.AllowedMediaTypes)
+	o.FileLimits = maps.Clone(o.FileLimits)
+	for key, limit := range o.FileLimits {
+		limit.AllowedMediaTypes = slices.Clone(limit.AllowedMediaTypes)
+		o.FileLimits[key] = limit
+	}
+	return o
 }
 
 // Upload is one streamed file handed to the callback.
@@ -62,13 +88,35 @@ func (o MultipartOptions) normalized() (MultipartOptions, error) {
 		}
 		seen[name] = true
 	}
-	for _, value := range o.AllowedMediaTypes {
-		media, params, e := mime.ParseMediaType(value)
-		if e != nil || len(params) > 0 || media != value || strings.Contains(value, "*") {
+	remaining := min(o.MaxFiles, o.MaxParts)
+	for name, count := range o.FileLimits {
+		if !seen[name] || count.Min < 0 || count.Min > remaining || count.Max < 0 || count.Max > o.MaxFiles || (count.Max > 0 && count.Max < count.Min) {
 			return o, ErrSchema
 		}
+		if count.MaxBytes < 0 || count.MaxBytes > o.MaxFileBytes || !validTypes(count.AllowedMediaTypes) {
+			return o, ErrSchema
+		}
+		for _, media := range count.AllowedMediaTypes {
+			if len(o.AllowedMediaTypes) > 0 && !slices.Contains(o.AllowedMediaTypes, media) {
+				return o, ErrSchema
+			}
+		}
+		remaining -= count.Min
+	}
+	if !validTypes(o.AllowedMediaTypes) {
+		return o, ErrSchema
 	}
 	return o, nil
+}
+
+func validTypes(types []string) bool {
+	for _, value := range types {
+		media, params, e := mime.ParseMediaType(value)
+		if e != nil || len(params) > 0 || media != value || strings.Contains(value, "*") || !strings.Contains(value, "/") {
+			return false
+		}
+	}
+	return true
 }
 
 // Validate checks options before accepting requests. Zero limits use defaults.
@@ -129,9 +177,9 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 	if err != nil {
 		return nil, inputFailure(400)
 	}
-	allowed := map[string]bool{}
+	counts := map[string]int{}
 	for _, name := range o.FileFields {
-		allowed[name] = true
+		counts[name] = 0
 	}
 	types := map[string]bool{}
 	for _, name := range o.AllowedMediaTypes {
@@ -164,8 +212,21 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 		if e != nil || disposition != "form-data" || name == "" || len(name) > 512 || part.Header.Get("Content-Transfer-Encoding") != "" {
 			return nil, inputFailure(400)
 		}
-		_, isFile := params["filename"]
-		if !isFile {
+		filename, isFile := params["filename"]
+		if isFile && filename == "" {
+			// Browsers send this placeholder when the picker has no selection.
+			// Never count it, stage it, or silently discard a nonempty file.
+			if _, ok := counts[name]; !ok {
+				return nil, inputFailure(400)
+			}
+			n, err := io.Copy(io.Discard, io.LimitReader(part, 1))
+			if err != nil {
+				return nil, bodyFailure(err)
+			}
+			if n != 0 {
+				return nil, inputFailure(400)
+			}
+		} else if !isFile {
 			fields++
 			if fields > o.MaxFields {
 				return nil, inputFailure(413)
@@ -186,8 +247,12 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 			if files > o.MaxFiles {
 				return nil, inputFailure(413)
 			}
-			if !allowed[name] || onFile == nil {
+			if _, ok := counts[name]; !ok || onFile == nil {
 				return nil, inputFailure(400)
+			}
+			counts[name]++
+			if limit := o.FileLimits[name].Max; limit > 0 && counts[name] > limit {
+				return nil, inputFailure(413)
 			}
 			contentType := part.Header.Get("Content-Type")
 			if contentType == "" {
@@ -197,11 +262,16 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 			if e != nil {
 				return nil, inputFailure(400)
 			}
-			if len(types) > 0 && !types[media] {
+			limit, configured := o.FileLimits[name]
+			if len(types) > 0 && !types[media] || len(limit.AllowedMediaTypes) > 0 && !slices.Contains(limit.AllowedMediaTypes, media) {
 				return nil, inputFailure(415)
 			}
 			stream := &uploadReader{ctx: r.Context(), src: part}
-			limited := &io.LimitedReader{R: stream, N: o.MaxFileBytes + 1}
+			maxBytes := o.MaxFileBytes
+			if limit.MaxBytes > 0 {
+				maxBytes = limit.MaxBytes
+			}
+			limited := &io.LimitedReader{R: stream, N: maxBytes + 1}
 			e = onFile(r.Context(), Upload{Field: name, Filename: part.FileName(), MediaType: media, Reader: limited})
 			if stream.err != nil {
 				return nil, bodyFailure(stream.err)
@@ -223,6 +293,9 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 			if limited.N == 0 {
 				return nil, inputFailure(413)
 			}
+			if configured && !limit.AllowEmpty && limited.N == maxBytes+1 {
+				return nil, inputFailure(400)
+			}
 		}
 		if e = part.Close(); e != nil {
 			return nil, bodyFailure(e)
@@ -234,6 +307,11 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 	}
 	if err = r.Context().Err(); err != nil {
 		return nil, err
+	}
+	for name, limit := range o.FileLimits {
+		if counts[name] < limit.Min {
+			return nil, inputFailure(400)
+		}
 	}
 	return values, nil
 }

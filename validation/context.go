@@ -56,6 +56,18 @@ func (c *Context) lookup(field string) FieldState {
 // Present reports whether the request supplied the field.
 func (c *Context) Present(field string) bool { return c.lookup(field).Present }
 
+// AnyPresent reports whether any listed Go field was supplied after input
+// normalization. Null and zero values count. Unknown fields invalidate the schema.
+func (c *Context) AnyPresent(fields ...string) bool {
+	found := false
+	for _, field := range fields {
+		if c.Present(field) {
+			found = true
+		}
+	}
+	return found
+}
+
 // Null reports whether the field arrived as an explicit null.
 func (c *Context) Null(field string) bool { return c.lookup(field).Null }
 

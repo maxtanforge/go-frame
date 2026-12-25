@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"unicode/utf8"
 
 	"github.com/maxtanforge/go-frame/validation"
 )
@@ -49,32 +50,46 @@ func bodyFailure(err error) error {
 // It never reads URL query values or interprets nested key notation.
 func (p *Prepared[T]) DecodeFormValues(values url.Values) (T, map[string]validation.FieldState, error) {
 	var out T
+	states, err := p.DecodeFormValuesInto(values, &out)
+	return out, states, err
+}
+
+// DecodeFormValuesInto binds bounded multipart fields to a fresh DTO or to
+// a DTO whose path fields were already decoded by a separate schema.
+func (p *Schema) DecodeFormValuesInto(values url.Values, out any) (map[string]validation.FieldState, error) {
 	states := map[string]validation.FieldState{}
-	if p.options.Source != Form {
-		return out, states, ErrSchema
+	v := reflect.ValueOf(out)
+	if p == nil || p.options.Source != Form || v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Type() != p.typ {
+		return states, ErrSchema
 	}
 	data := make(map[string]any, len(values))
 	var size int64
 	if len(values) > p.options.MaxFields {
-		return out, states, inputFailure(413)
+		return states, inputFailure(413)
 	}
 	for k, items := range values {
 		if len(items) > p.options.MaxItems {
-			return out, states, inputFailure(413)
+			return states, inputFailure(413)
+		}
+		if !utf8.ValidString(k) {
+			return states, inputFailure(400)
 		}
 		size += int64(len(k))
 		for _, v := range items {
+			if !utf8.ValidString(v) {
+				return states, inputFailure(400)
+			}
 			size += int64(len(v))
 		}
 		if size > p.options.MaxBytes {
-			return out, states, inputFailure(413)
+			return states, inputFailure(413)
 		}
 		data[k] = items
 	}
 	issues := []validation.Issue{}
-	bindPreparedObject(reflect.ValueOf(&out).Elem(), p.fields, data, "", nil, states, &issues, p.options)
+	bindPreparedObject(v.Elem(), p.fields, data, "", nil, states, &issues, p.options)
 	if len(issues) > 0 {
-		return out, states, validation.NewErrors(issues...)
+		return states, validation.NewErrors(p.OrderIssues(issues)...)
 	}
-	return out, states, nil
+	return states, nil
 }

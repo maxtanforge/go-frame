@@ -17,6 +17,15 @@ type Field[T any] struct {
 	Value   T
 }
 
+// ValueOr returns fallback only for an omitted field. An explicit null
+// retains the decoded zero value. Check Null separately when clearing data.
+func (f Field[T]) ValueOr(fallback T) T {
+	if !f.Present {
+		return fallback
+	}
+	return f.Value
+}
+
 // MarshalJSON rejects use of request presence fields in a response. Map the
 // field to an explicit response value instead; input values are never disclosed.
 func (Field[T]) MarshalJSON() ([]byte, error) {

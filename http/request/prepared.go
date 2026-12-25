@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/maxtanforge/go-frame/validation"
 )
@@ -25,6 +26,7 @@ const (
 
 // Options sets preparation limits. Zero selects the documented defaults.
 type Options struct {
+	input                         *fieldRules
 	Pagination                    pagination.Policy
 	Source                        Source
 	IgnoreUnknown                 bool
@@ -36,20 +38,22 @@ type Options struct {
 // Field is a read-only snapshot of one field's compiled input declaration.
 // Children describe relative struct fields, including slice element structs.
 type Field struct {
-	GoPath       string
-	Path         validation.Path
-	Type         reflect.Type
-	Rules, Label string
-	Nullable     bool
-	Children     []Field
-	Index        []int
-	Optional     bool
-	Default      string
-	HasDefault   bool
-	stringJSON   bool
-	Input        string
-	policy       inputPolicy
-	pageSize     bool
+	GoPath        string
+	Path          validation.Path
+	Type          reflect.Type
+	Rules, Label  string
+	Nullable      bool
+	Children      []Field
+	Index         []int
+	Optional      bool
+	Default       string
+	HasDefault    bool
+	StringEncoded bool `json:"-"` // The JSON field uses the ,string option.
+	Input         string
+	policy        inputPolicy
+	pageSize      bool
+	pageCurrent   bool
+	rule          InputRule
 }
 
 // Prepared is an immutable decoder safe for concurrent requests.
@@ -65,12 +69,9 @@ type Schema struct {
 var preparedTime = reflect.TypeFor[time.Time]()
 var preparedDuration = reflect.TypeFor[time.Duration]()
 
-func optionalType(t reflect.Type) bool {
-	return t.PkgPath() == "github.com/maxtanforge/go-frame/optional" && strings.HasPrefix(t.Name(), "Field[")
-}
 func inputType(t reflect.Type) reflect.Type {
-	if optionalType(t) {
-		t = t.Field(2).Type
+	if dtofields.Optional(t) {
+		t = t.Field(dtofields.ValueIndex).Type
 	}
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -127,6 +128,8 @@ func PrepareType(t reflect.Type, o Options, splitPath bool) (*Schema, error) {
 	if e != nil {
 		return nil, e
 	}
+	// Only retain compiled rules, never the selector or its captured state.
+	o.input = nil
 	return &Schema{t, o, fs}, nil
 }
 func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth int, count *int, splitPath bool) ([]Field, error) {
@@ -139,6 +142,13 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 	names := map[string]bool{}
 	for i := 0; i < t.NumField(); i++ {
 		sf := t.Field(i)
+		presence, err := dtofields.Presence(sf)
+		if err != nil {
+			return nil, schemaError(err.Error())
+		}
+		if presence != nil && o.Source != JSON && !(splitPath && o.Source == Path) {
+			return nil, schemaError(sf.Name + ": present requires JSON")
+		}
 		if sf.Anonymous && sf.Type == reflect.TypeFor[RouteMeta]() {
 			continue
 		}
@@ -190,6 +200,9 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 				return nil, e
 			}
 			for _, c := range children {
+				if presence[c.GoPath] {
+					c.Rules = strings.TrimSuffix("present,"+c.Rules, ",")
+				}
 				c.Index = append([]int{i}, c.Index...)
 				c.GoPath = sf.Name + "." + c.GoPath
 				n := c.Path[0].(string)
@@ -218,7 +231,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 			return nil, schemaError(sf.Name + ": invalid or duplicate name")
 		}
 		names[name] = true
-		f := Field{GoPath: sf.Name, Path: validation.Path{name}, Type: sf.Type, Rules: sf.Tag.Get("v"), Label: sf.Tag.Get("label"), Index: []int{i}, Optional: optionalType(sf.Type)}
+		f := Field{GoPath: sf.Name, Path: validation.Path{name}, Type: sf.Type, Rules: sf.Tag.Get("v"), Label: sf.Tag.Get("label"), Index: []int{i}, Optional: dtofields.Optional(sf.Type)}
 		if f.Label == "" {
 			f.Label = name
 		}
@@ -228,6 +241,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 		f.Default, f.HasDefault = sf.Tag.Lookup("d")
 		if t == reflect.TypeFor[pagination.Input]() {
 			f.Default, f.HasDefault = "1", true
+			f.pageCurrent = sf.Name == "Current"
 			if sf.Name == "Size" {
 				f.pageSize = true
 				f.Default = strconv.FormatInt(o.Pagination.DefaultSize, 10)
@@ -242,7 +256,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 		}
 		for _, j := range jt[1:] {
 			if j == "string" {
-				f.stringJSON = true
+				f.StringEncoded = true
 			} else if j != "omitempty" && j != "omitzero" && j != "" {
 				return nil, schemaError(sf.Name + ": unsupported JSON option")
 			}
@@ -281,7 +295,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 		} else if !scalarType(typ) {
 			return nil, schemaError(sf.Name + ": unsupported type")
 		}
-		if f.stringJSON && (!scalarType(inputType(sf.Type)) || inputType(sf.Type) == preparedTime) {
+		if f.StringEncoded && (!scalarType(inputType(sf.Type)) || inputType(sf.Type) == preparedTime) {
 			return nil, schemaError(sf.Name + ": string option requires scalar")
 		}
 		if err := f.compileInput(sf, o); err != nil {
@@ -294,6 +308,11 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 			for _, r := range strings.Split(f.Rules, ",") {
 				if r == "present" {
 					return nil, schemaError(sf.Name + ": present conflicts with default")
+				}
+			}
+			if f.policy.accept == "json" {
+				if !validJSONDefault(f.Default, o, depth+1) {
+					return nil, schemaError(sf.Name + ": invalid JSON default")
 				}
 			}
 			v := reflect.New(sf.Type).Elem()
@@ -327,6 +346,35 @@ func snakeName(s string) string {
 	return b.String()
 }
 
+// DefaultInputs returns effective input tags for defaulted fields, keyed by
+// Go path. A wrapper such as Body can supply its field name as prefix.
+func (p *Schema) DefaultInputs(prefix string) map[string]string {
+	var out map[string]string
+	var collect func([]Field, string)
+	collect = func(fields []Field, parent string) {
+		for _, f := range fields {
+			if !f.HasDefault && len(f.Children) == 0 {
+				continue
+			}
+			key := joinGo(parent, f.GoPath)
+			if f.HasDefault && f.Input != "" {
+				if out == nil {
+					out = make(map[string]string)
+				}
+				out[key] = f.Input
+			}
+			if len(f.Children) > 0 {
+				if f.WireType().Kind() == reflect.Slice {
+					key += "[]"
+				}
+				collect(f.Children, key)
+			}
+		}
+	}
+	collect(p.fields, prefix)
+	return out
+}
+
 // Fields returns a recursively independent metadata snapshot.
 func (p *Schema) Fields() []Field { return copyFields(p.fields) }
 func copyFields(fs []Field) []Field {
@@ -335,6 +383,7 @@ func copyFields(fs []Field) []Field {
 		out[i].Path = append(validation.Path{}, fs[i].Path...)
 		out[i].Index = append([]int{}, fs[i].Index...)
 		out[i].Children = copyFields(fs[i].Children)
+		out[i].rule = InputRule{}
 	}
 	return out
 }
@@ -355,7 +404,7 @@ func hasPagination(fields []Field) bool {
 // WireType returns the input type after unwrapping optional fields and JSON strings.
 // Per-field conversions and nullability are represented separately.
 func (f Field) WireType() reflect.Type {
-	if f.stringJSON {
+	if f.StringEncoded {
 		return reflect.TypeFor[string]()
 	}
 	return inputType(f.Type)

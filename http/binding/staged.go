@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 
 	"github.com/maxtanforge/go-frame/http/request"
@@ -28,6 +29,26 @@ func WithStagedFiles[T, R any](w http.ResponseWriter, r *http.Request, d *Multip
 	if d == nil || d.fields == nil || dir == "" || save == nil {
 		return result, validation.ErrSchema
 	}
+	return WithStagedForm(w, r, dir, d.upload, func(ctx context.Context, values url.Values, files []StagedFile) (R, error) {
+		in, states, err := d.fields.input.DecodeFormValues(values)
+		out, err := d.fields.validate(ctx, in, states, err)
+		if err != nil {
+			return result, err
+		}
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		return save(ctx, out, files)
+	})
+}
+
+// WithStagedForm stages a complete multipart request for a custom decoder.
+// The callback must validate the raw form fields before committing any work.
+// Files are removed on every exit. Prefer WithStagedFiles for a typed DTO.
+func WithStagedForm[R any](w http.ResponseWriter, r *http.Request, dir string, opts request.MultipartOptions, fn func(context.Context, url.Values, []StagedFile) (R, error)) (result R, err error) {
+	if dir == "" || fn == nil {
+		return result, validation.ErrSchema
+	}
 	var staged []StagedFile
 	// Keep cleanup independent of the slice handed to application code.
 	var paths []string
@@ -38,7 +59,7 @@ func WithStagedFiles[T, R any](w http.ResponseWriter, r *http.Request, d *Multip
 			}
 		}
 	}()
-	input, err := d.Decode(w, r, func(ctx context.Context, u request.Upload) (copyErr error) {
+	values, err := request.StreamMultipart(w, r, func(ctx context.Context, u request.Upload) (copyErr error) {
 		if e := ctx.Err(); e != nil {
 			return e
 		}
@@ -54,12 +75,12 @@ func WithStagedFiles[T, R any](w http.ResponseWriter, r *http.Request, d *Multip
 		}
 		staged = append(staged, StagedFile{Path: f.Name(), Size: n, Field: u.Field, Filename: u.Filename, MediaType: u.MediaType})
 		return nil
-	})
+	}, opts)
 	if err != nil {
 		return result, err
 	}
 	if err = r.Context().Err(); err != nil {
 		return result, err
 	}
-	return save(r.Context(), input, staged)
+	return fn(r.Context(), values, staged)
 }

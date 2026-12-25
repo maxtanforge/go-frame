@@ -47,7 +47,7 @@ JSONWithPath 使用独立 Path/Body DTO，先解析路径再解析 JSON，不建
 
 当前路由由应用显式注册，binding 不扫描控制器、方法或 Meta。返回的 handler 可直接放入 router.Route.Handler；认证公开名单、操作日志和权限策略继续由路由/服务层管理。DTO 不会自动映射到 Ent Set/Clear，不自动开放系统字段。普通入口通过 Route.Bind/Collect 保留 handler 构造错误，由 bootstrap 汇总声明；框架不提供控制器扫描或接口 Meta DSL。
 
-普通业务入口的完整有类型回调、路由表和规范 ID 适配见[业务接入示例](../../docs/business-integration.md#普通业务入口有类型的处理函数与显式路由)。binding 已执行字段校验，回调不再重复 Validate；Service 仍需保护权限和非 HTTP 调用的业务不变量。
+已有显式路由的完整有类型回调、路由表和规范 ID 适配见[业务接入示例](../../docs/business-integration.md#已有显式路由的接入方式)。binding 已执行字段校验，回调不再重复 Validate；Service 仍需保护权限和非 HTTP 调用的业务不变量。
 
 PathWithQuery[P,Q,R] 组合独立 Path/Query DTO，注册时预编译两套声明，先处理路径再处理查询。可收集的问题按路径、查询顺序合并；硬错误停止后续解析，只有全部通过才执行回调。两个来源的默认值和输入状态独立，每个请求使用新 DTO。用法见 [frame 消费示例](../../examples/transactions/README.md)。JSONWithPath 会先完成输入处理再调用业务函数；需要在正文失败前设置父资源审计信息的入口仍保留显式适配。
 
@@ -88,3 +88,9 @@ if err != nil { return err }
 `binding.WithStagedFiles(w, r, decoder, privateDir, save)` 使用 PrepareMultipart 编译的规则。按流写入应用提供的私有目录，完整请求与 DTO 通过校验后才调用 save。`StagedFile` 的 Path 由服务端生成，Filename 和 MediaType 来自客户端，不可直接用于目标路径或信任判定。
 
 save 在返回前完成内容检查与持久化。所有临时文件在调用结束时清理，包含读取异常、超限、取消和 panic 路径。清理失败与原错误合并。持久化成功后的清理错误不能视为业务未提交。对象存储等自定义适配可以继续使用 `MultipartDecoder.Decode`。见[上传示例](../../examples/protocols/upload.go)。
+
+`Options.Limits` 接受 [request.Options.WithInput](../request/README.md#为一组接口配置输入规则) 生成的配置。静态绑定和声明式路由使用相同的字段选择规则。请求体只解析一次，字段校验读取转换后的值。
+
+[声明式上传](../endpoint/README.md#文件上传) 使用 `Group.WithMultipart`。自定义协议适配器可用 `WithStagedForm` 取得已限制大小的 `url.Values` 和暂存文件，在回调内自行校验后提交。动态表单可调用 `Schema.DecodeFormValuesInto`，再执行字段和跨字段校验。示例见[表单诊断](../../examples/protocols/upload_test.go)。
+
+`PrepareMultipart` 在注册时复制 `Upload.FileLimits`。按字段配置的文件下限会在完整读取后检查，文件超额时提前终止。路径和正文的格式问题均可通过 `tags.Options.Messages` 自定义，参见[新增和编辑](../endpoint/README.md#新增和编辑共用字段)。

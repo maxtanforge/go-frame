@@ -24,7 +24,7 @@ Prepare 检查声明并生成可并发复用的计划；每次 Decode 创建新 
 
 Query/Path 支持平铺标量与指针，Query 还支持以重复键传入的标量切片。文本布尔仅 true/false，整数保持精度，浮点必须有限，不隐式 trim 或把空串改为零；时间点使用 Unix 毫秒。time.Duration 禁止隐式单位，使用带 _ms 的整数字段。Path 必须存在，不能声明 d，不重复解码路由器已解码的路径。
 
-JSON 支持有界嵌套 struct、切片和 optional.Field，拒绝未知字段、重复对象键、多段 JSON 与错误类型。数值不默认接受字符串，确需字符串 ID 时显式使用 json:",string"。嵌套对象未出现时，不凭空创建对象以填入其子字段默认值。
+JSON 支持有界嵌套 struct、切片和 optional.Field，拒绝未知字段、重复对象键、多段 JSON 与错误类型。数值不默认接受字符串，确需字符串 ID 时显式使用 `json:",string"`。`Field.StringEncoded` 标记该选项，数值校验仍作用于解码后的值。嵌套对象未出现时，不凭空创建对象以填入其子字段默认值。
 
 默认 JSON 1 MiB、Query/Path 4096 字节，整份 JSON 最多 16,384 个值节点（包括根值、对象和数组），最大深度 16、集合元素 1000、声明字段 64；Options 的零值选择默认值，负值拒绝。解析/转换错误为 400，大小或结构资源超限为 413，JSON 媒体类型错误为 415。声明错误为 ErrSchema，运行时按 500 处理。取消/超时保留原有语义。
 
@@ -75,6 +75,7 @@ ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 J
 | `input:"trim,empty=omit"` | 去首尾空白后将空串按缺失处理，允许 d 缺省。empty=reject 拒绝空串。不声明时字符串原样保留 |
 | `input:"null=omit"` | JSON null 按省略处理，null=reject 显式拒绝。需要 PATCH 清空语义时使用 optional.Field 和 nullable，不叠加 null 策略 |
 | `input:"accept=string"` | 数字字段额外接受十进制文本，按目标类型检查范围。整数拒绝小数和指数文本 |
+| `input:"accept=json"` | 将单个 JSON 值编码到字符串，保留数字文本。对象、数组、布尔值和带引号的字符串均可用 |
 | `input:"accept=integer"` | 字符串额外接收整数。accept=number 保留小数与指数的 JSON 原文，不经过 float64 |
 | `input:"time=date"` | time.Time 按日期解析，另支持 datetime、rfc3339。无偏移的值使用 Options.Location，未提供则使用 UTC |
 
@@ -83,6 +84,23 @@ ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 J
 `input:"time=date,accept=millis"` 还允许 JSON 整数毫秒。先转换到指定时区，再取当天零点。datetime 和 rfc3339 配合 accept=millis 时保留时刻。字符串形式的毫秒值、浮点数和指数形式均拒绝。
 
 仅在需要兼容的 DTO 上开启 `Options.IgnoreUnknown`。路径不接受这些转换。校验使用规范化结果，过滤后的字段在状态中标记 Omitted，过滤的 null 同时标记 RawNull。
+
+### 在 DTO 上声明转换和默认值
+
+```go
+type CreateInput struct {
+    Rank  int      `json:"rank" label:"排序" input:"trim,empty=omit,null=omit,accept=string" d:"10" v:"gte=0"`
+    Code  string   `json:"code" input:"accept=integer"`
+    Rates []string `json:"rates" input:"accept=number"`
+    IDs   []int64  `json:"ids" input:"trim,accept=string"`
+}
+```
+
+`rank` 传 `12` 或 `"12"` 得到 12，传 `0` 或 `"0"` 得到 0。缺失、空白或 null 按上面的策略取 10。`"12abc"`、整数溢出和非法类型会触发字段错误。`accept` 额外接受指定来源，字段自身的类型仍可用。原始数字转文字不经过浮点数，字符串 `"001"` 保持原样。
+
+切片字段显式配置 `accept=string`、`accept=integer` 或 `accept=number` 后逐元素转换，可配合 `trim`。`null=omit` 针对数组字段本身。元素失败保留下标，禁止 `empty=omit` 和 `empty=reject`。组级 `WithInput` 只选择标量。转换同样适用于嵌套结构和 `optional.Field`，详见[新增和编辑](../endpoint/README.md#新增和编辑共用字段)。
+
+`accept=json` 在结构检查后只重新编码指定子树，保留内部 null 和数字精度。字段自身的 null 遵循原可空策略，普通字符串可用 `null=omit`。不可同时配置 trim、empty 或自定义 Text。键顺序、转义和空白可能变化，验签请使用原始报文。编码后的字段也受 MaxBytes 限制。
 
 ## 分页输入
 
@@ -95,3 +113,29 @@ ID 字段声明为 `id.ID`（导入 `id`），例如 `ID id.ID`，即可统一 J
 ## 边界与选择
 
 multipart 的文本字段也要求有效 UTF-8。毫秒时间限定在公元 1 到 9999 年。具体字段错误排在无路径的未知参数提示之前。低层 DecodeJSON 使用 encoding/json 的字段匹配规则，大小写不敏感。需要按声明名称精确匹配、默认值和校验规则时，优先使用 [DTO 路由组](../endpoint/README.md)。
+
+## 为一组接口配置输入规则
+
+`Options.WithInput` 返回一份配置副本。准备 DTO 时，每个没有显式 `input` 标签的合格标量调用一次选择函数，包括匿名嵌入的分页字段。路径、`id.ID`、JSON 的 `,string` 选项和容器不参与。显式标签完整覆盖组规则。默认严格解析，忽略未知键需另开 `IgnoreUnknown`。
+
+```go
+limits := request.Options{}.WithInput(func(src request.Source, f reflect.StructField) request.InputRule {
+    if src == request.JSON && f.Tag.Get("wire") == "reference" {
+        return request.InputRule{Input: "trim,accept=integer"}
+    }
+    return request.InputRule{}
+})
+g.Binding(binding.Options{Limits: limits})
+```
+
+`InputRule.Input` 复用字段标签语法，编译后进入接口描述。`First` 仅适用于 Query 和 Form，显式开启才允许重复键取首值。`Text` 可在内置转换后处理文本，返回新值、是否省略和错误。省略时保留 `Omitted`，随后按原规则应用默认值。错误统一映射为字段格式问题。回调应并发安全，不保存请求数据。自定义转换语义由应用补充到接口说明。
+
+原始输入仍受大小、深度、UTF-8 和 JSON 重复键检查。数字转换使用原始数字文本。不要在中间件中把整个请求解成通用对象再重新序列化。
+
+分页问题按 DTO 字段顺序返回。页码和数量下限使用 `min`，数量上限使用 `max`，偏移越界使用 `offset` 并指向 `current`。多个值同时无效时保留各字段的问题。
+
+多段上传的动态字段解码使用 [Schema.DecodeFormValuesInto](FORM.md)，声明式接口使用 [Group.WithMultipart](../endpoint/README.md#文件上传)。
+
+### 默认值校验
+
+`accept=json` 的 `d` 在注册时按 JSON 值检查，拒绝 null、重复键、尾随值和超限结构。默认值保留声明文本。组级时间格式也用于对应字段的默认值检查，显式标签优先。手工组合校验器时可将 `schema.DefaultInputs("")` 传给 `tags.Options.DefaultInputs`，路径和正文共用外层 DTO 时传入 `"Body"` 前缀。框架的 binding 和 endpoint 自动传递。另见[日期范围示例](../endpoint/README.md#日期和时间范围)与[上传字段限制](FORM.md#单个上传字段)。

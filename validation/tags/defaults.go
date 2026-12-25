@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"encoding/json"
 	"math"
 	"reflect"
 	"strconv"
@@ -11,13 +12,22 @@ import (
 	"github.com/maxtanforge/go-frame/validation"
 )
 
-func (p *Prepared) checkDefault(f reflect.StructField, s string, rules []rule) error {
+func (p *Prepared) checkDefault(f reflect.StructField, key, s string, rules []rule) error {
 	for _, r := range rules {
 		if r.name == "present" {
 			return validation.ErrSchema
 		}
 	}
-	v, err := defaultValue(f.Type, s, f.Tag.Get("input"))
+	input, explicit := f.Tag.Lookup("input")
+	if !explicit {
+		input = p.options.DefaultInputs[key]
+	}
+	for opt := range strings.SplitSeq(input, ",") {
+		if opt == "accept=json" && (!json.Valid([]byte(s)) || strings.TrimSpace(s) == "null") {
+			return validation.ErrSchema
+		}
+	}
+	v, err := defaultValue(f.Type, s, input)
 	if err != nil {
 		return err
 	}
@@ -35,11 +45,7 @@ func (p *Prepared) checkDefault(f reflect.StructField, s string, rules []rule) e
 			}
 			continue
 		}
-		tag := r.name
-		if r.param != "" {
-			tag += "=" + r.param
-		}
-		valid, err := p.evaluate(v.Interface(), tag)
+		valid, err := p.evaluate(v.Interface(), r.expression)
 		if err != nil || !valid {
 			return validation.ErrSchema
 		}

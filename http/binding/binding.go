@@ -104,6 +104,7 @@ func newDecoder[T any](source request.Source, options ...Options) (*decoder[T], 
 	if err != nil {
 		return nil, err
 	}
+	o.Validation.DefaultInputs = p.DefaultInputs("")
 	v, err := tags.Prepare(reflect.TypeFor[T](), o.Validation)
 	if err != nil {
 		return nil, err
@@ -135,7 +136,7 @@ func ValidateDecoded(ctx context.Context, out any, states map[string]validation.
 	}
 	issues := []validation.Issue{}
 	if bound != nil {
-		issues = append(issues, bound.Issues()...)
+		issues = rules.BindingIssues(bound, states)
 	}
 	fieldErr, customErr := rules.Collect(out, states)
 	if err := ctx.Err(); err != nil {

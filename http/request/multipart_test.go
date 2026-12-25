@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/maxtanforge/go-frame/http/httperror"
+	"github.com/stretchr/testify/require"
 )
 
 func uploadRequest(t *testing.T, content string) (*bytes.Buffer, string) {
@@ -179,5 +180,76 @@ func TestMultipartInvalidText(t *testing.T) {
 	r.Header.Set("Content-Type", m.FormDataContentType())
 	if _, err := StreamMultipart(httptest.NewRecorder(), r, nil); err == nil {
 		t.Fatal("accepted non-UTF8 field")
+	}
+}
+
+func TestFileFieldLimits(t *testing.T) {
+	const media = "application/octet-stream"
+	for _, tc := range []struct {
+		name, filename, body string
+		limit                FileLimits
+		status               int
+	}{
+		{"placeholder", "", "", FileLimits{Min: 1}, 400},
+		{"optional placeholder", "", "", FileLimits{}, 0},
+		{"missing filename", "", "x", FileLimits{AllowEmpty: true}, 400},
+		{"empty named", "x", "", FileLimits{Min: 1}, 400},
+		{"explicit empty", "x", "", FileLimits{AllowEmpty: true, Min: 1}, 0},
+		{"field size", "x", "123", FileLimits{MaxBytes: 2}, 413},
+		{"field MIME", "x", "12", FileLimits{AllowedMediaTypes: []string{"image/png"}}, 415},
+		{"exact size", "x", "12", FileLimits{MaxBytes: 2, AllowedMediaTypes: []string{media}}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			m := multipart.NewWriter(&buf)
+			part, err := m.CreateFormFile("file", tc.filename)
+			require.NoError(t, err)
+			_, err = io.WriteString(part, tc.body)
+			require.NoError(t, err)
+			require.NoError(t, m.Close())
+			r := httptest.NewRequest("POST", "/", &buf)
+			r.Header.Set("Content-Type", m.FormDataContentType())
+			opts := MultipartOptions{FileFields: []string{"file"}, FileLimits: map[string]FileLimits{"file": tc.limit}}
+			snapshot := opts.Clone()
+			clear(tc.limit.AllowedMediaTypes)
+			clear(opts.FileLimits)
+			_, err = StreamMultipart(httptest.NewRecorder(), r, func(context.Context, Upload) error {
+				require.NotEmpty(t, tc.filename)
+				return nil
+			}, snapshot)
+			if tc.status == 0 {
+				require.NoError(t, err)
+				return
+			}
+			var status *httperror.Error
+			require.ErrorAs(t, err, &status)
+			require.Equal(t, tc.status, status.Status)
+		})
+	}
+	for _, bad := range []FileLimits{{MaxBytes: 3}, {MaxBytes: -1}, {AllowedMediaTypes: []string{"image/png"}}, {AllowedMediaTypes: []string{"not-media"}}} {
+		require.ErrorIs(t, (MultipartOptions{FileFields: []string{"file"}, MaxFileBytes: 2, AllowedMediaTypes: []string{media}, FileLimits: map[string]FileLimits{"file": bad}}).Validate(), ErrSchema)
+	}
+}
+
+func BenchmarkStreamMultipart(b *testing.B) {
+	var buf bytes.Buffer
+	m := multipart.NewWriter(&buf)
+	part, err := m.CreateFormFile("file", "x.bin")
+	require.NoError(b, err)
+	_, err = part.Write(make([]byte, 4096))
+	require.NoError(b, err)
+	require.NoError(b, m.Close())
+	opts := MultipartOptions{FileFields: []string{"file"}, FileLimits: map[string]FileLimits{"file": {Min: 1, Max: 1, MaxBytes: 4096}}}
+	r := httptest.NewRequest("POST", "/", nil)
+	r.Header.Set("Content-Type", m.FormDataContentType())
+	w := httptest.NewRecorder()
+	read := func(_ context.Context, u Upload) error { _, e := io.Copy(io.Discard, u.Reader); return e }
+	b.ReportAllocs()
+	b.SetBytes(4096)
+	for b.Loop() {
+		r.Body = io.NopCloser(bytes.NewReader(buf.Bytes()))
+		if _, err := StreamMultipart(w, r, read, opts); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

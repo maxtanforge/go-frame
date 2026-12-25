@@ -1,13 +1,18 @@
 package request_test
 
 import (
+	"errors"
+	"io"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/optional"
+	"github.com/maxtanforge/go-frame/pagination"
+	"github.com/maxtanforge/go-frame/validation"
 	"github.com/stretchr/testify/require"
 )
 
@@ -123,4 +128,214 @@ func TestDateOrMilliseconds(t *testing.T) {
 			require.Error(t, e)
 		}
 	}
+}
+
+func TestPreparedGroupInput(t *testing.T) {
+	type query struct {
+		pagination.Input
+		Sort string `query:"sort" input:"trim"`
+	}
+	calls := 0
+	rule := func(src request.Source, _ reflect.StructField) request.InputRule {
+		calls++
+		require.Equal(t, request.Query, src)
+		return request.InputRule{Input: "trim,empty=omit", First: true, Text: func(s string) (string, bool, error) {
+			return strings.TrimSuffix(s, "px"), s == "auto", nil
+		}}
+	}
+	p, err := request.Prepare[query](request.Options{Source: request.Query}.WithInput(rule))
+	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+	v, states, err := p.Decode(httptest.NewRecorder(), httptest.NewRequest("GET", "/?current=3&current=8&size=+80px+&sort=+abcpx+", nil), nil)
+	require.NoError(t, err)
+	w, err := v.Window()
+	require.NoError(t, err)
+	require.EqualValues(t, 160, w.Offset())
+	require.Equal(t, "abcpx", v.Sort)
+	require.True(t, states["Input.Size"].Present)
+	v, states, err = p.Decode(httptest.NewRecorder(), httptest.NewRequest("GET", "/?current=auto&size=+", nil), nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, v.Current)
+	require.EqualValues(t, 20, v.Size)
+	require.True(t, states["Input.Current"].Omitted)
+	require.True(t, states["Input.Size"].Omitted)
+	require.Equal(t, 2, calls)
+	_, _, err = p.Decode(httptest.NewRecorder(), httptest.NewRequest("GET", "/?sort=x&sort=y", nil), nil)
+	require.Error(t, err)
+}
+
+func TestInputRulePreservesSourceChecks(t *testing.T) {
+	type payload struct {
+		Code string `json:"code"`
+	}
+	calls := 0
+	rule := func(_ request.Source, _ reflect.StructField) request.InputRule {
+		return request.InputRule{Input: "accept=number,null=omit", Text: func(s string) (string, bool, error) {
+			calls++
+			if s == "bad" {
+				return "", false, errors.New("private")
+			}
+			return s, false, nil
+		}}
+	}
+	p, err := request.Prepare[payload](request.Options{Source: request.JSON, MaxBytes: 40}.WithInput(rule))
+	require.NoError(t, err)
+	decode := func(body string) (payload, error) {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		v, _, err := p.Decode(httptest.NewRecorder(), r, nil)
+		return v, err
+	}
+	for _, body := range []string{`{"code":"a","code":"b"}`, `{"code":"` + strings.Repeat("a", 45) + `"}`} {
+		_, err := decode(body)
+		require.Error(t, err)
+	}
+	require.Zero(t, calls)
+	v, err := decode(`{"code":9007199254740993}`)
+	require.NoError(t, err)
+	require.Equal(t, "9007199254740993", v.Code)
+	_, err = decode(`{"code":"bad"}`)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "private")
+	path, err := request.Prepare[payload](request.Options{Source: request.Path}.WithInput(rule))
+	require.NoError(t, err)
+	v, _, err = path.Decode(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), map[string]string{"code": "bad"})
+	require.NoError(t, err)
+	require.Equal(t, "bad", v.Code)
+}
+
+func TestPaginationIssueOrderAndCodes(t *testing.T) {
+	type query struct{ pagination.Input }
+	p, err := request.Prepare[query](request.Options{Source: request.Query})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		query string
+		codes []string
+	}{
+		{"current=0&size=3000", []string{"min", "max"}},
+		{"current=0&size=bad", []string{"min", "type"}},
+		{"current=bad&size=0", []string{"type", "min"}},
+		{"current=9223372036854775807", []string{"offset"}},
+	} {
+		_, states, err := p.Decode(httptest.NewRecorder(), httptest.NewRequest("GET", "/?"+tc.query, nil), nil)
+		var es *validation.Errors
+		require.ErrorAs(t, err, &es)
+		issues := es.Issues()
+		require.Len(t, issues, len(tc.codes))
+		for i, code := range tc.codes {
+			require.Equal(t, code, issues[i].Code)
+		}
+		require.Equal(t, validation.Path{"current"}, issues[0].Path)
+		require.True(t, states["Input.Current"].Invalid)
+	}
+}
+
+func TestInputRuleInvalidDefaultsFailBeforeServing(t *testing.T) {
+	type dto struct{ Name string }
+	for _, rule := range []request.InputRule{{First: true}, {Input: "accept=string"}, {Input: "typo"}} {
+		opts := request.Options{Source: request.JSON}.WithInput(func(request.Source, reflect.StructField) request.InputRule { return rule })
+		_, err := request.Prepare[dto](opts)
+		require.ErrorIs(t, err, request.ErrSchema)
+		_, err = request.Prepare[dto](opts.WithInput(nil))
+		require.NoError(t, err)
+	}
+}
+
+func TestJSONSubtree(t *testing.T) {
+	type row struct {
+		Value string `json:"value" input:"accept=json,null=omit"`
+	}
+	type payload struct {
+		Rows []row `json:"rows"`
+	}
+	s, err := request.Prepare[payload](request.Options{Source: request.JSON})
+	require.NoError(t, err)
+	decode := func(raw string) (payload, error) {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(raw))
+		r.Header.Set("Content-Type", "application/json")
+		out, _, err := s.Decode(httptest.NewRecorder(), r, nil)
+		return out, err
+	}
+	for _, raw := range []string{`{"list":[9007199254740993,1.20,null,true]}`, `[1,2]`, `"hello"`, `false`, `3.001e5`} {
+		v, err := decode(`{"rows":[{"value":` + raw + `},{"value":null}]}`)
+		require.NoError(t, err)
+		require.Equal(t, []row{{Value: raw}, {}}, v.Rows)
+	}
+	for _, raw := range []string{`{"rows":[{"value":{"x":1,"x":2}}]}`, `{"rows":[{"value":1,"extra":2}]}`, `{"rows":[{"value":` + strings.Repeat("[", 100) + strings.Repeat("]", 100) + `}]}`} {
+		_, err = decode(raw)
+		require.Error(t, err)
+	}
+	_, err = request.Prepare[struct {
+		V string `json:"v" input:"accept=json,trim"`
+	}](request.Options{Source: request.JSON})
+	require.ErrorIs(t, err, request.ErrSchema)
+}
+
+func BenchmarkPreparedJSON(b *testing.B) {
+	type doc struct {
+		Ref   string `json:"ref"`
+		Extra string `json:"extra" input:"accept=json"`
+	}
+	compat := request.Options{Source: request.JSON}.WithInput(func(_ request.Source, _ reflect.StructField) request.InputRule {
+		return request.InputRule{Input: "accept=integer"}
+	})
+	for _, tc := range []struct {
+		name, body string
+		opts       request.Options
+	}{
+		{"Strict", `{"ref":"9007199254740993"}`, request.Options{Source: request.JSON}},
+		{"Numeric", `{"ref":9007199254740993}`, compat},
+		{"Subtree", `{"ref":9007199254740993,"extra":{"filters":[1,2,3]}}`, compat},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			plan, err := request.Prepare[doc](tc.opts)
+			require.NoError(b, err)
+			r := httptest.NewRequest("POST", "/", nil)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			b.ReportAllocs()
+			for b.Loop() {
+				r.Body = io.NopCloser(strings.NewReader(tc.body))
+				v, _, err := plan.Decode(w, r, nil)
+				if err != nil || v.Ref != "9007199254740993" {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestExplicitSliceConversions(t *testing.T) {
+	type batch struct {
+		Ranks   optional.Field[[]int8] `json:"ranks" input:"trim,accept=string"`
+		Codes   []string               `json:"codes" input:"accept=integer"`
+		Amounts []*string              `json:"amounts" input:"accept=number"`
+	}
+	s, err := request.Prepare[batch](request.Options{Source: request.JSON})
+	require.NoError(t, err)
+	decode := func(body string) (batch, error) {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		v, _, err := s.Decode(httptest.NewRecorder(), r, nil)
+		return v, err
+	}
+	v, err := decode(`{"ranks":[" 0 ",1,"-128"],"codes":["001",9007199254740993],"amounts":[null,1.20,3e5]}`)
+	require.NoError(t, err)
+	require.Equal(t, []int8{0, 1, -128}, v.Ranks.Value)
+	require.Equal(t, []string{"001", "9007199254740993"}, v.Codes)
+	require.Nil(t, v.Amounts[0])
+	require.Equal(t, "1.20", *v.Amounts[1])
+	require.Equal(t, "3e5", *v.Amounts[2])
+	for _, item := range []string{`"128"`, `"12abc"`, `"1.0"`, `""`, `null`, `true`} {
+		_, err = decode(`{"ranks":[1,` + item + `]}`)
+		var issues *validation.Errors
+		require.ErrorAs(t, err, &issues)
+		require.Equal(t, validation.Path{"ranks", 1}, issues.Issues()[0].Path)
+	}
+	_, err = decode(`{"codes":[1.20]}`)
+	require.Error(t, err)
+	_, err = request.Prepare[struct {
+		Ranks []int `json:"ranks" input:"accept=string,empty=omit"`
+	}](request.Options{Source: request.JSON})
+	require.ErrorIs(t, err, request.ErrSchema)
 }

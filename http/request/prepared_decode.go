@@ -17,6 +17,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/id"
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/internal/timeinput"
 	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/maxtanforge/go-frame/validation"
@@ -200,10 +201,33 @@ func (p *Schema) DecodeInto(w http.ResponseWriter, r *http.Request, params map[s
 		return states, e
 	}
 	if len(issues) > 0 {
+		// Pagination checks both fields after conversion. Only that deferred
+		// check can move a range problem behind a later conversion error.
+		if len(issues) > 1 && hasPagination(p.fields) {
+			issues = p.OrderIssues(issues)
+		}
 		return states, validation.NewErrors(issues...)
 	}
 	return states, nil
 }
+
+// Validate declared fragments with the same structural checks as input.
+func validJSONDefault(text string, o Options, depth int) bool {
+	if int64(len(text)) > o.MaxBytes || !utf8.ValidString(text) {
+		return false
+	}
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	v, err := readPreparedJSON(dec, depth, o)
+	if err != nil || v == nil {
+		return false
+	}
+	if _, err = dec.Token(); !errors.Is(err, io.EOF) {
+		return false
+	}
+	return true
+}
+
 func readPreparedJSON(dec *json.Decoder, depth int, o Options) (any, error) {
 	// Per-container limits alone allow a product of all nested fan-outs.
 	remaining := 16384
@@ -283,10 +307,13 @@ func joinGo(prefix, name string) string {
 func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix string, path validation.Path, states map[string]validation.FieldState, issues *[]validation.Issue, options Options) {
 	source := options.Source
 	matched := 0
-	var page *Field
+	var current, size *Field
 	for i, f := range fs {
+		if f.pageCurrent {
+			current = &fs[i]
+		}
 		if f.pageSize {
-			page = &fs[i]
+			size = &fs[i]
 		}
 		name := f.Path[0].(string)
 		raw, present := data[name]
@@ -297,8 +324,8 @@ func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix
 		fp := append(append(validation.Path{}, path...), name)
 		state := validation.FieldState{Path: fp, Label: f.Label, Present: present}
 		field := v.FieldByIndex(f.Index)
-		if present && f.Input != "" {
-			normalized, omit, ok := f.policy.normalize(raw)
+		if present && (f.Input != "" || f.rule.Text != nil || f.rule.First) {
+			normalized, omit, ok := f.normalize(raw, options.MaxBytes)
 			if !ok {
 				state.Invalid = true
 				state.Null = raw == nil
@@ -327,9 +354,9 @@ func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix
 		}
 		state.Null = raw == nil
 		if f.Optional {
-			field.FieldByName("Present").SetBool(true)
-			field.FieldByName("Null").SetBool(state.Null)
-			field = field.FieldByName("Value")
+			field.Field(dtofields.PresentIndex).SetBool(true)
+			field.Field(dtofields.NullIndex).SetBool(state.Null)
+			field = field.Field(dtofields.ValueIndex)
 		}
 		var valid bool
 		if raw == nil {
@@ -347,32 +374,41 @@ func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix
 	if matched != len(data) && (!options.IgnoreUnknown || source == Path) {
 		*issues = append(*issues, validation.Issue{Code: "validation", Message: "请求包含未知参数"})
 	}
-	if page != nil {
-		bindPagination(v, *page, prefix, states, issues, options.Pagination)
+	if current != nil && size != nil {
+		bindPagination(v, current, size, prefix, states, issues, options.Pagination)
 	}
 }
 
-func bindPagination(v reflect.Value, size Field, prefix string, states map[string]validation.FieldState, issues *[]validation.Issue, p pagination.Policy) {
-	sizeKey := joinGo(prefix, size.GoPath)
-	currentKey := strings.TrimSuffix(sizeKey, "Size") + "Current"
+func bindPagination(v reflect.Value, current, size *Field, prefix string, states map[string]validation.FieldState, issues *[]validation.Issue, p pagination.Policy) {
+	currentKey, sizeKey := joinGo(prefix, current.GoPath), joinGo(prefix, size.GoPath)
+	dst := v.FieldByIndex(size.Index[:len(size.Index)-1]).Addr().Interface().(*pagination.Input)
+	reject := func(key, code, message string) {
+		state := states[key]
+		state.Invalid = true
+		states[key] = state
+		*issues = append(*issues, validation.Issue{Path: state.Path, Code: code, Message: state.Label + message})
+	}
+	if !states[currentKey].Invalid && dst.Current < 1 {
+		reject(currentKey, "min", "不能小于 1")
+	}
+	if !states[sizeKey].Invalid {
+		if dst.Size < 1 {
+			reject(sizeKey, "min", "不能小于 1")
+		} else if dst.Size > p.MaxSize {
+			reject(sizeKey, "max", "不能大于 "+strconv.FormatInt(p.MaxSize, 10))
+		}
+	}
 	if states[currentKey].Invalid || states[sizeKey].Invalid {
 		return
 	}
-	dst := v.FieldByIndex(size.Index[:len(size.Index)-1]).Addr().Interface().(*pagination.Input)
 	in, err := p.Bind(dst.Current, dst.Size)
-	if err == nil {
-		*dst = in
+	if err != nil {
+		reject(currentKey, "offset", "超出分页偏移范围")
 		return
 	}
-	key := currentKey
-	if dst.Size < 1 || dst.Size > p.MaxSize {
-		key = sizeKey
-	}
-	state := states[key]
-	state.Invalid = true
-	states[key] = state
-	*issues = append(*issues, validation.Issue{Code: "validation", Path: state.Path, Message: state.Label + "超出分页范围"})
+	*dst = in
 }
+
 func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path validation.Path, states map[string]validation.FieldState, issues *[]validation.Issue, options Options) bool {
 	source := options.Source
 	if v.Kind() == reflect.Pointer {
@@ -421,6 +457,10 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 			if item == nil {
 				valid = v.Index(i).Kind() == reflect.Pointer
 			} else {
+				if f.policy.accept != "" {
+					// Slice policies cannot drop items or change their indices.
+					item, _, _ = f.policy.normalize(item)
+				}
 				valid = bindPreparedValue(v.Index(i), item, f, key, ip, states, issues, options)
 			}
 			states[key] = validation.FieldState{Path: ip, Label: f.Label, Present: true, Null: item == nil, Decoded: valid && item != nil, Invalid: !valid}
@@ -453,7 +493,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 		s, ok := raw.(string)
 		return ok && setText(v, s)
 	}
-	if f.stringJSON {
+	if f.StringEncoded {
 		s, ok := raw.(string)
 		if !ok {
 			return false

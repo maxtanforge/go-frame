@@ -1,22 +1,28 @@
 package tags
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/go-playground/validator/v10"
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/validation"
 )
 
 // Options configures immutable public messages. Overrides use Go field path +
 // "." + rule, for example Name.required. No raw values are interpolated.
 type Options struct {
+	// DefaultInputs supplies effective input policies for untagged defaults
+	// from the prepared decoder. Explicit DTO tags take precedence.
+	DefaultInputs                                           map[string]string
 	Language                                                string
 	Messages                                                map[string]string
 	MaxWork, MaxCustomIssues, MaxDepth, MaxFields, MaxRules int
@@ -26,8 +32,8 @@ type Options struct {
 var ErrLimit = validation.ErrLimit
 
 type rule struct {
-	name, param string
-	children    []rule
+	name, param, expression string
+	children                []rule
 }
 type fieldPlan struct {
 	nullable    bool
@@ -45,11 +51,12 @@ type valuePlan struct {
 
 // Prepared is an immutable compiled validation plan, safe for concurrent use.
 type Prepared struct {
-	root       *valuePlan
-	engine     *validator.Validate
-	options    Options
-	fieldCount int
-	hasCustom  bool
+	root          *valuePlan
+	engine        *validator.Validate
+	options       Options
+	fieldCount    int
+	hasCustom     bool
+	fieldMessages map[string]string
 }
 
 // Prepare compiles one DTO type; declaration errors fail here, not per request.
@@ -100,24 +107,22 @@ func Prepare(typ reflect.Type, options ...Options) (*Prepared, error) {
 		return nil, validation.ErrSchema
 	}
 	var err error
-	p.root, err = p.compile(typ, map[reflect.Type]bool{}, 0)
+	p.root, err = p.compile(typ, map[reflect.Type]bool{}, 0, "")
+	p.options.DefaultInputs = nil
 	return p, err
 }
 
-func optionalType(t reflect.Type) bool {
-	return t.Kind() == reflect.Struct && t.PkgPath() == "github.com/maxtanforge/go-frame/optional" && strings.HasPrefix(t.Name(), "Field[")
-}
 func baseType(t reflect.Type) reflect.Type {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	if optionalType(t) {
+	if dtofields.Optional(t) {
 		f, _ := t.FieldByName("Value")
 		return baseType(f.Type)
 	}
 	return t
 }
-func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth int) (*valuePlan, error) {
+func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth int, prefix string) (*valuePlan, error) {
 	if depth > p.options.MaxDepth {
 		return nil, validation.ErrSchema
 	}
@@ -129,7 +134,7 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	if optionalType(t) {
+	if dtofields.Optional(t) {
 		n.optional = true
 		f, _ := t.FieldByName("Value")
 		t = f.Type
@@ -147,7 +152,7 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 	}
 	if t.Kind() == reflect.Slice {
 		var err error
-		n.elem, err = p.compile(t.Elem(), stack, depth+1)
+		n.elem, err = p.compile(t.Elem(), stack, depth+1, prefix+"[]")
 		return n, err
 	}
 	if t.Kind() != reflect.Struct {
@@ -164,6 +169,10 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 	defer delete(stack, t)
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
+		presence, err := dtofields.Presence(f)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", validation.ErrSchema, err)
+		}
 		if _, ok := f.Tag.Lookup("validate"); ok {
 			return nil, validation.ErrSchema
 		}
@@ -172,7 +181,7 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 		}
 		// Flattened embeds support reusable fields, not container rules or custom callbacks.
 		if f.Anonymous && f.Tag.Get("json") == "" {
-			for _, tag := range []string{"v", "d", "label", "nullable"} {
+			for _, tag := range []string{"v", "d", "label", "nullable", "msg"} {
 				if _, ok := f.Tag.Lookup(tag); ok {
 					return nil, validation.ErrSchema
 				}
@@ -191,11 +200,21 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 			return nil, validation.ErrSchema
 		}
 		if nullable, ok := f.Tag.Lookup("nullable"); ok {
-			if !optionalType(f.Type) || (nullable != "true" && nullable != "false") {
+			if !dtofields.Optional(f.Type) || (nullable != "true" && nullable != "false") {
 				return nil, validation.ErrSchema
 			}
 		}
-		child, err := p.compile(f.Type, stack, depth+1)
+		key := join(prefix, f.Name)
+		if msg, ok := f.Tag.Lookup("msg"); ok {
+			if strings.TrimSpace(msg) == "" || !validation.ValidIssue(validation.Issue{Code: "validation", Message: msg}) {
+				return nil, fmt.Errorf("%w: invalid msg for %s", validation.ErrSchema, key)
+			}
+			if p.fieldMessages == nil {
+				p.fieldMessages = map[string]string{}
+			}
+			p.fieldMessages[key] = msg
+		}
+		child, err := p.compile(f.Type, stack, depth+1, key)
 		if err != nil {
 			return nil, err
 		}
@@ -204,7 +223,7 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 			return nil, fmt.Errorf("%w: %s.%s", validation.ErrSchema, t.Name(), f.Name)
 		}
 		if d, ok := f.Tag.Lookup("d"); ok {
-			if err := p.checkDefault(f, d, rs); err != nil {
+			if err := p.checkDefault(f, key, d, rs); err != nil {
 				return nil, fmt.Errorf("%w: invalid default for %s", validation.ErrSchema, f.Name)
 			}
 		}
@@ -218,6 +237,12 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 		if f.Anonymous && f.Tag.Get("json") == "" && len(rs) == 0 {
 
 			for _, nested := range child.fields {
+				if presence[nested.name] {
+					if len(nested.rules) >= p.options.MaxRules {
+						return nil, validation.ErrSchema
+					}
+					nested.rules = append([]rule{{name: "present"}}, nested.rules...)
+				}
 				nested.index = append([]int{i}, nested.index...)
 				nested.name = f.Name + "." + nested.name
 				n.fields = append(n.fields, nested)
@@ -240,7 +265,7 @@ func (p *Prepared) rules(raw string, t reflect.Type) ([]rule, error) {
 	out := []rule{}
 	for i, part := range parts {
 		pair := strings.SplitN(part, "=", 2)
-		r := rule{name: pair[0]}
+		r := rule{name: pair[0], expression: part}
 		if len(pair) == 2 {
 			r.param = pair[1]
 		}
@@ -336,6 +361,60 @@ func (p *Prepared) evaluate(value any, tag string) (valid bool, err error) {
 	return false, nil
 }
 
+// BindingIssues returns a snapshot of decoder issues with static field messages
+// applied. Use the same states as Collect. Ambiguous paths keep the original
+// message; rule codes and public wire paths are never changed.
+func (p *Prepared) BindingIssues(bound *validation.Errors, states map[string]validation.FieldState) []validation.Issue {
+	issues := bound.Issues()
+	if p == nil || len(issues) == 0 || len(p.options.Messages) == 0 && len(p.fieldMessages) == 0 {
+		return issues
+	}
+	// A Go field path may include flattened embeddings and collection indices.
+	// Index only rejected fields, using the structured wire path for matching.
+	fields := make(map[string]string)
+	for key, state := range states {
+		if !state.Invalid || len(state.Path) == 0 {
+			continue
+		}
+		path, err := json.Marshal(state.Path)
+		if err != nil {
+			continue
+		}
+		if _, exists := fields[string(path)]; exists {
+			fields[string(path)] = ""
+		} else {
+			fields[string(path)] = key
+		}
+	}
+	for i, issue := range issues {
+		path, err := json.Marshal(issue.Path)
+		if err != nil {
+			continue
+		}
+		field := fields[string(path)]
+		if field == "" {
+			continue
+		}
+		rule := issue.Code
+		switch rule {
+		case "min":
+			rule = "gte"
+		case "max":
+			rule = "lte"
+		}
+		if states[field].Null && rule == "type" {
+			if msg := p.override(field, "nullable"); msg != "" {
+				issues[i].Message = msg
+				continue
+			}
+		}
+		if msg := p.override(field, rule); msg != "" {
+			issues[i].Message = msg
+		}
+	}
+	return issues
+}
+
 // Validate collects field diagnostics followed by custom diagnostics.
 func (p *Prepared) Validate(value any, states map[string]validation.FieldState) error {
 	fields, custom := p.Collect(value, states)
@@ -384,13 +463,6 @@ func (p *Prepared) Collect(value any, states map[string]validation.FieldState) (
 	if states == nil {
 		states = map[string]validation.FieldState{}
 		p.states(p.root, v, "", nil, states)
-	} else if p.hasCustom {
-		clone := map[string]validation.FieldState{}
-		for k, s := range states {
-			s.Path = append(validation.Path{}, s.Path...)
-			clone[k] = s
-		}
-		states = clone
 	}
 	c := validation.NewContext(states, p.options.MaxWork)
 	p.walk(p.root, v, "", states, c)
@@ -406,12 +478,13 @@ func (p *Prepared) Collect(value any, states map[string]validation.FieldState) (
 	// Record already resolved invalid paths, including aliases. Reuse that
 	// index rather than encoding every path a second time.
 	if fieldErr != nil {
+		// Only the Invalid flags change. Context snapshots copy their paths.
+		marked := make(map[string]validation.FieldState, len(states))
 		for key, state := range states {
-			if c.Invalid(key) {
-				state.Invalid = true
-				states[key] = state
-			}
+			state.Invalid = state.Invalid || c.Invalid(key)
+			marked[key] = state
 		}
+		states = marked
 	}
 	custom := validation.NewContext(states, p.options.MaxCustomIssues)
 	p.custom(p.root, v, "", states, custom)
@@ -427,10 +500,10 @@ func (p *Prepared) workload(n *valuePlan, v reflect.Value, budget *int) bool {
 		return true
 	}
 	if n.optional {
-		if !v.FieldByName("Present").Bool() || v.FieldByName("Null").Bool() {
+		if !v.Field(dtofields.PresentIndex).Bool() || v.Field(dtofields.NullIndex).Bool() {
 			return true
 		}
-		v = deref(v.FieldByName("Value"))
+		v = deref(v.Field(dtofields.ValueIndex))
 		if !v.IsValid() {
 			return true
 		}
@@ -453,8 +526,8 @@ func (p *Prepared) workload(n *valuePlan, v reflect.Value, budget *int) bool {
 }
 func ruleWork(rules []rule, v reflect.Value, budget *int) bool {
 	v = deref(v)
-	if v.IsValid() && optionalType(v.Type()) {
-		v = deref(v.FieldByName("Value"))
+	if v.IsValid() && dtofields.Optional(v.Type()) {
+		v = deref(v.Field(dtofields.ValueIndex))
 	}
 	for _, r := range rules {
 		*budget--
@@ -502,10 +575,10 @@ func (p *Prepared) states(n *valuePlan, v reflect.Value, key string, path valida
 		return
 	}
 	if n.optional {
-		if !v.FieldByName("Present").Bool() || v.FieldByName("Null").Bool() {
+		if !v.Field(dtofields.PresentIndex).Bool() || v.Field(dtofields.NullIndex).Bool() {
 			return
 		}
-		v = deref(v.FieldByName("Value"))
+		v = deref(v.Field(dtofields.ValueIndex))
 		if !v.IsValid() {
 			return
 		}
@@ -541,8 +614,8 @@ func (p *Prepared) states(n *valuePlan, v reflect.Value, key string, path valida
 			s.Null = true
 		}
 		if f.node.optional && unwrapped.IsValid() {
-			s.Present = unwrapped.FieldByName("Present").Bool()
-			s.Null = unwrapped.FieldByName("Null").Bool()
+			s.Present = unwrapped.Field(dtofields.PresentIndex).Bool()
+			s.Null = unwrapped.Field(dtofields.NullIndex).Bool()
 			s.Decoded = s.Present && !s.Null
 		}
 		out[name] = s
@@ -555,10 +628,10 @@ func (p *Prepared) walk(n *valuePlan, v reflect.Value, key string, states map[st
 		return
 	}
 	if n.optional {
-		if !v.FieldByName("Present").Bool() || v.FieldByName("Null").Bool() {
+		if !v.Field(dtofields.PresentIndex).Bool() || v.Field(dtofields.NullIndex).Bool() {
 			return
 		}
-		v = deref(v.FieldByName("Value"))
+		v = deref(v.Field(dtofields.ValueIndex))
 		if !v.IsValid() {
 			return
 		}
@@ -598,10 +671,10 @@ func (p *Prepared) custom(n *valuePlan, v reflect.Value, key string, states map[
 		return
 	}
 	if n.optional {
-		if !v.FieldByName("Present").Bool() || v.FieldByName("Null").Bool() {
+		if !v.Field(dtofields.PresentIndex).Bool() || v.Field(dtofields.NullIndex).Bool() {
 			return
 		}
-		v = deref(v.FieldByName("Value"))
+		v = deref(v.Field(dtofields.ValueIndex))
 		if !v.IsValid() {
 			return
 		}
@@ -642,9 +715,9 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 	}
 	original := v
 	v = deref(v)
-	optional := v.IsValid() && optionalType(v.Type())
-	if v.IsValid() && optionalType(v.Type()) {
-		v = deref(v.FieldByName("Value"))
+	optional := v.IsValid() && dtofields.Optional(v.Type())
+	if optional {
+		v = deref(v.Field(dtofields.ValueIndex))
 	}
 	for _, r := range rules {
 		if r.name == "present" {
@@ -690,11 +763,7 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 			}
 			continue
 		}
-		tag := r.name
-		if r.param != "" {
-			tag += "=" + r.param
-		}
-		valid, err := p.evaluate(v.Interface(), tag)
+		valid, err := p.evaluate(v.Interface(), r.expression)
 		if err != nil {
 			c.Merge(err)
 			return
@@ -717,8 +786,27 @@ func ruleCode(name string) string {
 	}
 	return "format"
 }
+
+var arrayIndex = regexp.MustCompile(`\[[0-9]+\]`)
+
+func (p *Prepared) override(key, rule string) string {
+	if len(p.options.Messages) == 0 && len(p.fieldMessages) == 0 {
+		return ""
+	}
+	if msg := p.options.Messages[key+"."+rule]; msg != "" {
+		return msg
+	}
+	if strings.Contains(key, "[") {
+		key = arrayIndex.ReplaceAllString(key, "[]")
+		if msg := p.options.Messages[key+"."+rule]; msg != "" {
+			return msg
+		}
+	}
+	return p.fieldMessages[strings.TrimSuffix(key, "[]")]
+}
+
 func (p *Prepared) message(key, label string, r rule, v reflect.Value) string {
-	if m := p.options.Messages[key+"."+r.name]; m != "" {
+	if m := p.override(key, r.name); m != "" {
 		return m
 	}
 	if p.options.Language == "en" {
