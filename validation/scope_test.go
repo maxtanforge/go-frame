@@ -28,7 +28,7 @@ func TestScopeContainsOnlyRelativeDescendants(t *testing.T) {
 	for prefix, tc := range map[string]struct {
 		present, absent []string
 	}{
-		"A":    {[]string{"B", "B.C"}, []string{"C", "[0]", "[0].X", "[0].Y", "AB", "AB.C", "A.B"}},
+		"A":    {[]string{"B", "B.C", "[0]", "[0].X", "[0].Y"}, []string{"C", "[1]", "AB", "AB.C", "A.B"}},
 		"A.B":  {[]string{"C"}, []string{"B", "B.C", "[0].X"}},
 		"A[0]": {[]string{"X", "Y"}, []string{"B", "C"}},
 	} {
@@ -39,5 +39,25 @@ func TestScopeContainsOnlyRelativeDescendants(t *testing.T) {
 		for _, key := range tc.absent {
 			require.False(t, child.Valid(key), "%s: %s should not be in scope", prefix, key)
 		}
+	}
+}
+
+func TestInvalidDescendantMarksOnlyAncestors(t *testing.T) {
+	for _, initial := range []bool{true, false} {
+		c := validation.NewContext(map[string]validation.FieldState{
+			"Lines":          {Path: validation.Path{"lines"}, Decoded: true},
+			"Lines[0]":       {Path: validation.Path{"lines", 0}, Decoded: true},
+			"Lines[0].Price": {Path: validation.Path{"lines", 0, "price"}, Decoded: true, Invalid: initial},
+			"Lines[1]":       {Path: validation.Path{"lines", 1}, Decoded: true},
+		}, 0)
+		if !initial {
+			require.True(t, c.Valid("Lines"))
+			c.Add("Lines[0].Price", "min", "价格必须大于零")
+		}
+		for _, name := range []string{"Lines", "Lines[0]", "Lines[0].Price"} {
+			require.True(t, c.Invalid(name), name)
+			require.False(t, c.Valid(name), name)
+		}
+		require.True(t, c.Valid("Lines[1]"))
 	}
 }

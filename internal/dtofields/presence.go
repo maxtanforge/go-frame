@@ -20,6 +20,15 @@ func Optional(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct && t.PkgPath() == "github.com/maxtanforge/go-frame/optional" && strings.HasPrefix(t.Name(), "Field[")
 }
 
+// CheckEmbedding rejects promoted hooks before applying JSON visibility.
+// A JSON name (including "-") cannot change a Go method set.
+func CheckEmbedding(f reflect.StructField, hook reflect.Type) error {
+	if f.Anonymous && (f.Type.Implements(hook) || reflect.PointerTo(f.Type).Implements(hook)) {
+		return fmt.Errorf("%s: use a named field for a type with custom validation", f.Name)
+	}
+	return nil
+}
+
 // Presence expands an embedding's present tag into field-level present rules.
 // Only direct optional fields are selectable. Misspellings fail at registration.
 func Presence(f reflect.StructField) (map[string]bool, error) {

@@ -34,6 +34,7 @@ func NewContext(states map[string]FieldState, limit int) *Context {
 		limit = 4096
 	}
 	c := &Context{states: make(map[string]FieldState, len(states)), limit: limit}
+	hasInvalid := false
 	for key, state := range states {
 		if !ValidIssue(Issue{Path: state.Path, Code: "validation", Message: state.Label}) {
 			c.failure = ErrSchema
@@ -41,6 +42,14 @@ func NewContext(states map[string]FieldState, limit int) *Context {
 		}
 		state.Path = append(Path{}, state.Path...)
 		c.states[key] = state
+		hasInvalid = hasInvalid || state.Invalid
+	}
+	if hasInvalid {
+		for key, s := range c.states {
+			if s.Invalid {
+				c.invalidate(key)
+			}
+		}
 	}
 	return c
 }
@@ -124,9 +133,23 @@ func (c *Context) Record(issue Issue) {
 		}
 	}
 	for _, name := range c.byPath[pathKey(issue.Path)] {
-		state := c.states[name]
-		state.Invalid = true
-		c.states[name] = state
+		c.invalidate(name)
+	}
+}
+
+// A child issue invalidates its containing values without adding duplicate
+// diagnostics. Use Go paths so flattened fields and indexed elements work too.
+func (c *Context) invalidate(name string) {
+	for name != "" {
+		if s, ok := c.states[name]; ok {
+			s.Invalid = true
+			c.states[name] = s
+		}
+		i := strings.LastIndexAny(name, ".[")
+		if i < 0 {
+			return
+		}
+		name = name[:i]
 	}
 }
 
@@ -151,7 +174,7 @@ func (c *Context) Scope(prefix string) *Context {
 		c.children = make(map[string][]string)
 		for key := range c.states {
 			for i := 0; i < len(key); i++ {
-				if key[i] == '.' {
+				if key[i] == '.' || key[i] == '[' {
 					c.children[key[:i]] = append(c.children[key[:i]], key)
 				}
 			}
@@ -159,7 +182,7 @@ func (c *Context) Scope(prefix string) *Context {
 	}
 	states := make(map[string]FieldState, len(c.children[prefix]))
 	for _, name := range c.children[prefix] {
-		states[strings.TrimPrefix(name, prefix+".")] = c.states[name]
+		states[strings.TrimPrefix(name[len(prefix):], ".")] = c.states[name]
 	}
 	child := NewContext(states, c.limit-len(c.issues))
 	// NewContext treats zero as a default; a scope must keep the exact

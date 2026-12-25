@@ -23,6 +23,16 @@ Prepare 在注册时检查类型、规则名、参数与适用类型，返回不
 
 支持 required、present、omitempty、min/max/len、gt/gte/lt/lte、oneof、email、uuid 和 dive。present 检查实际存在且非 null，允许 0/false/空串；required 保留非零值语义。d 是缺失默认值声明，不能与 present 同用；自动填默认值属于 request 的绑定阶段，直接值校验不会替调用者填值。omitempty 使用零值跳过语义，不是 PATCH 存在性判断。条件和跨字段校验写在 `Validate(*validation.Context)`，不增加组合表达式。
 
+自定义方法使用 `Validate(*validation.Context)`，值接收者和指针接收者均可。`Prepare` 会拒绝旧式 `Validate() error` 和参数或返回值不符合约定的 Context 校验方法。其他用途的同名方法（例如 `Validate(string) bool`）不参与校验。
+
+匿名嵌入用于复用字段和标签。跨字段校验放在外层 DTO 上。子对象需要自己的 `Validate(*validation.Context)` 时，使用具名字段，例如 `Detail DetailInput` 加上 `json:"detail"`。校验先执行子对象的方法，再执行父对象的方法，各一次。
+
+Go 的方法提升不受 JSON 标签影响。嵌入带自定义校验的类型会在注册时返回 `ErrSchema`，即使设置了 JSON 名称、`json:"-"` 或父类型也声明了 `Validate`。保留平铺请求时，可将共享字段与校验方法拆开，参考[新增与编辑示例](../../examples/http/validation/dto.go)。
+
+命名切片先执行元素校验，再执行切片本身的校验。元素转换或标签校验失败时，仍可检查其他有效元素，跳过依赖整份切片的回调。切片方法可用 `c.Add("[0]", "min", "首项价格必须大于零")` 指向已有元素，用 `c.Add("", "validation", "列表内容不符合要求")` 报告整体错误。
+
+`local.WithDefaults(base)` 继承未设置的语言和校验上限。`Messages` 为 nil 时继承全部消息，非空时按键覆盖，显式空 map 清除继承消息。返回值持有独立的消息副本。`DefaultInputs` 只属于当前解码器，不从父组继承。
+
 每个字段可适用的各项规则独立执行，收集多字段、多规则及嵌套数组错误。转换失败的字段跳过依赖有效值的规则，其他字段继续。规则遵循声明顺序，业务自定义错误按追加顺序保存。HTTP binding 合并转换与规则诊断并按 DTO 字段/数组顺序整理。
 
 默认中文，Language 可选 zh/en；Messages 使用 Go 字段路径加规则名，例如 Name.required。数组元素的键带下标，例如 `Items[0].Name.required`；未声明 nullable 的 optional 字段收到 null 时按 `<字段>.nullable` 覆盖，只报告一次。覆盖值必须是开发者静态、安全消息，不插入原始输入；label 控制展示名称。自定义 Context.Add 的显式消息不受模板改写。数值范围、Unicode 字符数和集合长度使用不同提示，共享的字节长度规则应由业务纯函数实现。

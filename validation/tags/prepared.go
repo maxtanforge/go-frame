@@ -1,9 +1,11 @@
 package tags
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
 	"regexp"
@@ -28,6 +30,29 @@ type Options struct {
 	MaxWork, MaxCustomIssues, MaxDepth, MaxFields, MaxRules int
 }
 
+// WithDefaults inherits unset validation limits and language. Message keys
+// override base individually. A non-nil empty map clears inherited messages.
+// DefaultInputs belongs to the concrete decoder, never to a parent group.
+func (o Options) WithDefaults(base Options) Options {
+	o.Language = cmp.Or(o.Language, base.Language)
+	o.MaxWork = cmp.Or(o.MaxWork, base.MaxWork)
+	o.MaxCustomIssues = cmp.Or(o.MaxCustomIssues, base.MaxCustomIssues)
+	o.MaxDepth = cmp.Or(o.MaxDepth, base.MaxDepth)
+	o.MaxFields = cmp.Or(o.MaxFields, base.MaxFields)
+	o.MaxRules = cmp.Or(o.MaxRules, base.MaxRules)
+	switch {
+	case o.Messages == nil:
+		o.Messages = maps.Clone(base.Messages)
+	case len(o.Messages) == 0 || len(base.Messages) == 0:
+		o.Messages = maps.Clone(o.Messages)
+	default:
+		messages := maps.Clone(base.Messages)
+		maps.Copy(messages, o.Messages)
+		o.Messages = messages
+	}
+	return o
+}
+
 // ErrLimit rejects workloads that cannot be validated completely.
 var ErrLimit = validation.ErrLimit
 
@@ -36,17 +61,32 @@ type rule struct {
 	children                []rule
 }
 type fieldPlan struct {
-	nullable    bool
-	index       []int
-	name, label string
-	rules       []rule
-	node        *valuePlan
+	nullable          bool
+	index             []int
+	name, label, wire string
+	rules             []rule
+	node              *valuePlan
 }
+type customValidator interface {
+	Validate(*validation.Context)
+}
+
+// Method types include the receiver. Reject legacy Validate() error and
+// malformed context hooks without claiming unrelated domain methods.
+func validationSignature(t reflect.Type) bool {
+	if t.NumIn() == 1 {
+		return t.NumOut() == 1 && t.Out(0) == reflect.TypeFor[error]()
+	}
+	return t.In(1) == reflect.TypeFor[*validation.Context]() || t.In(1) == reflect.TypeFor[validation.Context]()
+}
+
 type valuePlan struct {
-	typ      reflect.Type
-	optional bool
-	fields   []fieldPlan
-	elem     *valuePlan
+	validatesSelf bool
+	hasCustom     bool // includes nested fields and slice elements
+	typ           reflect.Type
+	optional      bool
+	fields        []fieldPlan
+	elem          *valuePlan
 }
 
 // Prepared is an immutable compiled validation plan, safe for concurrent use.
@@ -55,8 +95,8 @@ type Prepared struct {
 	engine        *validator.Validate
 	options       Options
 	fieldCount    int
-	hasCustom     bool
 	fieldMessages map[string]string
+	objects       map[string]*valuePlan
 }
 
 // Prepare compiles one DTO type; declaration errors fail here, not per request.
@@ -126,10 +166,6 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 	if depth > p.options.MaxDepth {
 		return nil, validation.ErrSchema
 	}
-	legacy := reflect.TypeFor[interface{ Validate() error }]()
-	if t.Implements(legacy) || (t.Kind() != reflect.Pointer && reflect.PointerTo(t).Implements(legacy)) {
-		return nil, validation.ErrSchema
-	}
 	n := &valuePlan{typ: t}
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -143,17 +179,23 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 		}
 	}
 	// custom visits addressable values after unwrapping pointers and optional fields.
-	custom := reflect.TypeFor[interface{ Validate(*validation.Context) }]()
-	if reflect.PointerTo(t).Implements(custom) {
-		p.hasCustom = true
+	custom := reflect.TypeFor[customValidator]()
+	if ptr := reflect.PointerTo(t); ptr.Implements(custom) {
+		n.validatesSelf, n.hasCustom = true, true
+	} else if method, found := ptr.MethodByName("Validate"); found && validationSignature(method.Type) {
+		return nil, fmt.Errorf("%w: %v.Validate must have signature Validate(*validation.Context)", validation.ErrSchema, t)
 	}
 	if t == reflect.TypeFor[time.Time]() {
 		return n, nil
 	}
 	if t.Kind() == reflect.Slice {
-		var err error
-		n.elem, err = p.compile(t.Elem(), stack, depth+1, prefix+"[]")
-		return n, err
+		elem, err := p.compile(t.Elem(), stack, depth+1, prefix+"[]")
+		if err != nil {
+			return nil, err
+		}
+		n.elem = elem
+		n.hasCustom = n.validatesSelf || elem.hasCustom
+		return n, nil
 	}
 	if t.Kind() != reflect.Struct {
 		switch t.Kind() {
@@ -164,6 +206,12 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 	}
 	if stack[t] {
 		return nil, validation.ErrSchema
+	}
+	if prefix != "" {
+		if p.objects == nil {
+			p.objects = make(map[string]*valuePlan)
+		}
+		p.objects[prefix] = n
 	}
 	stack[t] = true
 	defer delete(stack, t)
@@ -176,6 +224,9 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 		if _, ok := f.Tag.Lookup("validate"); ok {
 			return nil, validation.ErrSchema
 		}
+		if err := dtofields.CheckEmbedding(f, custom); err != nil {
+			return nil, fmt.Errorf("%w: %w", validation.ErrSchema, err)
+		}
 		if strings.Split(f.Tag.Get("json"), ",")[0] == "-" {
 			continue
 		}
@@ -185,9 +236,6 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 				if _, ok := f.Tag.Lookup(tag); ok {
 					return nil, validation.ErrSchema
 				}
-			}
-			if f.Type.Implements(custom) || (f.Type.Kind() != reflect.Pointer && reflect.PointerTo(f.Type).Implements(custom)) {
-				return nil, validation.ErrSchema
 			}
 		}
 		if f.PkgPath != "" {
@@ -218,6 +266,7 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 		if err != nil {
 			return nil, err
 		}
+		n.hasCustom = n.hasCustom || child.hasCustom
 		rs, err := p.rules(f.Tag.Get("v"), f.Type)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s.%s", validation.ErrSchema, t.Name(), f.Name)
@@ -249,7 +298,7 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 			}
 			continue
 		}
-		n.fields = append(n.fields, fieldPlan{index: []int{i}, name: f.Name, label: label, rules: rs, node: child, nullable: f.Tag.Get("nullable") == "true"})
+		n.fields = append(n.fields, fieldPlan{index: []int{i}, name: f.Name, label: label, wire: fieldName(f), rules: rs, node: child, nullable: f.Tag.Get("nullable") == "true"})
 	}
 	return n, nil
 }
@@ -469,27 +518,75 @@ func (p *Prepared) Collect(value any, states map[string]validation.FieldState) (
 	fieldErr := c.Err()
 	// Field validation only reads the supplied states. Only custom validation
 	// needs a separate mutable snapshot, issue budget and traversal.
-	if !p.hasCustom {
+	if !p.root.hasCustom {
 		return fieldErr, nil
 	}
 	if fieldErr != nil && !errors.Is(fieldErr, validation.ErrInvalid) {
 		return fieldErr, nil
 	}
-	// Record already resolved invalid paths, including aliases. Reuse that
-	// index rather than encoding every path a second time.
-	if fieldErr != nil {
-		// Only the Invalid flags change. Context snapshots copy their paths.
-		marked := make(map[string]validation.FieldState, len(states))
-		for key, state := range states {
-			state.Invalid = state.Invalid || c.Invalid(key)
-			marked[key] = state
-		}
-		states = marked
+	customStates, err := p.customStates(states, c, fieldErr != nil, budget)
+	if err != nil {
+		return fieldErr, err
 	}
-	custom := validation.NewContext(states, p.options.MaxCustomIssues)
-	p.custom(p.root, v, "", states, custom)
+	custom := validation.NewContext(customStates, p.options.MaxCustomIssues)
+	p.custom(p.root, v, "", customStates, custom)
 	return fieldErr, custom.Err()
 }
+
+// Only custom validators can ask about descendants of an absent object.
+// Delay adding those paths until after tag checks. Never synthesize array
+// elements, materialize DTO values, or mutate a caller's state map.
+func (p *Prepared) customStates(states map[string]validation.FieldState, c *validation.Context, marked bool, budget int) (map[string]validation.FieldState, error) {
+	if !marked && len(p.objects) == 0 {
+		return states, nil
+	}
+	var out map[string]validation.FieldState
+	for name, s := range states {
+		if marked && c.Invalid(name) && !s.Invalid {
+			if out == nil {
+				out = maps.Clone(states)
+			}
+			s.Invalid = true
+			out[name] = s
+		}
+		if s.Decoded || len(p.objects) == 0 {
+			continue
+		}
+		key := name
+		if strings.IndexByte(key, '[') >= 0 {
+			key = arrayIndex.ReplaceAllString(key, "[]")
+		}
+		if obj := p.objects[key]; obj != nil && len(obj.fields) > 0 {
+			if out == nil {
+				out = maps.Clone(states)
+			}
+			if !obj.addAbsent(out, name, s.Path, &budget) {
+				return nil, ErrLimit
+			}
+		}
+	}
+	if out == nil {
+		return states, nil
+	}
+	return out, nil
+}
+
+func (n *valuePlan) addAbsent(states map[string]validation.FieldState, prefix string, path validation.Path, budget *int) bool {
+	for _, field := range n.fields {
+		*budget--
+		if *budget < 0 {
+			return false
+		}
+		name := join(prefix, field.name)
+		childPath := append(append(validation.Path{}, path...), field.wire)
+		states[name] = validation.FieldState{Path: childPath, Label: field.label}
+		if !field.node.addAbsent(states, name, childPath, budget) {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *Prepared) workload(n *valuePlan, v reflect.Value, budget *int) bool {
 	*budget--
 	if *budget < 0 {
@@ -596,22 +693,12 @@ func (p *Prepared) states(n *valuePlan, v reflect.Value, key string, path valida
 	for _, f := range n.fields {
 		fv := fieldValue(v, f.index)
 		name := join(key, f.name)
-		fp := append(append(validation.Path{}, path...), f.label)
-		// Labels are for messages only; use the declared JSON/default wire name.
-		t := v.Type()
-		var sf reflect.StructField
-		for _, idx := range f.index {
-			for t.Kind() == reflect.Pointer {
-				t = t.Elem()
-			}
-			sf = t.Field(idx)
-			t = sf.Type
-		}
-		fp[len(fp)-1] = fieldName(sf)
+		fp := append(append(validation.Path{}, path...), f.wire)
 		s := validation.FieldState{Path: fp, Label: f.label, Present: true, Decoded: fv.IsValid()}
 		unwrapped := deref(fv)
 		if !unwrapped.IsValid() {
 			s.Null = true
+			s.Decoded = false
 		}
 		if f.node.optional && unwrapped.IsValid() {
 			s.Present = unwrapped.Field(dtofields.PresentIndex).Bool()
@@ -679,7 +766,10 @@ func (p *Prepared) custom(n *valuePlan, v reflect.Value, key string, states map[
 			return
 		}
 	}
-	if n.elem != nil {
+	// Run checks on valid elements even if a sibling failed conversion.
+	// Do not pass a partially decoded slice to its collection validator.
+	skipSlice := n.elem != nil && n.validatesSelf && c.Invalid(key)
+	if n.elem != nil && n.elem.hasCustom {
 		for i := 0; i < v.Len(); i++ {
 			ik := fmt.Sprintf("%s[%d]", key, i)
 			s, ok := states[ik]
@@ -687,28 +777,30 @@ func (p *Prepared) custom(n *valuePlan, v reflect.Value, key string, states map[
 				p.custom(n.elem, v.Index(i), ik, states, c)
 			}
 		}
-		return
 	}
 	for _, f := range n.fields {
+		if !f.node.hasCustom {
+			continue
+		}
 		name := join(key, f.name)
 		s, ok := states[name]
 		if ok && s.Decoded && !s.Null {
 			p.custom(f.node, fieldValue(v, f.index), name, states, c)
 		}
 	}
-	if v.CanAddr() {
-		if custom, ok := v.Addr().Interface().(interface{ Validate(*validation.Context) }); ok {
-			if key == "" {
-				custom.Validate(c)
-			} else {
-				sub := c.Scope(key)
-				custom.Validate(sub)
-				c.Merge(sub.Err())
-			}
-		}
+	// A named slice may have a validator of its own after its elements.
+	if !n.validatesSelf || skipSlice || !v.CanAddr() {
+		return
 	}
+	validator := v.Addr().Interface().(customValidator)
+	if key == "" {
+		validator.Validate(c)
+		return
+	}
+	sub := c.Scope(key)
+	validator.Validate(sub)
+	c.Merge(sub.Err())
 }
-
 func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation.FieldState, label string, states map[string]validation.FieldState, c *validation.Context) {
 	if s.Invalid {
 		return

@@ -21,6 +21,10 @@ func (v *CreateInput) Validate(c *validation.Context) {
 
 字段参数使用 Go 字段路径，Context 将它转换为外部名称；不存在的字段、非法代码或消息属于 ErrSchema。Context 不是标准库 context.Context，不执行后台工作，不跨请求共享。Present/Null 表示原始存在性，Decoded 表示转换成功，Valid 表示转换成功且尚无该字段错误。默认值可以令 Decoded 为 true，但不会改变 Present。规则依赖多个字段时先检查 Decoded 或 Valid，避免拿转换失败后的零值参与业务判断。
 
+使用 `validation/tags` 时，匿名嵌入只复用字段和标签。需要独立校验的子对象使用具名字段。自定义方法的签名是 `Validate(*validation.Context)`，不返回 error。使用 `c.Add` 添加字段错误，使用 `c.Merge` 合并错误。直接校验 Go 对象时，nil 指针的 `Null` 为真，`Decoded` 和 `Valid` 为假。非 nil 的指针即使指向零值也已解码。
+
+编辑请求可用 `c.AnyPresent("Note", "Basic.Age")` 判断是否提交了可修改字段。`Basic` 缺失或为 null 时，已声明的 `Basic.Age` 视为未提供，不会触发其必填规则或创建对象。拼错字段名或访问不存在的数组下标仍返回 `ErrSchema`。子字段出错时，`Invalid` 对它的父对象和所属切片也返回 true，兄弟字段的状态保持独立，错误只记录在原路径上。
+
 标签规则之后仍调用自定义方法，无关字段失败不会阻止其他自定义检查；嵌套方法只对成功绑定的对象执行。跨字段条件直接写 Go，不提供 required_if、AND/OR 等条件 DSL。授权、数据库唯一性检查和其他 I/O 放在服务层。
 
 可复用的纯值函数返回相对路径的集合：

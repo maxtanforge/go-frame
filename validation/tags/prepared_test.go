@@ -230,3 +230,227 @@ func TestPreparedPreservesWrappedCustomFailure(t *testing.T) {
 	require.NoError(t, e)
 	require.ErrorIs(t, p.Validate(&WrappedCustom{}, nil), context.DeadlineExceeded)
 }
+
+type wrongCustom struct{ Value string }
+
+func (*wrongCustom) Validate(*validation.Context) error { return errors.New("not called") }
+
+func TestInvalidValidateSignatureFailsPreparation(t *testing.T) {
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[wrongCustom](),
+		reflect.TypeFor[struct{ Items []wrongCustom }](),
+		reflect.TypeFor[struct {
+			Child optional.Field[LegacyPreparedInput]
+		}](),
+	} {
+		_, err := tags.Prepare(typ)
+		require.ErrorIs(t, err, validation.ErrSchema, "%v", typ)
+	}
+}
+
+type checkedItems []orderedChild
+
+func (s checkedItems) Validate(c *validation.Context) {
+	if len(s) > 0 {
+		c.Add("", "list", "列表校验")
+	}
+}
+
+func TestNamedSliceCustomRunsAfterElements(t *testing.T) {
+	type dto struct{ Items optional.Field[checkedItems] }
+	p, err := tags.Prepare(reflect.TypeFor[dto]())
+	require.NoError(t, err)
+	require.NoError(t, p.Validate(dto{}, nil))
+	var issues *validation.Errors
+	require.ErrorAs(t, p.Validate(dto{Items: optional.Field[checkedItems]{Present: true, Value: checkedItems{{N: 1}}}}, nil), &issues)
+	got := issues.Issues()
+	require.Len(t, got, 2)
+	require.Equal(t, "child", got[0].Code)
+	require.Equal(t, "list", got[1].Code)
+}
+
+type pointerCustom struct{ Count *int }
+
+func (s *pointerCustom) Validate(c *validation.Context) {
+	if c.Valid("Count") != (s.Count != nil) || c.Decoded("Count") != (s.Count != nil) || c.Null("Count") != (s.Count == nil) {
+		c.Add("Count", "validation", "指针状态不一致")
+	}
+}
+
+func TestDirectCustomPointerStates(t *testing.T) {
+	p, err := tags.Prepare(reflect.TypeFor[pointerCustom]())
+	require.NoError(t, err)
+	require.NoError(t, p.Validate(pointerCustom{}, nil))
+	require.NoError(t, p.Validate(pointerCustom{Count: new(int)}, nil))
+}
+
+type parentWithHook struct {
+	ContactPhone `json:"contact"`
+}
+
+func (*parentWithHook) Validate(*validation.Context) {}
+
+func TestRejectEmbeddedCustomValidator(t *testing.T) {
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[struct {
+			EmbeddedCustomInput `json:"child"`
+		}](),
+		reflect.TypeFor[struct {
+			*EmbeddedCustomInput `json:"-"`
+		}](),
+		reflect.TypeFor[parentWithHook](),
+		reflect.TypeFor[struct {
+			ContactName  `json:"name_info"`
+			ContactPhone `json:"phone_info"`
+		}](),
+	} {
+		_, err := tags.Prepare(typ)
+		require.ErrorIs(t, err, validation.ErrSchema, "%v", typ)
+	}
+	_, err := tags.Prepare(reflect.TypeFor[struct {
+		Child EmbeddedCustomInput `json:"child"`
+	}]())
+	require.NoError(t, err)
+}
+
+type ContactName struct{ Name string }
+
+func (v ContactName) Validate(c *validation.Context) {
+	if v.Name == "" {
+		c.Add("Name", "required", "缺少姓名")
+	}
+}
+
+type ContactPhone struct{ Phone string }
+
+func (v *ContactPhone) Validate(c *validation.Context) {
+	if v.Phone == "" {
+		c.Add("Phone", "required", "缺少电话")
+	}
+}
+
+func TestNamedChildrenWithIndependentValidators(t *testing.T) {
+	// Neither method is promoted: the parent has two equally deep candidates.
+	type contact struct {
+		Name  ContactName  `json:"name_info"`
+		Phone ContactPhone `json:"phone_info"`
+	}
+	plan, err := tags.Prepare(reflect.TypeFor[contact]())
+	require.NoError(t, err)
+	var issues *validation.Errors
+	require.ErrorAs(t, plan.Validate(contact{}, nil), &issues)
+	got := issues.Issues()
+	require.Len(t, got, 2)
+	require.Equal(t, validation.Path{"name_info", "name"}, got[0].Path)
+	require.Equal(t, validation.Path{"phone_info", "phone"}, got[1].Path)
+}
+
+type nestedCheck struct {
+	Detail *struct {
+		Days int `json:"bill_days" v:"present"`
+	} `json:"detail"`
+}
+
+func (d nestedCheck) Validate(c *validation.Context) {
+	if !c.Present("Detail.Days") {
+		c.Add("Detail.Days", "required", "业务要求天数")
+	}
+}
+
+func TestAbsentCustomPathsRespectBudget(t *testing.T) {
+	plan, err := tags.Prepare(reflect.TypeFor[nestedCheck](), tags.Options{MaxWork: 2})
+	require.NoError(t, err)
+	require.ErrorIs(t, plan.Validate(nestedCheck{}, nil), validation.ErrLimit)
+}
+
+func TestAbsentPathsAreDeclaredButDoNotTriggerFieldRules(t *testing.T) {
+	plan, err := tags.Prepare(reflect.TypeFor[nestedCheck]())
+	require.NoError(t, err)
+	fields, custom := plan.Collect(nestedCheck{}, nil)
+	require.NoError(t, fields)
+	var errors *validation.Errors
+	require.ErrorAs(t, custom, &errors)
+	require.Equal(t, validation.Path{"detail", "bill_days"}, errors.Issues()[0].Path)
+}
+
+type wrongPath struct{ Detail *struct{ Days int } }
+
+func (d wrongPath) Validate(c *validation.Context) { c.Present("Detail.Unknown") }
+
+func TestMissingAncestorDoesNotHideTypos(t *testing.T) {
+	require.ErrorIs(t, tags.New().Validate(wrongPath{}), validation.ErrSchema)
+}
+
+type ContactRecord struct {
+	Contact ContactPhone `json:"contact"`
+	Kind    string       `json:"kind"`
+}
+
+func (r *ContactRecord) Validate(c *validation.Context) {
+	if r.Kind == "" {
+		c.Add("Kind", "required", "请选择类型")
+	}
+}
+
+type ContactValue struct {
+	Contact ContactName `json:"contact"`
+	Kind    string      `json:"kind"`
+}
+
+func (r ContactValue) Validate(c *validation.Context) {
+	if r.Kind == "" {
+		c.Add("Kind", "required", "请选择类型")
+	}
+}
+
+type OtherMethod struct{ N int }
+
+func (OtherMethod) Validate(string) bool { return true }
+
+func TestNamedChildRunsOnceBeforeParent(t *testing.T) {
+	for _, record := range []any{ContactRecord{}, ContactValue{}} {
+		var issues *validation.Errors
+		require.ErrorAs(t, tags.New().Validate(record), &issues)
+		got := issues.Issues()
+		require.Len(t, got, 2)
+		require.Equal(t, "contact", got[0].Path[0])
+		require.Equal(t, validation.Path{"kind"}, got[1].Path)
+	}
+	require.NoError(t, tags.New().Validate(OtherMethod{}))
+}
+
+type indexedPrices []int
+
+func (p indexedPrices) Validate(c *validation.Context) {
+	if len(p) > 0 && c.Valid("[0]") && p[0] < 0 {
+		c.Add("[0]", "min", "价格无效")
+	}
+}
+
+func TestAbsoluteIssuePathInsideNamedSlice(t *testing.T) {
+	type item struct {
+		Prices indexedPrices `json:"unit_prices"`
+	}
+	type batch struct {
+		Items []item `json:"lines"`
+	}
+	var issues *validation.Errors
+	require.ErrorAs(t, tags.New().Validate(batch{Items: []item{{}, {Prices: indexedPrices{-1}}}}), &issues)
+	require.Equal(t, validation.Path{"lines", 1, "unit_prices", 0}, issues.Issues()[0].Path)
+}
+
+func TestValidationDefaultsAreIndependent(t *testing.T) {
+	base := tags.Options{Language: "en", MaxWork: 30, MaxCustomIssues: 2, Messages: map[string]string{"Item.required": "required", "Item.type": "not a number"}}
+	local := tags.Options{MaxWork: 12, Messages: map[string]string{"Item.type": "invalid item"}}
+	got := local.WithDefaults(base)
+	require.Equal(t, "en", got.Language)
+	require.Equal(t, 2, got.MaxCustomIssues)
+	require.Equal(t, 12, got.MaxWork)
+	require.Equal(t, "required", got.Messages["Item.required"])
+	require.Equal(t, "invalid item", got.Messages["Item.type"])
+	got.Messages["Item.type"] = "changed"
+	require.Equal(t, "invalid item", local.Messages["Item.type"])
+	require.Equal(t, "not a number", base.Messages["Item.type"])
+	cleared := tags.Options{Messages: map[string]string{}}.WithDefaults(base)
+	require.Empty(t, cleared.Messages)
+}
