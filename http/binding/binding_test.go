@@ -5,12 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/maxtanforge/go-frame/http/binding"
 	"github.com/maxtanforge/go-frame/http/httperror"
+	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/validation"
+	"github.com/maxtanforge/go-frame/validation/tags"
 	"github.com/stretchr/testify/require"
 )
 
@@ -183,4 +186,16 @@ func TestBindingRejectsMisconfiguration(t *testing.T) {
 	require.ErrorIs(t, err, validation.ErrSchema, "Path 绑定必须提供 PathParams")
 	_, err = binding.Query[input, input](nil)
 	require.ErrorIs(t, err, validation.ErrSchema)
+}
+
+func TestValidateDecodedSkipsCustomHooksOnCanceledRequest(t *testing.T) {
+	input, err := request.Prepare[countedQuery](request.Options{Source: request.Query})
+	require.NoError(t, err)
+	rules, err := tags.Prepare(reflect.TypeFor[countedQuery]())
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var dto countedQuery
+	require.ErrorIs(t, binding.ValidateDecoded(ctx, &dto, nil, nil, input.Schema, rules), context.Canceled)
+	require.Zero(t, dto.Calls)
 }

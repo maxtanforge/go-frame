@@ -9,6 +9,7 @@ import (
 	"reflect"
 
 	"github.com/maxtanforge/go-frame/http/httperror"
+	"github.com/maxtanforge/go-frame/http/internal/bindplan"
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/validation"
@@ -77,9 +78,10 @@ func Path[Req, Res any](handler func(context.Context, *Req) (*Res, error), optio
 }
 
 type decoder[T any] struct {
-	input   *request.Prepared[T]
-	rules   *tags.Prepared
-	options Options
+	input      *request.Prepared[T]
+	rules      *tags.Prepared
+	pathParams func(*http.Request) map[string]string
+	mapError   func(error) error
 }
 
 func newDecoder[T any](source request.Source, options ...Options) (*decoder[T], error) {
@@ -94,27 +96,24 @@ func newDecoder[T any](source request.Source, options ...Options) (*decoder[T], 
 		return nil, validation.ErrSchema
 	}
 	o.Limits.Source = source
-	if o.Validation.MaxDepth == 0 {
-		o.Validation.MaxDepth = o.Limits.MaxDepth
-	}
-	if o.Validation.MaxFields == 0 {
-		o.Validation.MaxFields = o.Limits.MaxFields
-	}
 	p, err := request.Prepare[T](o.Limits)
 	if err != nil {
 		return nil, err
 	}
-	o.Validation.DefaultInputs = p.DefaultInputs("")
-	v, err := tags.Prepare(reflect.TypeFor[T](), o.Validation)
+	v, err := bindplan.Prepare(reflect.TypeFor[T](), p.Schema, "", o.Limits, o.Validation)
 	if err != nil {
 		return nil, err
 	}
-	return &decoder[T]{p, v, o}, nil
+	d := &decoder[T]{input: p, rules: v, mapError: o.MapError}
+	if source == request.Path {
+		d.pathParams = o.PathParams
+	}
+	return d, nil
 }
 func (d *decoder[T]) decode(w http.ResponseWriter, r *http.Request) (T, error) {
 	var params map[string]string
-	if d.options.Limits.Source == request.Path {
-		params = d.options.PathParams(r)
+	if d.pathParams != nil {
+		params = d.pathParams(r)
 	}
 	out, states, err := d.input.Decode(w, r, params)
 	return d.validate(r.Context(), out, states, err)
@@ -127,33 +126,40 @@ func (d *decoder[T]) validate(ctx context.Context, out T, states map[string]vali
 // ValidateDecoded applies the same issue ordering, limits and custom
 // validation as static binding to a dynamically compiled request.
 func ValidateDecoded(ctx context.Context, out any, states map[string]validation.FieldState, err error, input *request.Schema, rules *tags.Prepared) error {
-	if input == nil || rules == nil {
+	if ctx == nil || input == nil || rules == nil {
 		return validation.ErrSchema
 	}
-	bound, isBound := err.(*validation.Errors) //nolint:errorlint // 输入来自框架解码器,不含业务包装
-	if err != nil && (!isBound || errors.Is(err, validation.ErrSchema)) {
-		return err
+	bound, hard := bindplan.SplitIssues(err)
+	if hard != nil {
+		return hard
 	}
-	issues := []validation.Issue{}
-	if bound != nil {
-		issues = rules.BindingIssues(bound, states)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	fieldErr, customErr := rules.Collect(out, states)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	err = fieldErr
-	checked, isChecked := err.(*validation.Errors) //nolint:errorlint // 同上:框架解码器输出
-	if err != nil && (!isChecked || errors.Is(err, validation.ErrSchema)) {
-		return err
+	if bound == nil && fieldErr == nil && customErr == nil {
+		return nil
+	}
+	checked, hard := bindplan.SplitIssues(fieldErr)
+	if hard != nil {
+		return hard
+	}
+	custom, hard := bindplan.SplitIssues(customErr)
+	if hard != nil {
+		return customValidationError(hard)
+	}
+	var issues []validation.Issue
+	if bound != nil {
+		issues = rules.BindingIssues(bound, states)
 	}
 	if checked != nil {
 		issues = append(issues, checked.Issues()...)
 	}
-	issues = input.OrderIssues(issues)
-	custom, isCustom := customErr.(*validation.Errors) //nolint:errorlint // 同上:校验引擎输出
-	if customErr != nil && (!isCustom || errors.Is(customErr, validation.ErrSchema)) {
-		return customValidationError(customErr)
+	if len(issues) > 1 {
+		issues = input.OrderIssues(issues)
 	}
 	if custom != nil {
 		issues = append(issues, custom.Issues()...)
@@ -180,7 +186,7 @@ func prepare[Req, Res any](source request.Source, handler func(context.Context, 
 			return nil, err
 		}
 		out, err := handler(r.Context(), &in)
-		return out, mapCallbackError(r.Context(), err, d.options.MapError)
+		return out, mapCallbackError(r.Context(), err, d.mapError)
 	}), nil
 }
 
@@ -212,21 +218,21 @@ func preparePair[P, B, R any](source request.Source, handler func(context.Contex
 			return nil, err
 		}
 		out, err := handler(r.Context(), &path, &other)
-		return out, mapCallbackError(r.Context(), err, p.options.MapError)
+		return out, mapCallbackError(r.Context(), err, p.mapError)
 	}), nil
 }
 
 func decodePair[P, B any](p *decoder[P], b *decoder[B], w http.ResponseWriter, r *http.Request) (P, B, error) {
 	var other B
 	path, pe := p.decode(w, r)
-	pissues, isPath := pe.(*validation.Errors) //nolint:errorlint // Framework decoder returns concrete collections.
-	if pe != nil && (!isPath || errors.Is(pe, validation.ErrSchema)) {
-		return path, other, pe
+	pissues, hard := bindplan.SplitIssues(pe)
+	if hard != nil {
+		return path, other, hard
 	}
 	other, be := b.decode(w, r)
-	bissues, isBody := be.(*validation.Errors) //nolint:errorlint // Framework decoder returns concrete collections.
-	if be != nil && (!isBody || errors.Is(be, validation.ErrSchema)) {
-		return path, other, be
+	bissues, hard := bindplan.SplitIssues(be)
+	if hard != nil {
+		return path, other, hard
 	}
 	var issues []validation.Issue
 	if pissues != nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/http/binding"
+	"github.com/maxtanforge/go-frame/http/internal/bindplan"
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/pagination"
@@ -201,20 +202,11 @@ func prepare(t reflect.Type, r *router.Route, o binding.Options, upload *multipa
 			}
 		}
 	}
-	if o.Validation.MaxDepth == 0 {
-		o.Validation.MaxDepth = o.Limits.MaxDepth
+	prefix := ""
+	if d.body {
+		prefix = "Body"
 	}
-	if o.Validation.MaxFields == 0 {
-		o.Validation.MaxFields = o.Limits.MaxFields
-	}
-	if d.main != nil {
-		prefix := ""
-		if d.body {
-			prefix = "Body"
-		}
-		o.Validation.DefaultInputs = d.main.DefaultInputs(prefix)
-	}
-	d.rules, err = tags.Prepare(t, o.Validation)
+	d.rules, err = bindplan.Prepare(t, d.main, prefix, o.Limits, o.Validation)
 	return d, err
 }
 
@@ -231,12 +223,11 @@ func (d *decoder) decode(w http.ResponseWriter, r *http.Request, form url.Values
 		}
 		fields, err := d.path.DecodeInto(w, r, params, out.Interface())
 		if err != nil {
-			var ok bool
-			pathIssues, ok = err.(*validation.Errors) //nolint:errorlint // Collect direct decoder issues only.
-			if !ok || errors.Is(err, validation.ErrSchema) {
-				return nil, err
+			bound, hard := bindplan.SplitIssues(err)
+			if hard != nil {
+				return nil, hard
 			}
-			pathIssues = validation.NewErrors(d.rules.BindingIssues(pathIssues, fields)...)
+			pathIssues = validation.NewErrors(d.rules.BindingIssues(bound, fields)...)
 			if d.main == nil {
 				return nil, pathIssues
 			}
@@ -281,9 +272,9 @@ func (d *decoder) decode(w http.ResponseWriter, r *http.Request, form url.Values
 // Only a direct issue collection is safe to merge. Hard errors and wrapped
 // diagnostics retain their original status and disclosure policy.
 func (d *decoder) orderIssues(pathIssues *validation.Errors, err error) error {
-	all, ok := err.(*validation.Errors) //nolint:errorlint // Never promote a wrapped cause to a public issue.
-	if err != nil && (!ok || errors.Is(err, validation.ErrSchema)) {
-		return err
+	all, hard := bindplan.SplitIssues(err)
+	if hard != nil {
+		return hard
 	}
 	paths := pathIssues.Issues()
 	other := all.Issues()
