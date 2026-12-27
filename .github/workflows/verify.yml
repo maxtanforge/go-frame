@@ -70,9 +70,24 @@ jobs:
         run: sh scripts/verify-service.sh
       - name: Test independent consumers on a fresh runner
         run: go run ./scripts/consumer --repo . --mode workspace --network --race --budget 10m
-      - name: Check query allocations and record benchmark samples without race instrumentation
+      - name: Check query and DTO allocations without race instrumentation
+        shell: bash
         run: |
-          go test ./http/endpoint -run '^TestQueryHandlerAllocationBudget$' -bench '^BenchmarkQueryHandler$' -benchmem -benchtime=250ms -count=3 -v
+          set -eo pipefail
+          go test ./http/endpoint -run '^Test(QueryHandler|DTOValidation)AllocationBudget$' \
+            -bench '^Benchmark(QueryHandler|DTOValidation|BatchValidation)$' -benchmem -benchtime=250ms -count=3 -v \
+            | tee "$RUNNER_TEMP/allocations.log"
+          # The small DTO state map must stay on the stack. Allocation counts
+          # alone can miss a larger heap allocation replacing smaller ones.
+          awk '
+            $1 ~ /^BenchmarkDTOValidation\/Pass(-[0-9]+)?$/ {
+              for (i = 2; i <= NF; i++) if ($i == "B/op") {
+                samples++
+                if ($(i-1) + 0 > 512) { print "::error::DTO validation exceeded 512 B/op"; bad = 1 }
+              }
+            }
+            END { if (samples != 3 || bad) exit 1 }
+          ' "$RUNNER_TEMP/allocations.log"
       - name: Fuzz bounded request and configuration parsers
         run: |
           go test ./http/request -run '^$' -fuzz '^FuzzPreparedJSON$' -fuzztime 15s

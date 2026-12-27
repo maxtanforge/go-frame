@@ -92,19 +92,20 @@ func TestJSONDefaultChecks(t *testing.T) {
 	require.ErrorIs(t, endpoint.NewGroup("/api").Bind(func(context.Context, *invalid) error { return nil }), request.ErrSchema)
 }
 
+type validationItem struct {
+	Name string              `json:"name" v:"required,max=80"`
+	Rank optional.Field[int] `json:"rank" v:"gte=0" msg:"invalid rank"`
+}
+
 func BenchmarkDTOValidation(b *testing.B) {
-	type item struct {
-		Name string              `json:"name" v:"required,max=80"`
-		Rank optional.Field[int] `json:"rank" v:"gte=0" msg:"invalid rank"`
-	}
-	rules, err := tags.Prepare(reflect.TypeFor[item]())
+	rules, err := tags.Prepare(reflect.TypeFor[validationItem]())
 	require.NoError(b, err)
 	for _, tc := range []struct {
 		name string
 		rank int
 	}{{"Pass", 1}, {"Reject", -1}} {
 		b.Run(tc.name, func(b *testing.B) {
-			in := item{Name: "test", Rank: optional.Field[int]{Present: true, Value: tc.rank}}
+			in := validationItem{Name: "test", Rank: optional.Field[int]{Present: true, Value: tc.rank}}
 			b.ReportAllocs()
 			for b.Loop() {
 				if err := rules.Validate(&in, nil); (err != nil) != (tc.rank < 0) {
