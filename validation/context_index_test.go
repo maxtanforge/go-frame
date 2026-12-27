@@ -15,7 +15,7 @@ func TestScopeBuildsChildIndexOnDemand(t *testing.T) {
 	require.True(t, child.Scope("B").Valid("C"))
 }
 
-func TestRecordIndexesAliasesOnFirstIssue(t *testing.T) {
+func TestRecordResolvesAliasesBeforeAndAfterIndexing(t *testing.T) {
 	c := NewContext(map[string]FieldState{
 		"A": {Path: Path{"items", 0}, Decoded: true},
 		"B": {Path: Path{"items", 0}, Decoded: true},
@@ -25,9 +25,11 @@ func TestRecordIndexesAliasesOnFirstIssue(t *testing.T) {
 	require.Nil(t, c.byPath)
 	c.Add("A", "required", "字段必填")
 	require.True(t, c.Invalid("B"))
+	require.Nil(t, c.byPath)
 	require.True(t, c.Valid("C"))
 	c.Record(Issue{Path: Path{"items", 1}, Code: "type", Message: "格式不正确"})
 	require.True(t, c.Invalid("C"))
+	require.NotNil(t, c.byPath)
 }
 
 func BenchmarkContextWithoutScope(b *testing.B) {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -321,7 +322,7 @@ func bindPreparedObject(v reflect.Value, fs []Field, data map[string]any, prefix
 			matched++
 		}
 		gp := joinGo(prefix, f.GoPath)
-		fp := append(append(validation.Path{}, path...), name)
+		fp := append(slices.Clip(path), name)
 		state := validation.FieldState{Path: fp, Label: f.Label, Present: present}
 		field := v.FieldByIndex(f.Index)
 		if present && (f.Input != "" || f.rule.Text != nil || f.rule.First) {
@@ -426,7 +427,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 		}
 		v.Set(reflect.MakeSlice(v.Type(), len(ss), len(ss)))
 		for i, s := range ss {
-			ip := append(append(validation.Path{}, path...), i)
+			ip := append(slices.Clip(path), i)
 			key := gp + "[" + strconv.Itoa(i) + "]"
 			ok := setText(v.Index(i), s)
 			states[key] = validation.FieldState{Path: ip, Label: f.Label, Present: true, Decoded: ok, Invalid: !ok}
@@ -451,7 +452,7 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 		}
 		v.Set(reflect.MakeSlice(v.Type(), len(arr), len(arr)))
 		for i, item := range arr {
-			ip := append(append(validation.Path{}, path...), i)
+			ip := append(slices.Clip(path), i)
 			key := gp + "[" + strconv.Itoa(i) + "]"
 			valid := false
 			if item == nil {

@@ -454,3 +454,59 @@ func TestValidationDefaultsAreIndependent(t *testing.T) {
 	cleared := tags.Options{Messages: map[string]string{}}.WithDefaults(base)
 	require.Empty(t, cleared.Messages)
 }
+
+func TestPreparedRejectsMalformedStatesEvenOnSuccess(t *testing.T) {
+	type validInput struct {
+		Number int `v:"gte=0"`
+	}
+	rules, err := tags.Prepare(reflect.TypeFor[validInput]())
+	require.NoError(t, err)
+	for _, s := range []validation.FieldState{
+		{Path: validation.Path{"number", -1}, Decoded: true},
+		{Path: validation.Path{"number"}, Label: "bad\nlabel", Decoded: true},
+	} {
+		fields, custom := rules.Collect(&validInput{Number: 1}, map[string]validation.FieldState{"Number": s})
+		require.ErrorIs(t, fields, validation.ErrSchema)
+		require.NoError(t, custom)
+	}
+}
+
+type checkedLine struct {
+	Units int `json:"qty" v:"gt=0"`
+}
+
+type checkedOrder struct {
+	Lines []checkedLine `json:"lines"`
+}
+
+func (o *checkedOrder) Validate(c *validation.Context) {
+	if c.Invalid("Lines") && c.Valid("Lines[1].Units") {
+		c.Add("Lines[1].Units", "pair", "另一项数量无效")
+	}
+}
+
+func TestPreparedCollectKeepsInputStatesIndependent(t *testing.T) {
+	rules, err := tags.Prepare(reflect.TypeFor[checkedOrder]())
+	require.NoError(t, err)
+	order := checkedOrder{Lines: []checkedLine{{Units: 0}, {Units: 1}}}
+	states := map[string]validation.FieldState{
+		"Lines":          {Path: validation.Path{"lines"}, Decoded: true},
+		"Lines[0]":       {Path: validation.Path{"lines", 0}, Decoded: true},
+		"Lines[0].Units": {Path: validation.Path{"lines", 0, "qty"}, Decoded: true},
+		"Lines[1]":       {Path: validation.Path{"lines", 1}, Decoded: true},
+		"Lines[1].Units": {Path: validation.Path{"lines", 1, "qty"}, Decoded: true},
+	}
+	fields, custom := rules.Collect(&order, states)
+	var f, c *validation.Errors
+	require.ErrorAs(t, fields, &f)
+	require.ErrorAs(t, custom, &c)
+	require.Equal(t, validation.Path{"lines", 0, "qty"}, f.Issues()[0].Path)
+	require.Equal(t, validation.Path{"lines", 1, "qty"}, c.Issues()[0].Path)
+	for _, s := range states {
+		require.False(t, s.Invalid)
+	}
+	order.Lines[0].Units = 2
+	require.NoError(t, rules.Validate(&order, states))
+	states["Lines[0].Units"].Path[2] = "changed"
+	require.Equal(t, validation.Path{"lines", 0, "qty"}, f.Issues()[0].Path)
+}

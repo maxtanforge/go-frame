@@ -3,6 +3,7 @@ package validation
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -124,7 +125,16 @@ func (c *Context) Record(issue Issue) {
 		return
 	}
 	c.issues = append(c.issues, cloneIssue(issue))
-	// Successful validation never needs a reverse lookup by wire path.
+	// One issue needs just one scan. Only repeated lookups justify building
+	// the reverse index. ValidIssue restricts segments to strings and ints.
+	if len(c.issues) == 1 {
+		for key, state := range c.states {
+			if slices.Equal(state.Path, issue.Path) {
+				c.invalidate(key)
+			}
+		}
+		return
+	}
 	if c.byPath == nil {
 		c.byPath = make(map[string][]string, len(c.states))
 		for key, state := range c.states {

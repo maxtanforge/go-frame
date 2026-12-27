@@ -9,6 +9,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -467,21 +468,22 @@ func (p *Prepared) BindingIssues(bound *validation.Errors, states map[string]val
 // Validate collects field diagnostics followed by custom diagnostics.
 func (p *Prepared) Validate(value any, states map[string]validation.FieldState) error {
 	fields, custom := p.Collect(value, states)
-	var issues []validation.Issue
-	for _, err := range []error{fields, custom} {
-		if err == nil {
-			continue
-		}
-		es, ok := err.(*validation.Errors) //nolint:errorlint // 校验引擎自身输出,不含业务包装
-		if !ok || errors.Is(err, validation.ErrSchema) {
-			return err
-		}
-		issues = append(issues, es.Issues()...)
+	// Each phase already returns an immutable error snapshot.
+	if custom == nil {
+		return fields
 	}
-	if len(issues) > 0 {
-		return validation.NewErrors(issues...)
+	if fields == nil {
+		return custom
 	}
-	return nil
+	first, ok := fields.(*validation.Errors) //nolint:errorlint // Only direct issue collections may be combined.
+	if !ok || errors.Is(first, validation.ErrSchema) {
+		return fields
+	}
+	second, ok := custom.(*validation.Errors) //nolint:errorlint // Keep wrapped failures private.
+	if !ok || errors.Is(second, validation.ErrSchema) {
+		return custom
+	}
+	return validation.NewErrors(append(first.Issues(), second.Issues()...)...)
 }
 
 // Collect separates field-rule errors from custom errors. A nil state map
@@ -513,18 +515,26 @@ func (p *Prepared) Collect(value any, states map[string]validation.FieldState) (
 		states = map[string]validation.FieldState{}
 		p.states(p.root, v, "", nil, states)
 	}
-	c := validation.NewContext(states, p.options.MaxWork)
-	p.walk(p.root, v, "", states, c)
-	fieldErr := c.Err()
-	// Field validation only reads the supplied states. Only custom validation
-	// needs a separate mutable snapshot, issue budget and traversal.
+	// Validate the caller's metadata even when all rules pass and no
+	// mutable issue collector is needed.
+	for _, state := range states {
+		if !validation.ValidIssue(validation.Issue{Path: state.Path, Code: "validation", Message: state.Label}) {
+			return validation.ErrSchema, nil
+		}
+	}
+	checks := fieldChecks{states: states, limit: p.options.MaxWork}
+	p.walk(p.root, v, "", &checks)
+	var fieldErr error
+	if checks.issues != nil {
+		fieldErr = checks.issues.Err()
+	}
 	if !p.root.hasCustom {
 		return fieldErr, nil
 	}
 	if fieldErr != nil && !errors.Is(fieldErr, validation.ErrInvalid) {
 		return fieldErr, nil
 	}
-	customStates, err := p.customStates(states, c, fieldErr != nil, budget)
+	customStates, err := p.customStates(states, checks.issues, budget)
 	if err != nil {
 		return fieldErr, err
 	}
@@ -536,15 +546,15 @@ func (p *Prepared) Collect(value any, states map[string]validation.FieldState) (
 // Only custom validators can ask about descendants of an absent object.
 // Delay adding those paths until after tag checks. Never synthesize array
 // elements, materialize DTO values, or mutate a caller's state map.
-func (p *Prepared) customStates(states map[string]validation.FieldState, c *validation.Context, marked bool, budget int) (map[string]validation.FieldState, error) {
-	if !marked && len(p.objects) == 0 {
+func (p *Prepared) customStates(states map[string]validation.FieldState, c *validation.Context, budget int) (map[string]validation.FieldState, error) {
+	if c == nil && len(p.objects) == 0 {
 		return states, nil
 	}
 	var out map[string]validation.FieldState
 	for name, s := range states {
-		if marked && c.Invalid(name) && !s.Invalid {
+		if c != nil && !s.Invalid && c.Invalid(name) {
 			if out == nil {
-				out = maps.Clone(states)
+				out = copyStates(states)
 			}
 			s.Invalid = true
 			out[name] = s
@@ -558,7 +568,7 @@ func (p *Prepared) customStates(states map[string]validation.FieldState, c *vali
 		}
 		if obj := p.objects[key]; obj != nil && len(obj.fields) > 0 {
 			if out == nil {
-				out = maps.Clone(states)
+				out = copyStates(states)
 			}
 			if !obj.addAbsent(out, name, s.Path, &budget) {
 				return nil, ErrLimit
@@ -571,6 +581,14 @@ func (p *Prepared) customStates(states map[string]validation.FieldState, c *vali
 	return out, nil
 }
 
+// A shallow copy is sufficient: customStates only writes flags and adds
+// new paths. maps.Clone would force even a small input map onto the heap.
+func copyStates(states map[string]validation.FieldState) map[string]validation.FieldState {
+	out := make(map[string]validation.FieldState, len(states))
+	maps.Copy(out, states)
+	return out
+}
+
 func (n *valuePlan) addAbsent(states map[string]validation.FieldState, prefix string, path validation.Path, budget *int) bool {
 	for _, field := range n.fields {
 		*budget--
@@ -578,7 +596,7 @@ func (n *valuePlan) addAbsent(states map[string]validation.FieldState, prefix st
 			return false
 		}
 		name := join(prefix, field.name)
-		childPath := append(append(validation.Path{}, path...), field.wire)
+		childPath := append(slices.Clip(path), field.wire)
 		states[name] = validation.FieldState{Path: childPath, Label: field.label}
 		if !field.node.addAbsent(states, name, childPath, budget) {
 			return false
@@ -660,6 +678,8 @@ func fieldValue(v reflect.Value, index []int) reflect.Value {
 	}
 	return v
 }
+func elementKey(key string, i int) string { return key + "[" + strconv.Itoa(i) + "]" }
+
 func join(a, b string) string {
 	if a == "" {
 		return b
@@ -682,8 +702,8 @@ func (p *Prepared) states(n *valuePlan, v reflect.Value, key string, path valida
 	}
 	if n.elem != nil {
 		for i := 0; i < v.Len(); i++ {
-			ik := fmt.Sprintf("%s[%d]", key, i)
-			ip := append(append(validation.Path{}, path...), i)
+			ik := elementKey(key, i)
+			ip := append(slices.Clip(path), i)
 			null := !deref(v.Index(i)).IsValid()
 			out[ik] = validation.FieldState{Path: ip, Present: true, Null: null, Decoded: !null}
 			p.states(n.elem, v.Index(i), ik, ip, out)
@@ -693,7 +713,7 @@ func (p *Prepared) states(n *valuePlan, v reflect.Value, key string, path valida
 	for _, f := range n.fields {
 		fv := fieldValue(v, f.index)
 		name := join(key, f.name)
-		fp := append(append(validation.Path{}, path...), f.wire)
+		fp := append(slices.Clip(path), f.wire)
 		s := validation.FieldState{Path: fp, Label: f.label, Present: true, Decoded: fv.IsValid()}
 		unwrapped := deref(fv)
 		if !unwrapped.IsValid() {
@@ -709,7 +729,23 @@ func (p *Prepared) states(n *valuePlan, v reflect.Value, key string, path valida
 		p.states(f.node, fv, name, fp, out)
 	}
 }
-func (p *Prepared) walk(n *valuePlan, v reflect.Value, key string, states map[string]validation.FieldState, c *validation.Context) {
+
+// Tag checks read the original states. Only a failed rule needs an
+// independent context to resolve aliases and mark invalid ancestors.
+type fieldChecks struct {
+	states map[string]validation.FieldState
+	limit  int
+	issues *validation.Context
+}
+
+func (f *fieldChecks) collector() *validation.Context {
+	if f.issues == nil {
+		f.issues = validation.NewContext(f.states, f.limit)
+	}
+	return f.issues
+}
+
+func (p *Prepared) walk(n *valuePlan, v reflect.Value, key string, checks *fieldChecks) {
 	v = deref(v)
 	if !v.IsValid() {
 		return
@@ -725,14 +761,14 @@ func (p *Prepared) walk(n *valuePlan, v reflect.Value, key string, states map[st
 	}
 	if n.elem != nil {
 		for i := 0; i < v.Len(); i++ {
-			p.walk(n.elem, v.Index(i), fmt.Sprintf("%s[%d]", key, i), states, c)
+			p.walk(n.elem, v.Index(i), elementKey(key, i), checks)
 		}
 		return
 	}
 	for _, f := range n.fields {
 		fv := fieldValue(v, f.index)
 		name := join(key, f.name)
-		s, ok := states[name]
+		s, ok := checks.states[name]
 		if !ok {
 			continue
 		}
@@ -743,12 +779,12 @@ func (p *Prepared) walk(n *valuePlan, v reflect.Value, key string, states map[st
 		if f.node.optional && s.Present && s.Null && !f.nullable && !s.Invalid {
 			// Record the rejection and stop here: the remaining rules, including
 			// present, must not report the same null a second time.
-			c.Add(name, "required", p.message(name, label, rule{name: "nullable"}, fv))
+			checks.collector().Add(name, "required", p.message(name, label, rule{name: "nullable"}, fv))
 			s.Invalid = true
 		}
-		p.apply(f.rules, fv, name, s, label, states, c)
+		p.apply(f.rules, fv, name, s, label, checks)
 		if s.Decoded && !s.Null {
-			p.walk(f.node, fv, name, states, c)
+			p.walk(f.node, fv, name, checks)
 		}
 	}
 }
@@ -771,7 +807,7 @@ func (p *Prepared) custom(n *valuePlan, v reflect.Value, key string, states map[
 	skipSlice := n.elem != nil && n.validatesSelf && c.Invalid(key)
 	if n.elem != nil && n.elem.hasCustom {
 		for i := 0; i < v.Len(); i++ {
-			ik := fmt.Sprintf("%s[%d]", key, i)
+			ik := elementKey(key, i)
 			s, ok := states[ik]
 			if ok && s.Decoded && !s.Null {
 				p.custom(n.elem, v.Index(i), ik, states, c)
@@ -801,7 +837,7 @@ func (p *Prepared) custom(n *valuePlan, v reflect.Value, key string, states map[
 	validator.Validate(sub)
 	c.Merge(sub.Err())
 }
-func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation.FieldState, label string, states map[string]validation.FieldState, c *validation.Context) {
+func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation.FieldState, label string, checks *fieldChecks) {
 	if s.Invalid {
 		return
 	}
@@ -814,7 +850,7 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 	for _, r := range rules {
 		if r.name == "present" {
 			if !s.Present || s.Null {
-				c.Add(key, "required", p.message(key, label, r, v))
+				checks.collector().Add(key, "required", p.message(key, label, r, v))
 			}
 			continue
 		}
@@ -836,7 +872,7 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 				zero = original.IsNil()
 			}
 			if !v.IsValid() || s.Null || !s.Decoded || zero {
-				c.Add(key, "required", p.message(key, label, r, v))
+				checks.collector().Add(key, "required", p.message(key, label, r, v))
 			}
 			continue
 		}
@@ -846,22 +882,22 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 		if r.name == "dive" {
 			for i := 0; i < v.Len(); i++ {
 				item := v.Index(i)
-				ik := fmt.Sprintf("%s[%d]", key, i)
-				is, ok := states[ik]
+				ik := elementKey(key, i)
+				is, ok := checks.states[ik]
 				if !ok {
 					continue
 				}
-				p.apply(r.children, item, ik, is, label, states, c)
+				p.apply(r.children, item, ik, is, label, checks)
 			}
 			continue
 		}
 		valid, err := p.evaluate(v.Interface(), r.expression)
 		if err != nil {
-			c.Merge(err)
+			checks.collector().Merge(err)
 			return
 		}
 		if !valid {
-			c.Add(key, ruleCode(r.name), p.message(key, label, r, v))
+			checks.collector().Add(key, ruleCode(r.name), p.message(key, label, r, v))
 		}
 	}
 }
