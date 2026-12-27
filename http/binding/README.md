@@ -83,7 +83,7 @@ if err != nil { return err }
 
 ## 与声明路由共用校验
 
-`ValidateDecoded` 将 Schema 的字段状态、绑定错误与预编译规则组合。常规业务直接选用现有强类型适配器或 [endpoint](../endpoint/README.md)。校验工作量超限返回 400，传输体积超限保留 413。
+`ValidateDecoded` 将 Schema 的字段状态、绑定错误与预编译规则组合。常规业务直接选用现有强类型适配器或 [endpoint](../endpoint/README.md)。校验工作量超限返回 400，传输体积超限保留 413。传入已取消的请求上下文时跳过校验回调。只有直接返回且结构合法的字段错误集合会合并，包装错误仍交给错误处理层。
 
 ## 临时文件托管
 

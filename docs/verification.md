@@ -215,7 +215,19 @@ go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
 
 候选版本的 Linux 任务还会执行 `go generate ./examples/applications/api/internal/ent ./examples/database/ent/ent`，检查两个生成目录中是否出现修改、删除或未跟踪文件。本地复现会写入生成目录，先保存已有改动。`go test ./internal/architecture -run TestExample` 检查模板与完整示例的目录结构、示例 README 和本地文件链接。
 
-候选版本的 Linux 任务单独运行三轮无 race 插桩的查询基准。用 `go test ./http/endpoint -run '^TestQueryHandlerAllocationBudget$' -bench '^BenchmarkQueryHandler$' -benchmem -benchtime=250ms -count=3 -v` 复现。Go 1.27.5 下 Binding 和 Meta 的参考值分别为每次 48 和 49 次分配。测试在预热后各执行 100 次，任一路径平均分配超过 56 次会失败。共享运行器的耗时只供观察。工具链或请求流程变动时，先核对重复测量结果及分配来源，再决定是否调整上限。
+候选版本的 Linux 任务单独运行三轮无 race 插桩的查询和 DTO 基准。本地复现命令如下。
+
+```sh
+go test ./http/endpoint -run '^Test(QueryHandler|DTOValidation)AllocationBudget$' -bench '^Benchmark(QueryHandler|DTOValidation|BatchValidation)$' -benchmem -benchtime=250ms -count=3 -v
+```
+
+| 基准 | 验证范围 | 回归检查 |
+|---|---|---|
+| `BenchmarkQueryHandler` | 同一个分页请求分别走 Binding 和 Meta | 两条路径各自平均不超过 49 次分配 |
+| `BenchmarkDTOValidation` | 直接校验已构造的两字段 DTO，分别测通过和拒绝 | 成功路径平均不超过 10 次分配。CI 还会检查三轮成功样本，每次操作不超过 512 B |
+| `BenchmarkBatchValidation` | 32 行嵌套 DTO、可选字段与跨行校验，拒绝样本的最后一行缺少名称 | 记录耗时、字节数和分配次数，用于版本对比 |
+
+分配次数测试预热后执行 100 次。分配次数下降时，总字节数仍可能上升，因此 CI 同时检查小 DTO 的 `B/op`。共享运行器的耗时只供观察。工具链或请求流程变动时，先核对重复测量结果及分配来源，再决定是否调整上限。
 
 比较脚本要求 apidiff 在 PATH 内，也可用 -ApiDiff 传可执行文件绝对路径。脚本从本地 Git 标签导出源码，与当前工作目录分别生成模块 API，在临时目录保留结果。默认仅输出差异。传入 `-CheckLibrary` 时，正式库的不兼容导出变化会使脚本失败。示例差异继续输出，分页构造方式、Redis 命名空间等行为兼容性需单独核对。
 
