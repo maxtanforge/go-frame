@@ -58,7 +58,7 @@ HTTP 边界统一使用 `httperror.Error`。
 
 ## 错误策略与流式下载
 
-在 router.Options.Errors 配置 `ErrorPolicy`。MapError 将业务错误转成带公开提示的 httperror.Error，业务码由调用方定义。已分类的绑定、认证、上下文错误走原有处理。OnError 在请求结束时观察一次终态，包含 HTTP 状态、业务码、阶段、接口标识、trace ID 与内部原因。直接写出的错误状态也会触发观察，但可能没有 Go 错误。
+在 router.Options.Errors 配置 `ErrorPolicy`。MapError 将业务错误转成带公开提示的 httperror.Error，业务码由调用方定义。解码、校验、认证和上下文错误跳过业务映射。绑定阶段的普通内部错误沿用安全的 500 响应。映射器返回 nil 或带类型的 nil 指针时，保留原始错误。OnError 在请求结束时观察一次终态，包含 HTTP 状态、业务码、阶段、接口标识、trace ID 与内部原因。直接写出的错误状态也会触发观察，但可能没有 Go 错误。
 
 `WriteFile` 接管 File.Body，取消时 Close 必须能打断 Read。HEAD 校验文件名、类型和正文来源后直接返回响应头，关闭流且不读取正文。GET 首次读取失败可返回标准错误。提交前请求已到期时，`Adapter` 返回 504。传输未完成时把错误返回给 `Adapter`，由它记录 stream 失败并通过 `http.ErrAbortHandler` 中止传输，不追加 JSON。客户端须检查读取错误。全部发送完成后出现的 Close 错误单独记录，保留已完成的响应。名称使用文件名，不允许路径。示例见[已有文件的 GET 和 HEAD](../../examples/http/download/download_test.go)。
 

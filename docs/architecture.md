@@ -13,7 +13,7 @@
 | 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、可取消的快照更新与独立的变更路径副本；按声明约束省略值，保持部署模型独立 |
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配器在探活前后检查启动与就绪预算，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
-| HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配，httperror 在启动时校验业务哨兵与公开响应；响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
+| HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配，httperror 在启动时校验业务哨兵与公开响应；输入校验、文件上传、响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
 | 公开接口文档 | http/openapi、http/openapi/internal/document | openapi 读取路由快照，核对选中的操作并提取公开错误码与消息。内部生成器处理字段约束、响应模型和认证说明，仅依赖标准库、id、pagination、internal/dtofields 和 internal/timeinput。路由与请求包无须导入生成器 |
 | DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
 | 日志上下文与输出 | internal/logging、telemetry/logger | internal/logging 只共享 slog 上下文和错误字段，依赖标准库与 internal/errdetail。HTTP、认证、SQL 和操作采集器借用日志对象。telemetry/logger 提供业务入口及输出管理，框架内仅 app/startup 接入该运行时 |
@@ -37,7 +37,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 `config.Invalid` 与 `PrefixValidation` 返回规则；解码器检查声明字段并保留来源，
 不泄露输入或自定义错误。`app/config` 提供可独立验证的组件设置，Config 是可选完整预设。
 模板自己组合部署模型；未启用的 SQL/Redis 不执行业务约束验证，所有显式输入仍执行
-类型、大小和有限值检查。数据库驱动与 URL 由业务选择，不建立驱动白名单。
+类型、大小和有限值检查。通用配置不限制驱动。服务模板用同一函数为配置预检和启动选择已接入的 SQL 适配器，只有启动钩子会打开连接。
 
 `app/startup` 复用加载诊断、日志构造、运行结果记录与日志关闭；业务回调组装资源、用例
 和路由。信号与退出码由消费程序管理。配置预检不连接资源，正式启动才连接、探活并回滚。
@@ -70,7 +70,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 身份与单资源授权 | `auth.Bearer`、`auth.ResolveIdentity`、`WithIdentity`、`Identity[T]`、`AccessFunc` | 一次验证，独立资源策略不产生用户身份 |
 | DTO 与错误 | `request.PrepareType`、`Group.RejectUnknown`、`request.Options.WithDefaults`、`request.Options.RejectUnknown`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明。严格解码先报告具体字段错误，再报告未知键。业务映射错误，框架负责输出和错误观察。HEAD 只校验下载元数据并释放文件流 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |
-| 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`httperror.NewMapper`、`Mapper.MapError/Rules`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
+| 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`httperror.NewMapper`、`Mapper.MapError/Rules`、`respond.MillisTime` | 绑定层标记输入失败，业务映射只处理业务回调错误。分页统一采用 pagination 值模型 |
 | 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs`、`tags.Options.WithDefaults` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。带校验方法的子对象和 `optional.Field[T]` 使用具名字段。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
 | 部分更新字段 | `optional.Field[T]`、`Field.ValueOr`、嵌入字段的 `present` | 未传、null、具体值分离；业务决定可写列与可空规则 |
 | 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/BusinessErrors/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口。描述与路由策略须按 ID 唯一匹配，方法和路径一致。`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
@@ -208,7 +208,7 @@ request.Prepared、tags.Prepared 和 binding handler 在启动时准备并复用
 | 无总数分页 | current、size、has_more、records，使用独立 Slice |
 | 字段错误 | 内部保留完整 Issues，HTTP 只输出首条公开消息和 null data |
 | 预算与 schema | 原始 ErrLimit 和 binding 标签校验工作量超限返回安全 400；JSON 结构或正文超限返回 413；静态/运行时 ErrSchema 属内部错误 |
-| 业务错误 | httperror.Error 显式分离公开消息与内部 cause，Mapper 按声明顺序匹配并保留完整原始错误，OpenAPI 按操作列出公开码和消息；MapError 只映射业务回调，nil 映射不吞错，未知内部原因不公开 |
+| 业务错误 | httperror.Error 显式分离公开消息与内部 cause，Mapper 按声明顺序匹配并保留完整原始错误，OpenAPI 按操作列出公开码和消息；MapError 只映射业务回调，nil 与带类型的 nil 映射均保留原始错误，未知内部原因不公开 |
 | 子操作超时 | 保留显式 HTTP 错误，否则内部 500；自定义校验的子取消/超时不公开 joined 内部诊断 |
 | 请求取消/超时 | 请求自身取消不追加写出；请求自身超时在未提交时为 504，已提交不追加包络 |
 | 特殊输出 | XML、文件和流式输出使用专用入口，不强制 JSON 信封 |

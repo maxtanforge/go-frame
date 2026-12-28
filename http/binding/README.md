@@ -26,7 +26,9 @@ Query、JSON、Path 都返回 (http.Handler, error)，请求通过才调用业�
 
 Options 最多传一个，Limits 配置 request.Options，Validation 配置 tags.Options，PathParams 显式提取已解码的路径参数：
 
-`Options.MapError func(error) error` 可集中配置模块的业务错误转换，适用于 Query、JSON、Path、Form、JSONWithPath 与 PathWithQuery。只转换业务回调的非 nil 错误，不转换解码、校验、注册期或成功响应的序列化错误。包含 context.Canceled / context.DeadlineExceeded 的错误、请求 context 已结束时直接保留。mapper 返回 nil 仍保留原始失败；映射结果未保留原始 cause 时，以 errors.Join(mapped, original) 补足，映射错误优先，errors.Is 仍可匹配原始错误。每次最多调用一次，不自动重试。选项在构造 handler 时捕获；mapper 跨请求共享，应用负责并发安全。未设置 MapError 时保持已有行为。
+`Options.MapError func(error) error` 适用于 Query、JSON、Path、Form、JSONWithPath 与 PathWithQuery。只转换业务回调返回的错误。静态绑定（包括 XML）在解码或校验失败时标记 `binding` 阶段，路由层的业务映射器也会跳过这类失败。自定义校验返回普通内部错误时默认响应 500，内部原因留给日志与错误观察器。
+
+请求已取消或到达截止时间时跳过后续校验、业务调用和错误映射。映射器返回 nil（包括装入 error 接口的 nil 指针）时保留原始失败。映射结果没有包含原始原因时，用 `errors.Join(mapped, original)` 补足，映射错误优先，`errors.Is` 仍可匹配原始错误。映射器最多调用一次，选项在构造 handler 时捕获，应用负责跨请求并发安全。
 
 mapper 对子操作取消/超时的跳过策略仍然适用；HTTP 504 只由请求 context 的实际 deadline 到期触发。请求仍有效时，子操作超时按显式 httperror.Error 分类，否则为 500。自定义校验中的取消/超时是终止错误，即使与字段集合合并也不公开其中的诊断；原始 cause 保留供日志及 errors.Is 使用。显式公开错误、ErrSchema 和 ErrLimit 保留各自分类。
 
@@ -89,7 +91,7 @@ if err != nil { return err }
 
 `binding.WithStagedFiles(w, r, decoder, privateDir, save)` 使用 PrepareMultipart 编译的规则。按流写入应用提供的私有目录，完整请求与 DTO 通过校验后才调用 save。`StagedFile` 的 Path 由服务端生成，Filename 和 MediaType 来自客户端，不可直接用于目标路径或信任判定。
 
-save 在返回前完成内容检查与持久化。所有临时文件在调用结束时清理，包含读取异常、超限、取消和 panic 路径。清理失败与原错误合并。持久化成功后的清理错误不能视为业务未提交。对象存储等自定义适配可以继续使用 `MultipartDecoder.Decode`。见[上传示例](../../examples/http/upload/upload.go)。
+暂存和调用保存回调前会检查请求截止时间。save 在返回前完成内容检查与持久化。所有临时文件在调用结束时清理，包含读取异常、超限、取消和 panic 路径。清理失败与原错误合并。持久化成功后的清理错误不能视为业务未提交。对象存储等自定义适配可以继续使用 `MultipartDecoder.Decode`。见[上传示例](../../examples/http/upload/upload.go)。
 
 `Options.Limits` 接受 [request.Options.WithInput](../request/README.md#为一组接口配置输入规则) 生成的配置。静态绑定和声明式路由使用相同的字段选择规则。请求体只解析一次，字段校验读取转换后的值。
 

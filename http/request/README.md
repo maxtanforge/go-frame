@@ -1,6 +1,6 @@
 # 请求参数 DTO
 
-协议扩展：[表单与流式上传](FORM.md)、[XML 与原始报文](XML.md)。Form 复用 Prepared 默认值和存在性；XML 使用原生 xml 映射与独立值校验，不承诺 JSON 的缺失/null 语义。
+协议扩展：[表单与流式上传](FORM.md)、[XML 与原始报文](XML.md)。分段上传在文件回调前和流读取时检查请求截止时间。Form 复用 Prepared 默认值和存在性；XML 使用原生 xml 映射与独立值校验，不承诺 JSON 的缺失/null 语义。
 
 `http/request` 负责输入来源、名称、存在性、默认值和类型转换，不导入路由器或第三方标签引擎。完整的强类型 HTTP 接口使用 [binding](../binding/README.md)；需要自行组合时使用 Prepare。
 

@@ -33,8 +33,8 @@
 | [`http/middleware`](../http/middleware/README.md) | 请求完成日志、`AccessPolicy` 按模板过滤成功请求并保留慢请求、路由模板、响应字节、耗时、指标回调、协作 deadline、并发准入、限流与在途防重 |
 | [`http/health`](../http/health/README.md) | 将 health 报告输出为 HTTP 健康端点 |
 | [`http/request`](../http/request/README.md) | DTO 默认忽略多余字段，`Group.RejectUnknown` 开启严格检查，`Options.WithDefaults` 继承未指定的输入选项。路径精确匹配，低层解码保留严格检查。支持参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件 |
-| [`http/binding`](../http/binding/README.md) | 声明式 DTO、Query、JSON、Path、双来源绑定，以及表单、文件和 XML 接入。`WithStagedFiles` 在完整校验后调用保存回调，`WithStagedForm` 供自定义协议适配器校验原始字段 |
-| [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、启动时校验业务错误规则并保留原始原因、终态观察和流式文件响应，`GeneratedFile` 按需生成内容。HEAD 跳过读取和生成 |
+| [`http/binding`](../http/binding/README.md) | 声明式 DTO、Query、JSON、Path、双来源绑定，以及表单、文件和 XML 接入。解码和校验失败跳过业务错误映射。`WithStagedFiles` 在完整校验且请求仍有效时调用保存回调，`WithStagedForm` 供自定义协议适配器校验原始字段 |
+| [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、启动时校验业务错误规则并保留原始原因（含映射器返回空指针时）、终态观察和流式文件响应，`GeneratedFile` 按需生成内容。HEAD 跳过读取和生成 |
 | [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON。选中的契约重复、缺失或方法与路径不一致时整体失败。支持显式认证方式、统一失败响应、按操作声明 `BusinessErrors`、按 `trim` 策略生成的字符串长度约束及可选枚举。可严格检查响应模型并用 `NewHandler` 复用文档，文档发布由应用负责 |
 | [`http/client`](../http/client/README.md) | 复用连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用，识别自定义 Doer 返回的空指针响应体 |
 | [`auth/principal`](../auth/principal/README.md)、[`auth/token`](../auth/token/README.md)、[`auth/http`](../auth/http/README.md) | 请求身份、加密令牌、公开名单与默认认证、`ResolveIdentity` 单次验签后补全身份和单项资源授权 |

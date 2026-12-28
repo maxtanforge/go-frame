@@ -160,9 +160,9 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 
 需要业务 CRUD 时按 [可选 Ent 接入](docs/ent-crud.md) 装配生成客户端、审计、事务和分页；该扩展要求锁定包含 CRUD 辅助函数的提交。默认问候服务无需 Ent。
 
-模板只校验实际启用的数据库和 Redis 配置；通用 config 解码不决定启用策略。
-数据库和 Redis 默认关闭。SQL 推荐 PostgreSQL，默认 `DATABASE_DRIVER=postgres`；设置对应
-驱动的 `DATABASE_URL` DSN。Redis 使用 `REDIS_ADDR`、可选的 `REDIS_USERNAME`、
+数据库和 Redis 默认关闭。预检和启动按同一条件启用资源。配置 `DATABASE_URL` 后，
+`DATABASE_DRIVER` 必须为 `postgres`（默认）或 `mysql`。添加驱动时在 `databaseOpener` 中扩展选择逻辑。
+离线检查只验证适配器是否已接入，连接串解析和探活留到启动时执行。Redis 使用 `REDIS_ADDR`、可选的 `REDIS_USERNAME`、
 `REDIS_PASSWORD`、`REDIS_DB`；框架也支持 `REDIS_TLS_ENABLED` 和证书配置。
 凭据放入部署环境或被忽略的本地文件，不写入样例 YAML。启用依赖后，启动探测及就绪检查
 成为必需；HTTP 排空后逆序关闭资源，启动失败会回滚。问候业务本身不访问这些可选依赖。
@@ -174,7 +174,7 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 资源启动与探测成功后，最后一个 `compose` 启动钩子调用 `resolve`，取得
 `dependencies.Database`（`*database.DB`）和 `dependencies.Cache`（`*redis.Pool`）。
 未配置的依赖为 nil；配置了却尚未启动或已经关闭的依赖会返回错误。
-随后 `composeFeatures` 构造业务服务并收集 `Routes(service)` 返回的完整路由声明。bootstrap 汇总业务路由和可选的 `/metrics`，交给 `router.NewDeclared` 一次编译。声明中的中间件、标签和操作 ID 会随路由一起生效。重复路由或要求认证的声明会阻止公开服务启动。所有钩子完成后 HTTP 服务才开始监听。
+离线检查与服务启动共用 `compileRoutes`，由它根据 `ID_NODE` 构造请求关联 ID 生成器。`composeFeatures` 只接收问候功能的配置，构造业务服务并收集路由。bootstrap 汇总业务路由和可选的 `/metrics`，交给 `router.NewDeclared` 一次编译。声明中的中间件、标签和操作 ID 会随路由一起生效。重复路由或要求认证的声明会阻止公开服务启动。所有钩子完成后 HTTP 服务才开始监听。
 
 接入生成的 CRUD 模块时，在 bootstrap 调用 `orders.Register` 并将根组 `Build` 的结果传给 `router.NewAuthenticated` 的 `Groups`，已有声明仍通过 `Routes` 传入。生成模块的测试会检查未提供凭据、凭据无效、已认证和输入错误四种请求。不要单独取出 `route.Handler` 挂载，认证与路由级中间件由路由器在编译声明时组装。
 
