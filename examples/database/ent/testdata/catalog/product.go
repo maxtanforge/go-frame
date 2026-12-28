@@ -14,6 +14,7 @@ func (Product) Fields() []ent.Field {
 		field.String("name"),
 		field.Int("status"),
 		field.Bool("active"),
+		field.Int64("amount").Optional().Nillable().StructTag(`json:"amount,string,omitempty"`),
 		field.String("note").Optional().Nillable(),
 		field.String("secret").Optional(),
 	}

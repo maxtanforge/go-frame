@@ -4,7 +4,7 @@ import "{{.Module}}/internal/{{.Name}}/domain"
 
 type DetailVO struct{
  ID string `json:"id"`
- {{range .Public}}{{.Name}} {{if .Pointer}}*{{end}}{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}} `json:"{{.Wire}}"`
+ {{range .Public}}{{.Name}} {{if .Pointer}}*{{end}}{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}} `json:"{{.JSONTag}}"`
  {{end}}
 }
 

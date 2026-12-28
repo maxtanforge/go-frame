@@ -10,7 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestEntModuleFieldPolicy(t *testing.T) {
+func entFixture(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "internal", "ent")
 	require.NoError(t, os.MkdirAll(target, 0755))
@@ -20,6 +21,11 @@ func TestEntModuleFieldPolicy(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(target, file), b, 0600))
 	}
+	return dir
+}
+
+func TestEntModuleFieldPolicy(t *testing.T) {
+	dir := entFixture(t)
 	base := []string{"--dir", dir, "--style", "domain", "--ent", "Product", "--read", "Name,Note", "--write", "Name,Note,Active,Price"}
 	for _, bad := range [][]string{{"--write", "ID"}, {"--write", "UpdatedBy"}, {"--write", "unknown"}, {"--clear", "Name"}, {"--read", "Note,Note"}, {"--enum", "Price=1|1"}, {"--enum", "Price=1|9a"}, {"--soft-delete"}, {"--ent", "../Product"}} {
 		args := append(append([]string{}, base...), bad...)
@@ -37,4 +43,36 @@ func TestEntModuleFieldPolicy(t *testing.T) {
 	require.NotContains(t, string(content), "Price")
 	require.NotContains(t, string(content), "CreatedBy")
 	require.ErrorIs(t, generateModuleTo(append(args, "products"), io.Discard), os.ErrExist)
+}
+
+func TestEntModuleWireFields(t *testing.T) {
+	dir := entFixture(t)
+	path := filepath.Join(dir, "internal", "ent", "product.go")
+	src, err := os.ReadFile(path)
+	require.NoError(t, err)
+	src = bytes.Replace(src, []byte(`json:"id,string"`), []byte(`json:"product_id,string"`), 1)
+	src = bytes.Replace(src, []byte(`json:"price,omitempty"`), []byte(`json:"price,omitempty,string"`), 1)
+	require.Contains(t, string(src), "product_id,string")
+	require.Contains(t, string(src), "price,omitempty,string")
+	require.NoError(t, os.WriteFile(path, src, 0600))
+	generate := func(args ...string) error {
+		base := []string{"--dir", dir, "--style", "domain", "--ent", "Product", "--write", "Price,Active", "--enum", "Price=0|1"}
+		return generateModuleTo(append(base, args...), io.Discard)
+	}
+	target := filepath.Join(dir, "internal", "products")
+	t.Run("custom ID stays reserved", func(t *testing.T) {
+		require.Error(t, generate("--read", "ID,Price", "--dry-run", "products"))
+		require.Error(t, generate("--read", "ID,Price", "products"))
+		require.NoDirExists(t, target)
+	})
+	t.Run("string encoding follows the field", func(t *testing.T) {
+		require.NoError(t, generate("--read", "Price,Active", "products"))
+		for file, count := range map[string]int{"dto.go": 2, "vo.go": 1} {
+			src, err := os.ReadFile(filepath.Join(target, "model", file))
+			require.NoError(t, err)
+			require.Equal(t, count, bytes.Count(src, []byte(`json:"price,string"`)), file)
+			require.Equal(t, count, bytes.Count(src, []byte(`json:"active"`)), file)
+			require.NotContains(t, string(src), "product_id")
+		}
+	})
 }

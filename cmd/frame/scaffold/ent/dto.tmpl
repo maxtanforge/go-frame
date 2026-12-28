@@ -7,7 +7,7 @@ import (
  "github.com/maxtanforge/go-frame/pagination"
 )
 type CreateFields struct {
- {{range .Fields}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.Wire}}"{{if .Enum}} v:"enum"{{end}}`
+ {{range .Fields}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.JSONTag}}"{{if .Enum}} v:"enum"{{end}}`
  {{end}}
 }
 type CreateReq struct {
@@ -23,7 +23,7 @@ type PatchReq struct {
  router.Meta `method:"PATCH" path:"/{id}" operationId:"{{.Name}}.patch" status:"204"`
  ID string `path:"id" v:"required"`
  Body struct {
- {{range .Fields}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.Wire}}"{{if .Enum}} v:"enum"{{end}}{{if .Clear}} nullable:"true"{{end}}`
+ {{range .Fields}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.JSONTag}}"{{if .Enum}} v:"enum"{{end}}{{if .Clear}} nullable:"true"{{end}}`
  {{end}}
  }
 }

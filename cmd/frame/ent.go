@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -23,9 +24,19 @@ type entOptions struct {
 }
 
 type entField struct {
-	Name, Wire, Type, Enum string
-	Pointer, Clear         bool
+	Name, Wire, Type, Enum        string
+	Pointer, Clear, StringEncoded bool
 }
+
+// Keep encoding separate from the wire name used to detect collisions.
+// Omission options belong to the storage model, not the response contract.
+func (f entField) JSONTag() string {
+	if f.StringEncoded {
+		return f.Wire + ",string"
+	}
+	return f.Wire
+}
+
 type entModel struct {
 	Name, Module, Type, Package, IDType, Required string
 	Fields, Public                                []entField
@@ -64,7 +75,8 @@ func entColumns(file *ast.File, name string) (map[string]entField, error) {
 				if err != nil {
 					return nil, err
 				}
-				wire, _, _ := strings.Cut(reflect.StructTag(tag).Get("json"), ",")
+				parts := strings.Split(reflect.StructTag(tag).Get("json"), ",")
+				wire := parts[0]
 				typ := field.Type
 				ptr, nullable := typ.(*ast.StarExpr)
 				if nullable {
@@ -77,7 +89,10 @@ func entColumns(file *ast.File, name string) (map[string]entField, error) {
 				switch id.Name {
 				case "string", "bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64":
 					key := field.Names[0].Name
-					out[key] = entField{Name: key, Wire: wire, Type: id.Name, Pointer: nullable}
+					out[key] = entField{
+						Name: key, Wire: wire, Type: id.Name, Pointer: nullable,
+						StringEncoded: slices.Contains(parts[1:], "string"),
+					}
 				}
 			}
 			return out, nil
@@ -225,7 +240,7 @@ func (o entOptions) model(root *os.Root, mod, name string) (entModel, error) {
 	visible := map[string]bool{"id": true}
 	for _, k := range strings.Split(o.Read, ",") {
 		f, ok := columns[k]
-		if !ok || visible[f.Wire] {
+		if !ok || k == "ID" || visible[f.Wire] {
 			return m, fmt.Errorf("invalid public field %q", k)
 		}
 		visible[f.Wire] = true

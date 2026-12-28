@@ -51,8 +51,8 @@ func TestEntScaffold(t *testing.T) {
 	}
 	run(root, "go", "build", "-o", tool, "entgo.io/ent/cmd/ent")
 	run(temp, tool, "generate", "--feature", "intercept", "./internal/ent/schema")
-	run(root, "go", "run", "./cmd/frame", "module", "--dir", temp, "--style", "domain", "--ent", "Product", "--write", "Name,Status,Note,Active", "--read", "Name,Status,Note,Active", "--clear", "Note", "--enum", "Status=0|1", "--soft-delete", "products")
-	copyFile(filepath.Join(fixture, "store_test.go"), "internal/products/store/store_test.go")
+	run(root, "go", "run", "./cmd/frame", "module", "--dir", temp, "--style", "domain", "--ent", "Product", "--write", "Name,Status,Note,Active,Amount", "--read", "Name,Status,Note,Active,Amount", "--clear", "Note,Amount", "--enum", "Status=0|1", "--soft-delete", "products")
+	copyFile(filepath.Join(fixture, "store_test.go"), "internal/products/store_test.go")
 	for _, file := range []string{"model/vo.go", "model/dto.go", "store/mapper_gen.go"} {
 		content, err := os.ReadFile(filepath.Join(temp, "internal/products", file))
 		if err != nil || strings.Contains(string(content), "Secret") {
