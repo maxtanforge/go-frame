@@ -73,22 +73,13 @@ func (s Service) Patch(ctx context.Context, id int64, in PatchProduct) (*ent.Pro
 		if _, err := tx.Product.Query().Where(product.IDEQ(id)).ForUpdate().Only(ctx); err != nil {
 			return mapNotFound(err)
 		}
-		update := tx.Product.UpdateOneID(id)
-		if in.Name.Present {
-			update.SetName(in.Name.Value)
-		}
-		if in.Price.Present {
-			update.SetPrice(in.Price.Value)
-		}
-		if in.Active.Present {
-			update.SetActive(in.Active.Value)
-		}
-		if in.Note.Present {
-			if in.Note.Null {
-				update.ClearNote()
-			} else {
-				update.SetNote(in.Note.Value)
-			}
+		update := tx.Product.UpdateOneID(id).
+			SetNillableName(in.Name.ValuePtr()).
+			SetNillablePrice(in.Price.ValuePtr()).
+			SetNillableActive(in.Active.ValuePtr()).
+			SetNillableNote(in.Note.ValuePtr())
+		if in.Note.Present && in.Note.Null {
+			update.ClearNote()
 		}
 		var err error
 		p, err = update.Save(ctx)

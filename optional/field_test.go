@@ -8,6 +8,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestValuePtr(t *testing.T) {
+	type status int
+	require.Nil(t, (optional.Field[status]{}).ValuePtr())
+	require.Nil(t, (optional.Field[status]{Present: true, Null: true, Value: 2}).ValuePtr())
+	field := optional.Field[status]{Present: true}
+	p := field.ValuePtr()
+	require.NotNil(t, p)
+	require.Equal(t, status(0), *p)
+	*p = 1
+	require.Zero(t, field.Value)
+	require.NotSame(t, p, field.ValuePtr())
+	require.NotNil(t, (optional.Field[bool]{Present: true}).ValuePtr())
+	require.NotNil(t, (optional.Field[string]{Present: true}).ValuePtr())
+}
+
 func TestFieldStates(t *testing.T) {
 	type input struct {
 		Flag  optional.Field[bool]   `json:"flag"`

@@ -26,6 +26,16 @@ func (f Field[T]) ValueOr(fallback T) T {
 	return f.Value
 }
 
+// ValuePtr returns a pointer to a shallow copy of a supplied, non-null value.
+// Omission and null both return nil. Check Null separately to request a clear.
+func (f Field[T]) ValuePtr() *T {
+	if !f.Present || f.Null {
+		return nil
+	}
+	value := f.Value
+	return &value
+}
+
 // MarshalJSON rejects use of request presence fields in a response. Map the
 // field to an explicit response value instead; input values are never disclosed.
 func (Field[T]) MarshalJSON() ([]byte, error) {
