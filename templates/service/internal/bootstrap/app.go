@@ -9,14 +9,9 @@ import (
 	"github.com/maxtanforge/go-frame/app"
 	"github.com/maxtanforge/go-frame/health"
 	"github.com/maxtanforge/go-frame/http/server"
-	"github.com/maxtanforge/go-frame/id"
 )
 
 func runApplication(ctx context.Context, s settings, lg *slog.Logger) error {
-	ids, err := id.NewSnowflake(s.Framework.ID.Node)
-	if err != nil {
-		return err
-	}
 	owned, err := newResources(s.Framework)
 	if err != nil {
 		return err
@@ -34,7 +29,7 @@ func runApplication(ctx context.Context, s settings, lg *slog.Logger) error {
 	compose := plan.compositionHook(func(_ context.Context, deps dependencies, _ *app.Cleanup) error {
 		// Build exactly one complete HTTP router after its dependencies are ready.
 		// Authenticated applications use NewAuthenticated at this same boundary.
-		routes, err := handler(s, lg, checker, ids, deps)
+		routes, err := handler(s, lg, checker, deps)
 		if err != nil {
 			return err
 		}

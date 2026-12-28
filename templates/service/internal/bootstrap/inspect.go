@@ -16,7 +16,6 @@ import (
 	"github.com/maxtanforge/go-frame/health"
 	"github.com/maxtanforge/go-frame/http/openapi"
 	"github.com/maxtanforge/go-frame/http/router"
-	"github.com/maxtanforge/go-frame/id"
 )
 
 // Keep the local report separate from the public OpenAPI selection.
@@ -91,11 +90,7 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 	if err != nil {
 		return err
 	}
-	ids, err := id.NewSnowflake(s.Framework.ID.Node)
-	if err != nil {
-		return err
-	}
-	api, err := compileRoutes(s, slog.New(slog.DiscardHandler), checker, ids, dependencies{})
+	api, err := compileRoutes(s, slog.New(slog.DiscardHandler), checker, dependencies{})
 	if err != nil {
 		return err
 	}

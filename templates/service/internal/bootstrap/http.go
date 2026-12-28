@@ -21,8 +21,8 @@ import (
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
-func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowflake, deps dependencies, extra ...router.Route) (http.Handler, error) {
-	api, err := compileRoutes(s, lg, checker, ids, deps, extra...)
+func handler(s settings, lg *slog.Logger, checker *health.Checker, deps dependencies, extra ...router.Route) (http.Handler, error) {
+	api, err := compileRoutes(s, lg, checker, deps, extra...)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +30,11 @@ func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowf
 	return operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Disabled})(api), nil
 }
 
-func compileRoutes(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowflake, deps dependencies, extra ...router.Route) (*router.Declared, error) {
+func compileRoutes(s settings, lg *slog.Logger, checker *health.Checker, deps dependencies, extra ...router.Route) (*router.Declared, error) {
+	ids, err := id.NewSnowflake(s.Framework.ID.Node)
+	if err != nil {
+		return nil, err
+	}
 	resolver, err := request.NewClientIPResolver(s.TrustedProxies)
 	if err != nil {
 		return nil, err
@@ -61,7 +65,7 @@ func compileRoutes(s settings, lg *slog.Logger, checker *health.Checker, ids *id
 			}
 		}
 	}
-	routes, err := composeFeatures(s)
+	routes, err := composeFeatures(s.Greeting)
 	if err != nil {
 		return nil, err
 	}
@@ -89,12 +93,11 @@ func compileRoutes(s settings, lg *slog.Logger, checker *health.Checker, ids *id
 	return router.NewDeclared(lg, router.DeclaredOptions{
 		Router: opts, Routes: routes, Operations: recorder,
 	})
-
 }
 
-func composeFeatures(s settings) ([]router.Route, error) {
+func composeFeatures(cfg greetingSettings) ([]router.Route, error) {
 	// Greeting requires no infrastructure. New features receive their concrete
 	// dependencies here; see README for database/cache injection.
-	service := greeting.Service{Prefix: s.Greeting.Prefix}
+	service := greeting.Service{Prefix: cfg.Prefix}
 	return greeting.Routes(service)
 }

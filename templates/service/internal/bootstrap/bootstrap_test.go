@@ -210,11 +210,7 @@ func TestMetricsEndpointExplicitOptIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids, err := id.NewSnowflake(0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		routes, err := handler(s, slog.New(slog.NewTextHandler(io.Discard, nil)), checker, ids, dependencies{})
+		routes, err := handler(s, slog.New(slog.NewTextHandler(io.Discard, nil)), checker, dependencies{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -264,12 +260,8 @@ func TestHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids, err := id.NewSnowflake(settings.Value.Framework.ID.Node)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var logs bytes.Buffer
-	h, err := handler(settings.Value, slog.New(slog.NewTextHandler(&logs, nil)), checker, ids, dependencies{})
+	h, err := handler(settings.Value, slog.New(slog.NewTextHandler(&logs, nil)), checker, dependencies{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +311,7 @@ func TestHandlerRejectsInvalidComposition(t *testing.T) {
 		{Method: "GET", Path: "/private", RequireAuth: true, Handler: http.NotFoundHandler()},
 		{Method: "POST", Path: "/greetings", Handler: http.NotFoundHandler()},
 	} {
-		if _, err := handler(loaded.Value, lg, nil, nil, dependencies{}, route); err == nil {
+		if _, err := handler(loaded.Value, lg, nil, dependencies{}, route); err == nil {
 			t.Fatalf("accepted invalid declaration %s", route.Path)
 		}
 	}
@@ -336,10 +328,6 @@ func TestHandlerParameterCaptureRequiresExplicitPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			checker, err := health.New(health.Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			ids, err := id.NewSnowflake(0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -362,7 +350,7 @@ func TestHandlerParameterCaptureRequiresExplicitPolicy(t *testing.T) {
 				})
 				path = "/capture/42?tag=one&tag=two&password=private"
 			}
-			routes, err := handler(settings.Value, slog.New(slog.NewJSONHandler(&logs, nil)), checker, ids, dependencies{}, extra...)
+			routes, err := handler(settings.Value, slog.New(slog.NewJSONHandler(&logs, nil)), checker, dependencies{}, extra...)
 			if err != nil {
 				t.Fatal(err)
 			}
