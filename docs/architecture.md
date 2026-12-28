@@ -17,7 +17,7 @@
 | 公开接口文档 | http/openapi | 只读取已编译的路由快照，按输入转换策略描述字符串长度，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
 | DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
 | 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
-| SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
+| SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 和 Ent 共享事务收尾逻辑，SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
 | 身份与观测 | auth、telemetry | 值模型与适配隔离，关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证借用验证器和业务身份解析函数，内置健康探针共享访问与操作记录的静默标记，访问日志读取路由组静默和慢请求策略，采样不影响操作审计与指标 |
@@ -99,7 +99,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 顺序遍历 | `pagination.CursorQuery.Page`、`Walk`、`CursorPage` | 以独立唯一键续页，不执行 COUNT |
 | 创建/更新审计元数据 | `audit.New`、`Fields.WithUpdate` | 显式 Actor 与 UTC 毫秒时间；不处理权限、事务、完整审计历史或并发版本 |
 | SQL 排序与分页后缀 | `database/query.OrderBy`、`LimitOffset` | 严格列白名单、显式方言和参数起点；业务负责查询主体和唯一排序声明 |
-| 数据库事务 | `database.DB.WithTx`、`database/ent.WithTx` | 显式 SQL/Ent 事务；成功提交，错误／panic 回滚；不做事务自动重试 |
+| 数据库事务 | `database.DB.WithTx`、`database/ent.WithTx` | 显式 SQL/Ent 事务，提交前检查截止时间，失败时尝试回滚，不自动重试 |
 | Ent 连接适配 | `database/ent.New` | 借用 SQL 池，安全日志；原生 Ent 事务，不导入具体数据库驱动 |
 | Ent 建模约定 | `IDMixin`、`CreatedMixin`、`AuditMixin`、`NewIDHook`、`NewAuditHook` | 审计 runtime hook 一次注册，通过生成接口识别标准 Mixin；身份 ID/Name 自动填充，不配置表名、不自动迁移 |
 | Ent 分页、排序与错误分类 | `database/ent.QueryPage`、`QuerySlice`、`NewSorter`、`Sorter.Resolve`、`ErrorClassifier` | 泛型列表执行器复用已过滤 query，多查一条推导 has_more；排序走类型化白名单；错误分类只返回类别并保留原始错误，公开文案由业务决定 |
@@ -216,7 +216,7 @@ Prepared JSON 不承诺调用 DTO 的自定义 UnmarshalJSON；低层 DecodeJSON
 
 database.Executor 为池和 SQL 事务共享的执行接口。一个原子用例中的多个仓储必须收到同一个事务执行器；context 只传递取消和观测，不自动绑定事务。Rows 由调用方关闭；回调结束后不能保留事务。Ent 使用当前事务生成客户端，不能用相同 context 代替相同 tx。
 
-事务成功提交，回调失败或已知取消回滚，panic/Goexit 尝试清理并继续传播。回调失败与 context 取消同时发生时，两个原因均保留。提交结果不明不能自动重试；SQL Commit 后事务可能已终结，Ent 的提交 hook 可能在实际提交前失败，因此两者清理行为遵循各自生命周期。清理时只忽略最终指向 sql.ErrTxDone 的单条包装链；复合错误完整保留，避免丢失独立的回滚钩子失败。再次 WithTx 不自动加入已有事务，不提供 savepoint、跨 DB 原子性或 Redis 回滚；幂等、outbox 和补偿由业务选择。
+SQL 与 Ent 在开启前、开启后和提交前同时检查取消信号与截止时间。回调失败或已知取消时回滚，panic/Goexit 尝试清理并继续传播。回调失败与 context 取消同时发生时，两个原因均保留。提交结果不明不能自动重试；SQL Commit 后事务可能已终结，Ent 的提交 hook 可能在实际提交前失败，因此两者清理行为遵循各自生命周期。清理时只忽略最终指向 sql.ErrTxDone 的单条包装链；复合错误完整保留，避免丢失独立的回滚钩子失败。再次 WithTx 不自动加入已有事务，不提供 savepoint、跨 DB 原子性或 Redis 回滚；幂等、outbox 和补偿由业务选择。
 
 跨仓储事务与事务外副作用的完整接线见[事务示例](../examples/database/transactions/README.md)。远端已执行而本地尚未确认时，恢复处理可能重放；接收端幂等契约见[设备同步](../examples/applications/api/internal/devicesync/README.md)。
 

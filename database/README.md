@@ -20,7 +20,7 @@ MySQL 导入 `database/mysql`，调用 `mysql.Open(mysql.Options{DSN: ..., Pool:
 
 自定义 TLS、凭据提供器等高级场景可直接配置驱动的 `driver.Connector`，再调用 `database.Open(connector, poolOptions)`。成功构造后连接池归 DB 所有；参数校验失败时框架不会关闭调用方的 connector。Close 幂等，重复调用返回同一关闭结果。
 
-`database.Executor` 是 `*sql.DB` 与 `*sql.Tx` 共用的查询接口，包含 ExecContext、QueryContext 和 QueryRowContext。业务仓储显式接收它，事务内的多个操作始终传递同一个执行器。可选 [frame 实例入口](../docs/architecture.md) 借用具名 DB，以 `WithTx` 向业务回调提供事务执行器；连接的创建和关闭仍由启动层负责，见 [frame 消费示例](../examples/database/transactions/README.md)。
+`database.Executor` 是 `*sql.DB` 与 `*sql.Tx` 共用的查询接口，包含 ExecContext、QueryContext 和 QueryRowContext。业务仓储显式接收它，事务内的多个操作始终传递同一个执行器。业务入口显式注入连接池，以 `WithTx` 向回调提供事务执行器。启动层负责创建和关闭连接池，见[事务示例](../examples/database/transactions/README.md)。
 
 ## 可选 Ent
 
@@ -28,6 +28,8 @@ MySQL 导入 `database/mysql`，调用 `mysql.Open(mysql.Options{DSN: ..., Pool:
 `entdb.New(db.SQLDB(), entdb.Options{Dialect: "postgres"})` 只借用现有池，
 不导入具体数据库驱动、不 Ping、不自动迁移；客户端使用业务项目自己的生成代码。
 `Driver.Close` 不关闭借用池，真正的关闭仍由本包的池所有者完成。
+`WithTx` 在开启前、开启后和提交前检查取消与截止时间。即使取消信号延迟送达，已到期的事务也会停止进入下一步。回调错误、取消和实际返回的回滚错误可通过 `errors.Is` 分别判断。提交成功后不会因随后取消而改报失败。
+
 原生 Ent 事务与本包 SQL 事务不会自动相互加入，事务中必须始终使用同一事务客户端。
 完整接线见 [Ent 商品样例](../examples/database/ent/README.md)。
 

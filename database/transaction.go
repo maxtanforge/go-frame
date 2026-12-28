@@ -7,15 +7,17 @@ import (
 	"fmt"
 
 	"github.com/maxtanforge/go-frame/database/internal/txcleanup"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
+	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
 // WithTx commits a successful callback, or rolls back on error, panic, or goroutine exit.
 // The callback must not commit or roll back the transaction itself.
 func (d *DB) WithTx(ctx context.Context, opts *sql.TxOptions, fn func(*sql.Tx) error) error {
-	if ctx == nil {
+	if isnil.Check(ctx) {
 		return errors.New("database: context is required")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return err
 	}
 	if d.SQLDB() == nil {
@@ -28,30 +30,9 @@ func (d *DB) WithTx(ctx context.Context, opts *sql.TxOptions, fn func(*sql.Tx) e
 	if err != nil {
 		return fmt.Errorf("database: begin transaction: %w", err)
 	}
-	// Rollback is a no-op after Commit or the explicit rollback below.
-	defer func() { _ = tx.Rollback() }()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	err = fn(tx)
-	if canceled := ctx.Err(); canceled != nil {
-		if err == nil {
-			err = canceled
-		} else if !errors.Is(err, canceled) {
-			err = errors.Join(err, canceled)
-		}
-	}
-	if err != nil {
-		rollbackErr := tx.Rollback()
-		if rollbackErr != nil && !txcleanup.OnlyCompleted(rollbackErr) {
-			return errors.Join(err, fmt.Errorf("database: rollback: %w", rollbackErr))
-		}
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("database: commit: %w", err)
-	}
-	return nil
+	return txcleanup.Run(ctx, tx, fn, func(op string, err error) error {
+		return fmt.Errorf("database: %s: %w", op, err)
+	})
 }
 
 // WithTxResult returns the result only once the database confirms the commit.

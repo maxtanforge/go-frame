@@ -48,9 +48,9 @@
 |---|---|
 | [`id`](../id/README.md) | 显式节点雪花 ID、回拨检测、可取消的序列耗尽等待 |
 | [`pagination`](../pagination/README.md)、[`database/query`](../database/query/README.md) | 受限 Offset 窗口、统一分页结果、排序白名单及 SQL 方言片段、分组策略、Page 与 Slice 转换、游标分页与分批遍历 |
-| [`database`](../database/README.md) | 通用 `database/sql` 连接池、参数校验、事务提交/回滚、底层 `*sql.DB` |
+| [`database`](../database/README.md) | 通用 `database/sql` 连接池、参数校验、事务截止时间检查与提交/回滚、底层 `*sql.DB` |
 | [`database/mysql`](../database/README.md)、[`database/postgres`](../database/README.md) | 可选驱动适配，DSN 解析与 connector 构建 |
-| [`database/ent`](../database/ent/README.md) | Ent 借用池、安全日志、审计 Hook，以及强类型分页、事务、排序和错误分类。事务结果仅在成功提交后返回 |
+| [`database/ent`](../database/ent/README.md) | Ent 借用池、安全日志、审计 Hook，以及强类型分页、事务、排序和错误分类。提交前检查截止时间，事务结果仅在成功提交后返回 |
 | [`database/audit`](../database/audit/README.md)、[`database/audit/principal`](../database/audit/README.md) | 显式操作人、UTC 毫秒创建/更新字段及校验、操作事件主体转换 |
 | [`database/sqllog`](../database/sqllog/README.md) | 记录原生 SQL 执行器的慢调用和失败，不含语句与参数。迭代及 Scan 错误由调用方处理 |
 | [`redis`](../redis/README.md) | 连接池硬上限、context 超时、ACL、TLS、自定义读写超时、固定窗口计数器 |

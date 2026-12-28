@@ -13,7 +13,7 @@
 | 接口文档 | [http/openapi](../http/openapi/README.md) |
 | DTO 路由和同仓站点 | [http/endpoint](../http/endpoint/README.md)、[http/site](../http/site/README.md) |
 | 请求与响应 | [http/request](../http/request/README.md)、[http/binding](../http/binding/README.md)、[http/respond](../http/respond/README.md)、[http/httperror](../http/httperror/README.md)、[http/client](../http/client/README.md) |
-| SQL 与审计 | [database](../database/README.md)、[database/sqllog](../database/sqllog/README.md)、[database/mysql](../database/mysql)、[database/postgres](../database/postgres)、[database/ent](../database/ent/README.md)、[database/query](../database/query/README.md)、[database/audit](../database/audit/README.md)、[database/audit/principal](../database/audit/principal) |
+| SQL、事务与审计 | [database](../database/README.md)、[database/sqllog](../database/sqllog/README.md)、[database/mysql](../database/mysql)、[database/postgres](../database/postgres)、[database/ent](../database/ent/README.md)、[database/query](../database/query/README.md)、[database/audit](../database/audit/README.md)、[database/audit/principal](../database/audit/principal) |
 | Redis、缓存与租约 | [redis](../redis/README.md)、[cache](../cache/README.md)、[cache/memory](../cache/memory)、[cache/redis](../cache/redis)、[lock/redis](../lock/redis/README.md) |
 | 运行支撑 | [concurrency](../concurrency/README.md)、[schedule](../schedule/README.md)、[health](../health/README.md) |
 | 身份认证 | [auth/principal](../auth/principal/README.md)、[auth/token](../auth/token/README.md)、[auth/http](../auth/http/README.md) |

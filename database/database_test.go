@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"runtime"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -112,6 +113,37 @@ func (t *fakeTx) Rollback() error {
 		t.state.rollbackHook()
 	}
 	return t.state.rollbackErr
+}
+
+// The deadline has elapsed, but cancellation hasn't been delivered yet.
+type delayedCancel struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c delayedCancel) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func TestWithTxDeadlineDuringBegin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := delayedCancel{t.Context(), time.Now().Add(time.Second)}
+		cleanup := errors.New("rollback failed")
+		state := &txState{beginHook: func() { time.Sleep(time.Second) }, rollbackErr: cleanup}
+		db := &DB{sqlDB: sql.OpenDB(txConnector{state})}
+		defer func() { require.NoError(t, db.Close()) }()
+
+		err := db.WithTx(ctx, nil, func(*sql.Tx) error {
+			t.Error("expired transaction reached callback")
+			return nil
+		})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, cleanup)
+		require.Equal(t, 1, state.rollbacks)
+		require.Zero(t, state.commits)
+
+		err = db.WithTx(ctx, nil, func(*sql.Tx) error { return nil })
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, 1, state.begins)
+	})
 }
 
 func TestWithTx(t *testing.T) {

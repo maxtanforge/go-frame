@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"runtime"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	entdb "github.com/maxtanforge/go-frame/database/ent"
 	"github.com/stretchr/testify/require"
@@ -19,6 +21,29 @@ type testTx struct {
 
 func (tx *testTx) Commit() error   { tx.commits++; return tx.commitErr }
 func (tx *testTx) Rollback() error { tx.rollbacks++; return tx.rollbackErr }
+
+type delayedCancel struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c delayedCancel) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func TestWithTxResultDeadlineBeforeCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := delayedCancel{t.Context(), time.Now().Add(time.Second)}
+		tx := &testTx{}
+		begin := func(context.Context) (*testTx, error) { return tx, nil }
+		value, err := entdb.WithTxResult(ctx, begin, func(*testTx) (int, error) {
+			time.Sleep(time.Second)
+			return 42, nil
+		})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Zero(t, value)
+		require.Zero(t, tx.commits)
+		require.Equal(t, 1, tx.rollbacks)
+	})
+}
 
 func TestWithTxOutcomes(t *testing.T) {
 	beginErr, callbackErr, commitErr, rollbackErr := errors.New("begin"), errors.New("callback"), errors.New("commit"), errors.New("rollback")

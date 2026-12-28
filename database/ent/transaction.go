@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/maxtanforge/go-frame/database/internal/txcleanup"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
@@ -26,11 +27,11 @@ type Transaction interface {
 // Only single wrapping chains ending in sql.ErrTxDone are ignored during cleanup.
 // Compound cleanup errors are retained so independent hook failures are not lost.
 // Entities returned from fn may still need their generated Unwrap method.
-func WithTx[T Transaction](ctx context.Context, begin func(context.Context) (T, error), fn func(T) error) (err error) {
+func WithTx[T Transaction](ctx context.Context, begin func(context.Context) (T, error), fn func(T) error) error {
 	if isnil.Check(ctx) || begin == nil || fn == nil {
 		return errors.New("entdb: transaction context, begin and callback must not be nil")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return err
 	}
 	tx, err := begin(ctx)
@@ -40,31 +41,7 @@ func WithTx[T Transaction](ctx context.Context, begin func(context.Context) (T, 
 	if isnil.Check(tx) {
 		return errors.New("entdb: begin returned a nil transaction")
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			if rollbackErr := tx.Rollback(); rollbackErr != nil && !txcleanup.OnlyCompleted(rollbackErr) {
-				err = errors.Join(err, rollbackErr)
-			}
-		}
-	}()
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-	err = fn(tx)
-	if canceled := ctx.Err(); canceled != nil {
-		if err == nil {
-			err = canceled
-		} else if !errors.Is(err, canceled) {
-			err = errors.Join(err, canceled)
-		}
-	}
-	if err != nil {
-		return err
-	}
-	err = tx.Commit()
-	committed = err == nil
-	return err
+	return txcleanup.Run(ctx, tx, fn, nil)
 }
 
 // WithTxResult returns a snapshot only after WithTx confirms the commit.

@@ -106,26 +106,25 @@ func (s *Store) Update(ctx context.Context, id domain.ID, change func(*domain.En
 	if !id.Valid() || change == nil {
 		return domain.Entity{}, domain.ErrInvalid
 	}
-	var result domain.Entity
-	err := entdb.WithTx(ctx, s.client.Tx, func(tx *generated.Tx) error {
+	return entdb.WithTxResult(ctx, s.client.Tx, func(tx *generated.Tx) (domain.Entity, error) {
 		client := tx.Client()
 		v, err := client.Category.Query().Where(entcategory.IDEQ(id.Int64())).ForUpdate().Only(ctx)
 		if err != nil {
-			return translated(err)
+			return domain.Entity{}, translated(err)
 		}
 		before := snapshot(v)
 		after := before
 		if err := change(&after); err != nil {
-			return err
+			return domain.Entity{}, err
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return domain.Entity{}, err
 		}
 		if before.ID != after.ID || before.ParentID != after.ParentID || before.Owner != after.Owner || before.System != after.System {
-			return domain.ErrImmutable
+			return domain.Entity{}, domain.ErrImmutable
 		}
 		if err := validateEntity(after); err != nil {
-			return err
+			return domain.Entity{}, err
 		}
 		update := client.Category.UpdateOneID(id.Int64()).SetName(after.Name)
 		if after.HasNote {
@@ -135,15 +134,10 @@ func (s *Store) Update(ctx context.Context, id domain.ID, change func(*domain.En
 		}
 		saved, err := update.Save(ctx)
 		if err != nil {
-			return translated(err)
+			return domain.Entity{}, translated(err)
 		}
-		result = snapshot(saved)
-		return nil
+		return snapshot(saved), nil
 	})
-	if err != nil {
-		return domain.Entity{}, err
-	}
-	return result, nil
 }
 
 // Delete checks a locked snapshot before removing it.
