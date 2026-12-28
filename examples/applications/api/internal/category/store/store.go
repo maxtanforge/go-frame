@@ -10,7 +10,7 @@ import (
 	"github.com/maxtanforge/go-frame/examples/applications/api/internal/category/domain"
 	generated "github.com/maxtanforge/go-frame/examples/applications/api/internal/ent"
 	"github.com/maxtanforge/go-frame/examples/applications/api/internal/ent/book"
-	entity "github.com/maxtanforge/go-frame/examples/applications/api/internal/ent/category"
+	entcategory "github.com/maxtanforge/go-frame/examples/applications/api/internal/ent/category"
 )
 
 // Store uses the caller's configured Ent driver and transaction boundaries.
@@ -25,10 +25,10 @@ func New(client *generated.Client) (*Store, error) {
 	}
 	return &Store{client: client}, nil
 }
-func snapshot(v *generated.Category) domain.Model {
+func snapshot(v *generated.Category) domain.Entity {
 	id, _ := domain.NewID(v.ID)
 	parent, _ := domain.NewID(v.ParentID)
-	m := domain.Model{ID: id, ParentID: parent, Owner: v.Owner, Name: v.Name, System: v.System}
+	m := domain.Entity{ID: id, ParentID: parent, Owner: v.Owner, Name: v.Name, System: v.System}
 	if v.Note != nil {
 		m.Note = *v.Note
 		m.HasNote = true
@@ -41,7 +41,7 @@ func translated(err error) error {
 	}
 	return err
 }
-func validModel(m domain.Model) error {
+func validateEntity(m domain.Entity) error {
 	if !m.ID.Valid() || !m.ParentID.Valid() || m.Owner == "" || len(m.Owner) > 128 {
 		return domain.ErrInvalid
 	}
@@ -55,39 +55,39 @@ func validModel(m domain.Model) error {
 }
 
 // Find returns a value snapshot without sharing a mutable entity pointer.
-func (s *Store) Find(ctx context.Context, id domain.ID) (domain.Model, error) {
+func (s *Store) Find(ctx context.Context, id domain.ID) (domain.Entity, error) {
 	if !id.Valid() {
-		return domain.Model{}, domain.ErrInvalid
+		return domain.Entity{}, domain.ErrInvalid
 	}
 	v, err := s.client.Category.Get(ctx, id.Int64())
 	if err != nil {
-		return domain.Model{}, translated(err)
+		return domain.Entity{}, translated(err)
 	}
 	return snapshot(v), nil
 }
 
 // Create locks the parent and authorizes before inserting a user category.
-func (s *Store) Create(ctx context.Context, m domain.Model, check func(string) error) (domain.Model, error) {
+func (s *Store) Create(ctx context.Context, m domain.Entity, check func(string) error) (domain.Entity, error) {
 	if check == nil || m.System {
-		return domain.Model{}, domain.ErrInvalid
+		return domain.Entity{}, domain.ErrInvalid
 	}
-	if err := validModel(m); err != nil {
-		return domain.Model{}, err
+	if err := validateEntity(m); err != nil {
+		return domain.Entity{}, err
 	}
-	return entdb.WithTxResult(ctx, s.client.Tx, func(tx *generated.Tx) (domain.Model, error) {
+	return entdb.WithTxResult(ctx, s.client.Tx, func(tx *generated.Tx) (domain.Entity, error) {
 		client := tx.Client()
 		parent, err := client.Book.Query().Where(book.IDEQ(m.ParentID.Int64())).ForUpdate().Only(ctx)
 		if err != nil {
-			return domain.Model{}, translated(err)
+			return domain.Entity{}, translated(err)
 		}
 		if err := check(parent.Owner); err != nil {
-			return domain.Model{}, err
+			return domain.Entity{}, err
 		}
 		if err := ctx.Err(); err != nil {
-			return domain.Model{}, err
+			return domain.Entity{}, err
 		}
 		if m.Owner != parent.Owner {
-			return domain.Model{}, domain.ErrForbidden
+			return domain.Entity{}, domain.ErrForbidden
 		}
 		create := client.Category.Create().SetID(m.ID.Int64()).SetParentID(m.ParentID.Int64()).SetOwner(m.Owner).SetName(m.Name).SetSystem(false)
 		if m.HasNote {
@@ -95,21 +95,21 @@ func (s *Store) Create(ctx context.Context, m domain.Model, check func(string) e
 		}
 		v, err := create.Save(ctx)
 		if err != nil {
-			return domain.Model{}, translated(err)
+			return domain.Entity{}, translated(err)
 		}
 		return snapshot(v), nil
 	})
 }
 
 // Update locks, runs the business callback, and persists only name and note.
-func (s *Store) Update(ctx context.Context, id domain.ID, change func(*domain.Model) error) (domain.Model, error) {
+func (s *Store) Update(ctx context.Context, id domain.ID, change func(*domain.Entity) error) (domain.Entity, error) {
 	if !id.Valid() || change == nil {
-		return domain.Model{}, domain.ErrInvalid
+		return domain.Entity{}, domain.ErrInvalid
 	}
-	var result domain.Model
+	var result domain.Entity
 	err := entdb.WithTx(ctx, s.client.Tx, func(tx *generated.Tx) error {
 		client := tx.Client()
-		v, err := client.Category.Query().Where(entity.IDEQ(id.Int64())).ForUpdate().Only(ctx)
+		v, err := client.Category.Query().Where(entcategory.IDEQ(id.Int64())).ForUpdate().Only(ctx)
 		if err != nil {
 			return translated(err)
 		}
@@ -124,7 +124,7 @@ func (s *Store) Update(ctx context.Context, id domain.ID, change func(*domain.Mo
 		if before.ID != after.ID || before.ParentID != after.ParentID || before.Owner != after.Owner || before.System != after.System {
 			return domain.ErrImmutable
 		}
-		if err := validModel(after); err != nil {
+		if err := validateEntity(after); err != nil {
 			return err
 		}
 		update := client.Category.UpdateOneID(id.Int64()).SetName(after.Name)
@@ -141,19 +141,19 @@ func (s *Store) Update(ctx context.Context, id domain.ID, change func(*domain.Mo
 		return nil
 	})
 	if err != nil {
-		return domain.Model{}, err
+		return domain.Entity{}, err
 	}
 	return result, nil
 }
 
 // Delete checks a locked snapshot before removing it.
-func (s *Store) Delete(ctx context.Context, id domain.ID, check func(domain.Model) error) error {
+func (s *Store) Delete(ctx context.Context, id domain.ID, check func(domain.Entity) error) error {
 	if !id.Valid() || check == nil {
 		return domain.ErrInvalid
 	}
 	return entdb.WithTx(ctx, s.client.Tx, func(tx *generated.Tx) error {
 		client := tx.Client()
-		v, err := client.Category.Query().Where(entity.IDEQ(id.Int64())).ForUpdate().Only(ctx)
+		v, err := client.Category.Query().Where(entcategory.IDEQ(id.Int64())).ForUpdate().Only(ctx)
 		if err != nil {
 			return translated(err)
 		}
@@ -169,12 +169,12 @@ func (s *Store) Delete(ctx context.Context, id domain.ID, check func(domain.Mode
 
 // List authorizes the parent in a ReadCommitted transaction, then counts and
 // reads in ascending ID order. Count and records can see different commits.
-func (s *Store) List(ctx context.Context, parentID domain.ID, offset, size int64, check func(string) error) ([]domain.Model, int64, error) {
+func (s *Store) List(ctx context.Context, parentID domain.ID, offset, size int64, check func(string) error) ([]domain.Entity, int64, error) {
 	maxInt := int64(int(^uint(0) >> 1))
 	if !parentID.Valid() || check == nil || offset < 0 || offset > maxInt || size < 1 || size > maxInt {
 		return nil, 0, domain.ErrInvalid
 	}
-	result := make([]domain.Model, 0)
+	result := make([]domain.Entity, 0)
 	var total int
 	begin := func(ctx context.Context) (*generated.Tx, error) {
 		return s.client.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -191,12 +191,12 @@ func (s *Store) List(ctx context.Context, parentID domain.ID, offset, size int64
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		q := client.Category.Query().Where(entity.ParentIDEQ(parentID.Int64()), entity.OwnerEQ(parent.Owner))
+		q := client.Category.Query().Where(entcategory.ParentIDEQ(parentID.Int64()), entcategory.OwnerEQ(parent.Owner))
 		total, err = q.Clone().Count(ctx)
 		if err != nil {
 			return err
 		}
-		rows, err := q.Order(generated.Asc(entity.FieldID)).Offset(int(offset)).Limit(int(size)).All(ctx)
+		rows, err := q.Order(generated.Asc(entcategory.FieldID)).Offset(int(offset)).Limit(int(size)).All(ctx)
 		if err != nil {
 			return err
 		}

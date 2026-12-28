@@ -33,52 +33,52 @@ func TestCanonicalID(t *testing.T) {
 // Holding the lock covers load/check/write; callbacks see only a detached copy.
 type memoryRepository struct {
 	mu      sync.Mutex
-	model   Model
+	entity  Entity
 	seen    context.Context
 	failure error
 }
 
-func (r *memoryRepository) Find(ctx context.Context, id ID) (Model, error) {
+func (r *memoryRepository) Find(ctx context.Context, id ID) (Entity, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.seen = ctx
 	if err := ctx.Err(); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if r.failure != nil {
-		return Model{}, r.failure
+		return Entity{}, r.failure
 	}
-	if r.model.ID != id {
-		return Model{}, ErrNotFound
+	if r.entity.ID != id {
+		return Entity{}, ErrNotFound
 	}
-	return r.model, nil
+	return r.entity, nil
 }
-func (r *memoryRepository) Update(ctx context.Context, id ID, change func(*Model) error) (Model, error) {
+func (r *memoryRepository) Update(ctx context.Context, id ID, change func(*Entity) error) (Entity, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.seen = ctx
 	if err := ctx.Err(); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if r.failure != nil {
-		return Model{}, r.failure
+		return Entity{}, r.failure
 	}
-	if r.model.ID != id {
-		return Model{}, ErrNotFound
+	if r.entity.ID != id {
+		return Entity{}, ErrNotFound
 	}
-	next := r.model
+	next := r.entity
 	if err := change(&next); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
-	r.model = next
+	r.entity = next
 	return next, nil
 }
 func fixture() (*memoryRepository, Service, ID) {
 	id, _ := NewID(1)
-	r := &memoryRepository{model: Model{ID: id, Owner: "alice", Name: "old", Note: "kept", HasNote: true}}
+	r := &memoryRepository{entity: Entity{ID: id, Owner: "alice", Name: "old", Note: "kept", HasNote: true}}
 	return r, Service{Repository: r}, id
 }
 func TestPatchNoteStates(t *testing.T) {
@@ -93,7 +93,7 @@ func TestPatchNoteStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, s, id := fixture()
 			out, err := s.Patch(context.Background(), "alice", PatchCommand{ID: id, Name: NameChange{Set: true, Value: "updated"}, Note: tc.change})
-			if err != nil || out.Note != tc.note || out.HasNote != tc.present || r.model.Name != "updated" {
+			if err != nil || out.Note != tc.note || out.HasNote != tc.present || r.entity.Name != "updated" {
 				t.Fatalf("%+v, %v", out, err)
 			}
 		})
@@ -113,34 +113,34 @@ func TestBusinessGuards(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, s, id := fixture()
-			r.model.System = tc.system
-			before := r.model
+			r.entity.System = tc.system
+			before := r.entity
 			cmd := tc.command
 			if tc.name != "invalid ID" && cmd.ID == (ID{}) {
 				cmd = PatchCommand{ID: id, Name: NameChange{Set: true, Value: "new"}}
 			}
 			_, err := s.Patch(context.Background(), tc.actor, cmd)
-			if !errors.Is(err, tc.want) || r.model != before {
-				t.Fatalf("%v, model changed=%v", err, r.model != before)
+			if !errors.Is(err, tc.want) || r.entity != before {
+				t.Fatalf("%v, entity changed=%v", err, r.entity != before)
 			}
 		})
 	}
 }
 func TestRepositoryRollbackAndNoRetainedPointer(t *testing.T) {
 	r, _, id := fixture()
-	before := r.model
+	before := r.entity
 	rejection := errors.New("reject")
-	var retained *Model
-	_, err := r.Update(context.Background(), id, func(m *Model) error { m.Name = "bad"; return rejection })
-	if !errors.Is(err, rejection) || r.model != before {
+	var retained *Entity
+	_, err := r.Update(context.Background(), id, func(m *Entity) error { m.Name = "bad"; return rejection })
+	if !errors.Is(err, rejection) || r.entity != before {
 		t.Fatal("rejection committed")
 	}
-	_, err = r.Update(context.Background(), id, func(m *Model) error { m.Name = "good"; retained = m; return nil })
+	_, err = r.Update(context.Background(), id, func(m *Entity) error { m.Name = "good"; retained = m; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	retained.Name = "later"
-	if r.model.Name != "good" {
+	if r.entity.Name != "good" {
 		t.Fatal("retained pointer changed store")
 	}
 }
@@ -175,14 +175,14 @@ func TestUTF8ByteLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, s, id := fixture()
-			before := r.model
+			before := r.entity
 			_, err := s.Patch(context.Background(), "alice", PatchCommand{ID: id, Name: NameChange{Set: true, Value: tc.value}})
 			if tc.valid {
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if !errors.Is(err, ErrInvalid) || r.model != before {
-				t.Fatal("invalid input changed model", err)
+			} else if !errors.Is(err, ErrInvalid) || r.entity != before {
+				t.Fatal("invalid input changed entity", err)
 			}
 		})
 	}

@@ -73,9 +73,9 @@ func TestCreateAuditFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := &createBody{Reader: strings.NewReader(tc.body)}
 			calls := 0
-			w, event := runCreate(context.Background(), t, tc.path, body, func(context.Context, string, domain.ID, string) (domain.Model, error) {
+			w, event := runCreate(context.Background(), t, tc.path, body, func(context.Context, string, domain.ID, string) (domain.Entity, error) {
 				calls++
-				return domain.Model{}, tc.failure
+				return domain.Entity{}, tc.failure
 			}, true)
 			if w.Code != tc.status || calls != tc.calls || event.ResourceType != tc.kind || event.ResourceID != tc.id {
 				t.Fatalf("status=%d calls=%d event=%+v body=%s", w.Code, calls, event, w.Body.String())
@@ -93,14 +93,14 @@ func TestCreateAuditFailures(t *testing.T) {
 func TestCreateSuccessReplacesParent(t *testing.T) {
 	ctx := principal.IntoContext(context.Background(), principal.Principal{ID: "alice", Issuer: "test"})
 	id, _ := domain.NewID(42)
-	w, event := runCreate(ctx, t, "7", &createBody{Reader: strings.NewReader(`{"name":"new"}`)}, func(ctx context.Context, actor string, parent domain.ID, name string) (domain.Model, error) {
+	w, event := runCreate(ctx, t, "7", &createBody{Reader: strings.NewReader(`{"name":"new"}`)}, func(ctx context.Context, actor string, parent domain.ID, name string) (domain.Entity, error) {
 		if actor != "alice" || parent.String() != "7" || name != "new" {
 			t.Fatalf("actor=%s parent=%s name=%s", actor, parent, name)
 		}
 		if _, ok := principal.FromContext(ctx); !ok {
 			t.Fatal("principal lost")
 		}
-		return domain.Model{ID: id, Name: name, Owner: "private"}, nil
+		return domain.Entity{ID: id, Name: name, Owner: "private"}, nil
 	}, true)
 	if w.Code != 200 || event.ResourceType != "category" || event.ResourceID != "42" || !strings.Contains(w.Body.String(), `"id":"42"`) || strings.Contains(w.Body.String(), "private") {
 		t.Fatalf("%d %s %+v", w.Code, w.Body.String(), event)
@@ -121,10 +121,10 @@ func TestCreateCancellationStopsLaterStages(t *testing.T) {
 			}
 			calls := 0
 			id, _ := domain.NewID(42)
-			w, event := runCreate(ctx, t, "7", body, func(context.Context, string, domain.ID, string) (domain.Model, error) {
+			w, event := runCreate(ctx, t, "7", body, func(context.Context, string, domain.ID, string) (domain.Entity, error) {
 				calls++
 				cancel()
-				return domain.Model{ID: id}, nil
+				return domain.Entity{ID: id}, nil
 			}, true)
 			if event.ResourceType == "category" || w.Body.Len() != 0 || event.Outcome != operation.Canceled {
 				t.Fatalf("%s %+v", w.Body.String(), event)
@@ -150,9 +150,9 @@ func TestCreateRequiresRecorderAndValidResult(t *testing.T) {
 	for _, record := range []bool{false, true} {
 		body := &createBody{Reader: strings.NewReader(`{"name":"new"}`)}
 		calls := 0
-		w, event := runCreate(context.Background(), t, "7", body, func(context.Context, string, domain.ID, string) (domain.Model, error) {
+		w, event := runCreate(context.Background(), t, "7", body, func(context.Context, string, domain.ID, string) (domain.Entity, error) {
 			calls++
-			return domain.Model{}, nil
+			return domain.Entity{}, nil
 		}, record)
 		if w.Code != 500 || strings.Contains(w.Body.String(), "recorder missing") {
 			t.Fatalf("%d %s", w.Code, w.Body.String())
@@ -175,9 +175,9 @@ func TestCreateCancellationRetainsBusinessFailure(t *testing.T) {
 	var diagnostics strings.Builder
 	ctx = logger.IntoContext(ctx, slog.New(slog.NewTextHandler(&diagnostics, nil)))
 	cause := errors.New("create storage failed")
-	w, event := runCreate(ctx, t, "7", &createBody{Reader: strings.NewReader(`{"name":"new"}`)}, func(context.Context, string, domain.ID, string) (domain.Model, error) {
+	w, event := runCreate(ctx, t, "7", &createBody{Reader: strings.NewReader(`{"name":"new"}`)}, func(context.Context, string, domain.ID, string) (domain.Entity, error) {
 		cancel()
-		return domain.Model{}, cause
+		return domain.Entity{}, cause
 	}, true)
 	if w.Body.Len() != 0 || event.ResourceType != "book" || event.ResourceID != "7" || event.Outcome != operation.Canceled {
 		t.Fatalf("body=%s event=%+v", w.Body.String(), event)
@@ -192,9 +192,9 @@ func TestCreateCancellationRetainsBusinessFailure(t *testing.T) {
 func TestCreateMetadataWithoutRecorderFailsBeforeBody(t *testing.T) {
 	calls := 0
 	id, _ := domain.NewID(42)
-	h, err := createHandler(func(context.Context, string, domain.ID, string) (domain.Model, error) {
+	h, err := createHandler(func(context.Context, string, domain.ID, string) (domain.Entity, error) {
 		calls++
-		return domain.Model{ID: id}, nil
+		return domain.Entity{ID: id}, nil
 	})
 	if err != nil {
 		t.Fatal(err)

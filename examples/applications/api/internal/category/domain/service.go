@@ -18,7 +18,7 @@ func input(actor string, id ID) error {
 	}
 	return nil
 }
-func permitted(actor string, m Model) error {
+func permitted(actor string, m Entity) error {
 	if m.Owner != actor {
 		return ErrForbidden
 	}
@@ -26,45 +26,45 @@ func permitted(actor string, m Model) error {
 }
 
 // Find loads a category owned by the actor.
-func (s Service) Find(ctx context.Context, actor string, id ID) (Model, error) {
+func (s Service) Find(ctx context.Context, actor string, id ID) (Entity, error) {
 	if err := ctx.Err(); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if err := input(actor, id); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	m, err := s.Repository.Find(ctx, id)
 	if err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if err := permitted(actor, m); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	return m, nil
 }
 
 // Patch checks ownership and immutable state within the atomic update.
 // Name and note limits are UTF-8 byte counts (100 and 1000), not rune counts.
-func (s Service) Patch(ctx context.Context, actor string, cmd PatchCommand) (Model, error) {
+func (s Service) Patch(ctx context.Context, actor string, cmd PatchCommand) (Entity, error) {
 	if err := ctx.Err(); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if err := input(actor, cmd.ID); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if !cmd.Name.Set && !cmd.Note.Set && !cmd.Note.Clear {
-		return Model{}, ErrInvalid
+		return Entity{}, ErrInvalid
 	}
 	if cmd.Note.Set && cmd.Note.Clear {
-		return Model{}, ErrInvalid
+		return Entity{}, ErrInvalid
 	}
 	if cmd.Name.Set && ValidateName(cmd.Name.Value) != nil {
-		return Model{}, ErrInvalid
+		return Entity{}, ErrInvalid
 	}
 	if cmd.Note.Set && ValidateNote(cmd.Note.Value) != nil {
-		return Model{}, ErrInvalid
+		return Entity{}, ErrInvalid
 	}
-	return s.Repository.Update(ctx, cmd.ID, func(m *Model) error {
+	return s.Repository.Update(ctx, cmd.ID, func(m *Entity) error {
 		if err := permitted(actor, *m); err != nil {
 			return err
 		}

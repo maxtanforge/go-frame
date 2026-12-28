@@ -88,7 +88,7 @@ func (h Handler) Delete(ctx context.Context, path *model.DeleteReq) (*model.Dele
 	return &model.DeleteVO{Deleted: true}, nil
 }
 
-type CreateUseCase func(context.Context, string, domain.ID, string) (domain.Model, error)
+type CreateUseCase func(context.Context, string, domain.ID, string) (domain.Entity, error)
 
 func (h Handler) Create(ctx context.Context, in *model.CreateReq) (*model.CategoryVO, error) {
 	parent, err := domain.ParseID(in.ParentID)
@@ -114,7 +114,7 @@ func (h Handler) Create(ctx context.Context, in *model.CreateReq) (*model.Catego
 	return public(created), nil
 }
 
-func public(m domain.Model) *model.CategoryVO {
+func public(m domain.Entity) *model.CategoryVO {
 	out := &model.CategoryVO{ID: m.ID.String(), Name: m.Name}
 	if m.HasNote {
 		note := m.Note

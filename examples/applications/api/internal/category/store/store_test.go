@@ -67,7 +67,7 @@ func TestCreateAuthorizationAndSuccess(t *testing.T) {
 				m.ExpectExec(`INSERT INTO "business_categories" .*`).WithArgs("alice", "new", "", false, int64(1), int64(2)).WillReturnResult(sqlmock.NewResult(0, 1))
 				m.ExpectCommit()
 			}
-			got, err := s.Create(context.Background(), domain.Model{ID: ident(2), ParentID: ident(1), Owner: "alice", Name: "new", Note: "", HasNote: true}, func(owner string) error {
+			got, err := s.Create(context.Background(), domain.Entity{ID: ident(2), ParentID: ident(1), Owner: "alice", Name: "new", Note: "", HasNote: true}, func(owner string) error {
 				if owner != "alice" {
 					t.Fatal(owner)
 				}
@@ -93,7 +93,7 @@ func TestUpdateClearNote(t *testing.T) {
 	m.ExpectExec(`UPDATE "business_categories" SET .*"note" = NULL.*WHERE .*id.*`).WillReturnResult(sqlmock.NewResult(0, 1))
 	m.ExpectQuery(`SELECT .*business_categories.*`).WillReturnRows(sqlmock.NewRows([]string{"id", "parent_id", "owner", "name", "note", "system"}).AddRow(2, 1, "alice", "new", nil, false))
 	m.ExpectCommit()
-	got, err := s.Update(context.Background(), ident(2), func(v *domain.Model) error { v.Name = "new"; v.Note = ""; v.HasNote = false; return nil })
+	got, err := s.Update(context.Background(), ident(2), func(v *domain.Entity) error { v.Name = "new"; v.Note = ""; v.HasNote = false; return nil })
 	if err != nil || got.Name != "new" || got.HasNote {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -108,7 +108,7 @@ func TestUpdateRejectsCallbackAndImmutableChanges(t *testing.T) {
 			m.ExpectQuery(`SELECT .*business_categories.*FOR UPDATE`).WillReturnRows(row(which == "system"))
 			m.ExpectRollback()
 			expected := domain.ErrImmutable
-			_, err := s.Update(ctx, ident(2), func(v *domain.Model) error {
+			_, err := s.Update(ctx, ident(2), func(v *domain.Entity) error {
 				switch which {
 				case "forbidden":
 					expected = domain.ErrForbidden
@@ -147,7 +147,7 @@ func TestDeleteChecksBeforeWrite(t *testing.T) {
 				m.ExpectExec(`DELETE FROM "business_categories" WHERE .*id.*`).WithArgs(int64(2)).WillReturnResult(sqlmock.NewResult(0, 1))
 				m.ExpectCommit()
 			}
-			err := s.Delete(context.Background(), ident(2), func(v domain.Model) error {
+			err := s.Delete(context.Background(), ident(2), func(v domain.Entity) error {
 				if v.System {
 					return domain.ErrImmutable
 				}
@@ -203,7 +203,7 @@ func TestBackendFailureRollsBackPreservingCause(t *testing.T) {
 	m.ExpectQuery(`SELECT .*business_categories.*FOR UPDATE`).WillReturnRows(row(false))
 	m.ExpectExec(`DELETE FROM`).WillReturnError(failure)
 	m.ExpectRollback()
-	err := s.Delete(context.Background(), ident(2), func(domain.Model) error { return nil })
+	err := s.Delete(context.Background(), ident(2), func(domain.Entity) error { return nil })
 	if !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestMySQLLockSmoke(t *testing.T) {
 	m.ExpectBegin()
 	m.ExpectQuery("SELECT .*`business_categories`.*FOR UPDATE").WithArgs(int64(2)).WillReturnRows(row(false))
 	m.ExpectRollback()
-	err := s.Delete(context.Background(), ident(2), func(domain.Model) error { return domain.ErrForbidden })
+	err := s.Delete(context.Background(), ident(2), func(domain.Entity) error { return domain.ErrForbidden })
 	if !errors.Is(err, domain.ErrForbidden) {
 		t.Fatal(err)
 	}

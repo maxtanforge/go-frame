@@ -1,13 +1,5 @@
 package domain
 
-// Model is a business snapshot. Persistence and transport select their own fields.
-// Note/HasNote distinguish an empty note from no note without mutable pointers.
-type Model struct {
-	ID, ParentID      ID
-	Owner, Name, Note string
-	HasNote, System   bool
-}
-
 // NameChange keeps the name unless Set is true.
 type NameChange struct {
 	Set   bool

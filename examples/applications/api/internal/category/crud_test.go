@@ -15,33 +15,33 @@ import (
 	operationhttp "github.com/maxtanforge/go-frame/telemetry/operation/http"
 )
 
-func (r *captureRepository) Create(_ context.Context, m domain.Model, check func(string) error) (domain.Model, error) {
+func (r *captureRepository) Create(_ context.Context, m domain.Entity, check func(string) error) (domain.Entity, error) {
 	r.calls++
 	if err := check("alice"); err != nil {
-		return domain.Model{}, err
+		return domain.Entity{}, err
 	}
-	r.model = m
+	r.entity = m
 	return m, nil
 }
 
-func (r *captureRepository) List(_ context.Context, _ domain.ID, offset, size int64, check func(string) error) ([]domain.Model, int64, error) {
+func (r *captureRepository) List(_ context.Context, _ domain.ID, offset, size int64, check func(string) error) ([]domain.Entity, int64, error) {
 	r.calls++
 	r.offset, r.size = offset, size
 	if err := check("alice"); err != nil {
 		return nil, 0, err
 	}
-	if !r.model.ID.Valid() {
+	if !r.entity.ID.Valid() {
 		return nil, 0, nil
 	}
-	return []domain.Model{r.model}, 1, nil
+	return []domain.Entity{r.entity}, 1, nil
 }
 
-func (r *captureRepository) Delete(_ context.Context, _ domain.ID, check func(domain.Model) error) error {
+func (r *captureRepository) Delete(_ context.Context, _ domain.ID, check func(domain.Entity) error) error {
 	r.calls++
-	if err := check(r.model); err != nil {
+	if err := check(r.entity); err != nil {
 		return err
 	}
-	r.model = domain.Model{}
+	r.entity = domain.Entity{}
 	return nil
 }
 
@@ -130,7 +130,7 @@ func TestCRUDThroughAuthenticatedRouter(t *testing.T) {
 	}
 	call("POST", "/books/7/categories", `{"name":"new"}`, "bob", 403)
 	data := call("POST", "/books/7/categories", `{"name":"new","owner":"bob","system":true}`, "alice", 200)
-	if data["id"] != "42" || repo.model.Owner != "alice" || repo.model.System {
+	if data["id"] != "42" || repo.entity.Owner != "alice" || repo.entity.System {
 		t.Fatal(data)
 	}
 	e := events[len(events)-1]
@@ -142,7 +142,7 @@ func TestCRUDThroughAuthenticatedRouter(t *testing.T) {
 	call("GET", "/books/7/categories?ts=123", "", "alice", 200)
 	call("PATCH", "/categories/42", `{"ts":123}`, "alice", 400)
 	data = call("PATCH", "/categories/42", `{"note":"kept","id":"2","owner":"bob","system":true}`, "alice", 200)
-	if data["id"] != "42" || repo.model.Owner != "alice" || repo.model.System {
+	if data["id"] != "42" || repo.entity.Owner != "alice" || repo.entity.System {
 		t.Fatal(data)
 	}
 	data = call("GET", "/books/7/categories", "", "alice", 200)
@@ -154,10 +154,10 @@ func TestCRUDThroughAuthenticatedRouter(t *testing.T) {
 		t.Fatal("paging lost")
 	}
 	call("GET", "/books/7/categories", "", "bob", 403)
-	repo.model.System = true
+	repo.entity.System = true
 	call("DELETE", "/categories/42", "", "alice", 409)
 	call("DELETE", "/categories/42", "", "bob", 403)
-	repo.model.System = false
+	repo.entity.System = false
 	data = call("DELETE", "/categories/42", "", "alice", 200)
 	if data["deleted"] != true {
 		t.Fatal(data)

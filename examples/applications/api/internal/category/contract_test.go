@@ -46,7 +46,7 @@ func TestCategoryRequestContract(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := fixture()
 			if tc.name == "large ID" {
-				repo.model.ID, _ = domain.ParseID("9223372036854775807")
+				repo.entity.ID, _ = domain.ParseID("9223372036854775807")
 			}
 			routes, err := testRoutes(repo)
 			require.NoError(t, err)

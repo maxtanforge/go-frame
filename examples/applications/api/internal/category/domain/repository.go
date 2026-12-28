@@ -8,8 +8,8 @@ import "context"
 // observed context cancellation must discard all mutations. The callback must
 // not escape its pointer. Find returns an independent snapshot too.
 type Repository interface {
-	Find(context.Context, ID) (Model, error)
-	Update(context.Context, ID, func(*Model) error) (Model, error)
+	Find(context.Context, ID) (Entity, error)
+	Update(context.Context, ID, func(*Entity) error) (Entity, error)
 }
 
 // CatalogRepository owns atomic parent authorization and persistence. Create and
@@ -20,7 +20,7 @@ type Repository interface {
 // errors or observed cancellation discard writes; callbacks never escape.
 type CatalogRepository interface {
 	Repository
-	Create(context.Context, Model, func(parentOwner string) error) (Model, error)
-	List(context.Context, ID, int64, int64, func(parentOwner string) error) ([]Model, int64, error)
-	Delete(context.Context, ID, func(Model) error) error
+	Create(context.Context, Entity, func(parentOwner string) error) (Entity, error)
+	List(context.Context, ID, int64, int64, func(parentOwner string) error) ([]Entity, int64, error)
+	Delete(context.Context, ID, func(Entity) error) error
 }

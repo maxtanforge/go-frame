@@ -6,9 +6,9 @@
 
 1. [启动装配](internal/bootstrap/http.go)将验证器、操作记录器和路由声明交给 `router.NewAuthenticated`。只有健康探针显式公开。
 2. [路由组](internal/category/router.go)绑定五个方法。[请求模型](internal/category/model/dto.go)通过 `router.Meta` 声明方法、路径和 operationId。为保留已有 URL，本例使用 `WithoutVersion()`。列表和详情默认忽略 `?ts=123` 等多余查询参数。新增和编辑只绑定声明的字段，多传 `owner` 或 `system` 无法改变归属或系统标记。
-3. [Handler](internal/category/handler.go)从上下文获取可信身份，生成业务命令，再从结果中提取[允许公开的字段](internal/category/model/vo.go)。客户端不能提交所有者或系统标志。
+3. [Handler](internal/category/handler.go)从上下文获取可信身份，生成[编辑命令](internal/category/domain/command.go)，再从[分类实体](internal/category/domain/entity.go)中提取[允许公开的字段](internal/category/model/vo.go)。客户端不能提交所有者或系统标志。
 4. [Service](internal/category/domain/service.go)负责详情与编辑，[Catalog](internal/category/domain/catalog.go)负责新增、列表与删除。两者只依赖标准库，后台调用也执行相同的所有权、状态和文本检查。
-5. [仓储接口](internal/category/domain/repository.go)由业务用例定义，[Ent 实现](internal/category/store/store.go)在事务中锁定、授权和写入。创建时检查父账本，更新与删除时检查分类。回调失败或观察到取消时丢弃修改。
+5. [仓储接口](internal/category/domain/repository.go)由业务用例定义，[Ent 实现](internal/category/store/store.go)负责将生成的 `Category` 映射为 `domain.Entity`，在事务中锁定、授权和写入。创建时检查父账本，更新与删除时检查分类。回调失败或观察到取消时丢弃修改。
 
 ## 输入与输出
 

@@ -7,43 +7,43 @@ import (
 )
 
 type catalogMemory struct {
-	model        Model
+	entity       Entity
 	parentOwner  string
 	calls        int
 	offset, size int64
 }
 
-func (r *catalogMemory) Find(context.Context, ID) (Model, error) { return r.model, nil }
-func (r *catalogMemory) Update(_ context.Context, _ ID, change func(*Model) error) (Model, error) {
-	m := r.model
+func (r *catalogMemory) Find(context.Context, ID) (Entity, error) { return r.entity, nil }
+func (r *catalogMemory) Update(_ context.Context, _ ID, change func(*Entity) error) (Entity, error) {
+	m := r.entity
 	if err := change(&m); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
-	r.model = m
+	r.entity = m
 	return m, nil
 }
-func (r *catalogMemory) Create(_ context.Context, m Model, check func(string) error) (Model, error) {
+func (r *catalogMemory) Create(_ context.Context, m Entity, check func(string) error) (Entity, error) {
 	r.calls++
 	if err := check(r.parentOwner); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
-	r.model = m
+	r.entity = m
 	return m, nil
 }
-func (r *catalogMemory) List(_ context.Context, _ ID, offset, size int64, check func(string) error) ([]Model, int64, error) {
+func (r *catalogMemory) List(_ context.Context, _ ID, offset, size int64, check func(string) error) ([]Entity, int64, error) {
 	r.calls++
 	r.offset, r.size = offset, size
 	if err := check(r.parentOwner); err != nil {
 		return nil, 0, err
 	}
-	return []Model{r.model}, 1, nil
+	return []Entity{r.entity}, 1, nil
 }
-func (r *catalogMemory) Delete(_ context.Context, _ ID, check func(Model) error) error {
+func (r *catalogMemory) Delete(_ context.Context, _ ID, check func(Entity) error) error {
 	r.calls++
-	if err := check(r.model); err != nil {
+	if err := check(r.entity); err != nil {
 		return err
 	}
-	r.model = Model{}
+	r.entity = Entity{}
 	return nil
 }
 func TestCatalogRules(t *testing.T) {
@@ -93,15 +93,15 @@ func TestCatalogRules(t *testing.T) {
 	if _, err = c.List(ctx, "bob", ListQuery{parent, 0, 20}); !errors.Is(err, ErrForbidden) {
 		t.Fatal(err)
 	}
-	r.model.System = true
+	r.entity.System = true
 	if err = c.Delete(ctx, "alice", id); !errors.Is(err, ErrImmutable) {
 		t.Fatal(err)
 	}
 	if err = c.Delete(ctx, "bob", id); !errors.Is(err, ErrForbidden) {
 		t.Fatal(err)
 	}
-	r.model.System = false
-	if err = c.Delete(ctx, "alice", id); err != nil || r.model.ID.Valid() {
+	r.entity.System = false
+	if err = c.Delete(ctx, "alice", id); err != nil || r.entity.ID.Valid() {
 		t.Fatal(err)
 	}
 	cancelCtx, cancel := context.WithCancel(ctx)

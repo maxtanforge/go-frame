@@ -97,17 +97,17 @@ func TestPostgresIntegration(t *testing.T) {
 		}
 		return nil
 	}
-	original := domain.Model{ID: ident(id), ParentID: ident(parentID), Owner: "integration-owner", Name: "created", Note: "", HasNote: true}
+	original := domain.Entity{ID: ident(id), ParentID: ident(parentID), Owner: "integration-owner", Name: "created", Note: "", HasNote: true}
 	created, err := s.Create(ctx, original, authorize)
 	if err != nil || !created.HasNote {
 		t.Fatalf("%+v %v", created, err)
 	}
-	changed, err := s.Update(ctx, ident(id), func(m *domain.Model) error { m.Name = "changed"; m.HasNote = false; return nil })
+	changed, err := s.Update(ctx, ident(id), func(m *domain.Entity) error { m.Name = "changed"; m.HasNote = false; return nil })
 	if err != nil || changed.HasNote {
 		t.Fatalf("%+v %v", changed, err)
 	}
 	rejected := errors.New("reject change")
-	if _, err := s.Update(ctx, ident(id), func(m *domain.Model) error { m.Name = "discarded"; return rejected }); !errors.Is(err, rejected) {
+	if _, err := s.Update(ctx, ident(id), func(m *domain.Entity) error { m.Name = "discarded"; return rejected }); !errors.Is(err, rejected) {
 		t.Fatal(err)
 	}
 	found, err := s.Find(ctx, ident(id))
@@ -118,10 +118,10 @@ func TestPostgresIntegration(t *testing.T) {
 	if err != nil || total != 1 || len(records) != 1 {
 		t.Fatalf("%+v %d %v", records, total, err)
 	}
-	if err := s.Delete(ctx, ident(id), func(domain.Model) error { return domain.ErrForbidden }); !errors.Is(err, domain.ErrForbidden) {
+	if err := s.Delete(ctx, ident(id), func(domain.Entity) error { return domain.ErrForbidden }); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatal(err)
 	}
-	if err := s.Delete(ctx, ident(id), func(domain.Model) error { return nil }); err != nil {
+	if err := s.Delete(ctx, ident(id), func(domain.Entity) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Find(ctx, ident(id)); !errors.Is(err, domain.ErrNotFound) {

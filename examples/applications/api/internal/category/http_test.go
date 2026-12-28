@@ -17,28 +17,28 @@ import (
 type captureRepository struct {
 	calls        int
 	offset, size int64
-	model        domain.Model
+	entity       domain.Entity
 	updates      int
 	failure      error
 	seen         context.Context
 }
 
-func (r *captureRepository) Find(ctx context.Context, _ domain.ID) (domain.Model, error) {
+func (r *captureRepository) Find(ctx context.Context, _ domain.ID) (domain.Entity, error) {
 	r.seen = ctx
-	return r.model, r.failure
+	return r.entity, r.failure
 }
 
-func (r *captureRepository) Update(ctx context.Context, _ domain.ID, change func(*domain.Model) error) (domain.Model, error) {
+func (r *captureRepository) Update(ctx context.Context, _ domain.ID, change func(*domain.Entity) error) (domain.Entity, error) {
 	r.seen = ctx
 	r.updates++
 	if r.failure != nil {
-		return domain.Model{}, r.failure
+		return domain.Entity{}, r.failure
 	}
-	next := r.model
+	next := r.entity
 	if err := change(&next); err != nil {
-		return domain.Model{}, err
+		return domain.Entity{}, err
 	}
-	r.model = next
+	r.entity = next
 	return next, nil
 }
 
@@ -67,7 +67,7 @@ func serveCategory(t *testing.T, method, path, body string, repo *captureReposit
 
 func fixture() *captureRepository {
 	id, _ := domain.NewID(1)
-	return &captureRepository{model: domain.Model{ID: id, Owner: "alice", Name: "old", Note: "kept", HasNote: true}}
+	return &captureRepository{entity: domain.Entity{ID: id, Owner: "alice", Name: "old", Note: "kept", HasNote: true}}
 }
 
 func TestPatchMapping(t *testing.T) {
@@ -80,8 +80,8 @@ func TestPatchMapping(t *testing.T) {
 		t.Run(tc.body, func(t *testing.T) {
 			repo := fixture()
 			w := serveCategory(t, "PATCH", "/categories/1", tc.body, repo, "alice")
-			if w.Code != 200 || repo.model.Note != tc.note || repo.model.HasNote != tc.present {
-				t.Fatalf("%d %s, %+v", w.Code, w.Body.String(), repo.model)
+			if w.Code != 200 || repo.entity.Note != tc.note || repo.entity.HasNote != tc.present {
+				t.Fatalf("%d %s, %+v", w.Code, w.Body.String(), repo.entity)
 			}
 			if strings.Contains(w.Body.String(), "owner") || strings.Contains(w.Body.String(), "system") || strings.Contains(w.Body.String(), "parent") {
 				t.Fatal("internal fields exposed")

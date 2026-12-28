@@ -21,7 +21,7 @@ type ListQuery struct {
 // ListResult carries counted records; count and records may differ in snapshot.
 type ListResult struct {
 	Total   int64
-	Records []Model
+	Records []Entity
 }
 
 // NewCatalog requires a repository and a trusted ID generator.
@@ -55,29 +55,29 @@ func (c *Catalog) parentCheck(ctx context.Context, actor string) func(string) er
 }
 
 // Create stores a category owned by the trusted actor under an authorized book.
-func (c *Catalog) Create(ctx context.Context, actor string, parentID ID, name string) (Model, error) {
+func (c *Catalog) Create(ctx context.Context, actor string, parentID ID, name string) (Entity, error) {
 	if err := ctx.Err(); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if err := input(actor, parentID); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if err := ValidateName(name); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	id, err := c.nextID()
 	if err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
 	if !id.Valid() {
-		return Model{}, ErrInvalid
+		return Entity{}, ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
-		return Model{}, err
+		return Entity{}, err
 	}
-	m, err := c.repository.Create(ctx, Model{ID: id, ParentID: parentID, Owner: actor, Name: name}, c.parentCheck(ctx, actor))
+	m, err := c.repository.Create(ctx, Entity{ID: id, ParentID: parentID, Owner: actor, Name: name}, c.parentCheck(ctx, actor))
 	if canceled := ctx.Err(); canceled != nil {
-		return Model{}, errors.Join(err, canceled)
+		return Entity{}, errors.Join(err, canceled)
 	}
 	return m, err
 }
@@ -111,7 +111,7 @@ func (c *Catalog) Delete(ctx context.Context, actor string, id ID) error {
 	if err := input(actor, id); err != nil {
 		return err
 	}
-	err := c.repository.Delete(ctx, id, func(m Model) error {
+	err := c.repository.Delete(ctx, id, func(m Entity) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

@@ -40,7 +40,8 @@ internal/category/
     vo.go           # 允许公开的响应字段
   domain/
     id.go           # 规范正整数 ID
-    model.go        # 业务实体和更新命令
+    entity.go       # 模块的主实体 Entity
+    command.go      # 编辑命令 PatchCommand 与字段变更
     service.go      # 详情与编辑
     catalog.go      # 新增、列表与删除
     repository.go   # 用例依赖的存储接口
@@ -48,6 +49,8 @@ internal/category/
 ```
 
 服务模板、CRUD 脚手架和[分类 API](../examples/applications/api/README.md)都把 `router.go`、`handler.go` 和 `model` 放在功能目录下。小功能的业务规则可以放在 `service.go` 中。分类模块需要由 HTTP、后台任务和 Ent Schema 复用纯业务规则，因此单独放入仅依赖标准库的 `domain` 包。仓储接口跟随使用它的用例，具体实现放入 `store`。
+
+模块目录已经说明业务对象。单一主实体统一放在 `domain/entity.go`，类型名固定为 `Entity`。例如 `category` 模块的 [domain.Entity](../examples/applications/api/internal/category/domain/entity.go) 保留所有者和系统标记，供用例检查权限与状态。仓储将 Ent 生成的 `Category` 转成业务实体，Handler 再映射为 `model.CategoryVO`。编辑请求使用独立的 [PatchCommand](../examples/applications/api/internal/category/domain/command.go) 表达保留、设置和清除。
 
 业务不变量应保护非 HTTP 调用。比如交易金额的精度和范围，除了请求格式检查，Service 从同步、AI 或后台任务接收值时也必须得到相同保护。可复用纯值规则或值对象，但不能只依赖 HTTP 的 v 标签；构造函数也需要明确 Go 零值的有效性。交易正金额、余额、统计汇总和预算阈值未必共享同一个范围，不宜合并为万能 Money。
 
