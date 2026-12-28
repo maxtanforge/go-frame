@@ -25,7 +25,7 @@ if err != nil {
 
 DTO 请求体及其嵌套对象的 `additionalProperties` 默认是 `true`。启用 `RejectUnknown` 后为 `false`。此设置与响应模型检查 `StrictResponses` 相互独立。
 
-`empty=omit` 允许把空串视作缺失时，输入模型也接受空串，包括带默认值的数字字段。`empty=reject` 排除空串。配合 `trim` 时纯空白输入按空串处理。`present` 等要求显式传值的规则仍生效。自定义 Go 校验逻辑不会自动转换成 Schema。
+`empty=omit` 允许把空串视作缺失时，输入模型也接受空串，包括带默认值的数字字段。`empty=reject` 排除空串。配合 `trim` 时纯空白输入按空串处理。空值、枚举、长度和数字文本的空白匹配与 Go 的 `strings.TrimSpace` 一致。`present` 等要求显式传值的规则仍生效。对 `optional.Field`，`v:"omitempty,present"` 仍要求传入字段。`dive` 之后的 `present` 只约束列表元素。自定义 Go 校验逻辑不会自动转换成 Schema。
 
 启用 `IncludeEnums` 时，带 `trim` 和 `oneof` 的字符串会保留 `enum` 供客户端读取标准值，同时用 `anyOf` 的另一个分支描述前后带空白的输入。关闭枚举导出后，两个分支都不会列出候选值。
 
@@ -67,6 +67,10 @@ mux.Handle("GET /openapi.json", doc)
 
 ### 约束与错误状态
 
-数字兼容字符串时，字符串分支用 pattern 区分整数、无符号整数和小数格式。数组元素使用 items 表达。数值范围、目标位宽和转换后校验以服务端为准。字符串和数组支持长度约束。使用 `json:",string"` 时只描述传输类型，解码后的数值范围不转换为字符串长度。`dive,present` 和 `dive,required` 会从指针元素的允许类型中排除 `null`。显式设置 `Options.IncludeEnums` 后才导出简单 oneof 候选值，带引号或条件规则不展开，请先确认这些候选值适合公开。
+数字兼容字符串时，字符串分支用 pattern 区分整数、无符号整数和小数格式。数组元素使用 items 表达。数值范围、目标位宽和转换后校验以服务端为准。
+
+字符串和数组支持长度约束。带 `trim` 的字符串用 `pattern` 描述去掉首尾空白后的字符数。例如 `input:"trim" v:"len=3"` 接受 `" abc "`，拒绝 `" a "`，中间的空格和换行仍计入长度。未配置 `trim` 的字符串继续使用 `minLength` 和 `maxLength`。见[报表名称的边界测试](../../examples/http/validation/write_test.go)。
+
+使用 `json:",string"` 时只描述传输类型，解码后的数值范围不转换为字符串长度。`dive,present` 和 `dive,required` 会从指针元素的允许类型中排除 `null`。显式设置 `Options.IncludeEnums` 后才导出简单 oneof 候选值，带引号或条件规则不展开，请先确认这些候选值适合公开。
 
 `ErrorEnvelope` 为非 HEAD 操作补充 400、500 和 default 响应，有请求体时增加 413、415，受保护操作增加 401、403。框架不会推断业务错误码。

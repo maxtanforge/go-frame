@@ -20,9 +20,7 @@ func TestInputWireSchemas(t *testing.T) {
 		input, rules, want string
 	}{
 		{"empty omitted", 0, "empty=omit", "", `{"anyOf":[{"type":"integer"},{"type":"string","maxLength":0}]}`},
-		{"empty trimmed", false, "trim,empty=omit", "", `{"anyOf":[{"type":"boolean"},{"type":"string","pattern":"^\\s*$"}]}`},
 		{"empty rejected", "", "empty=reject", "", `{"type":"string","minLength":1}`},
-		{"empty trimmed reject", "", "trim,empty=reject,accept=integer", "", `{"anyOf":[{"type":"string","pattern":"\\S"},{"type":"integer"}]}`},
 		{"empty required", "", "empty=omit", "present", `{"type":"string","minLength":1}`},
 		{"empty numeric required", 0, "empty=omit", "present", `{"type":"integer"}`},
 		{"empty enum", "", "empty=omit", "oneof=csv pdf", `{"anyOf":[{"type":"string","enum":["csv","pdf"]},{"type":"string","maxLength":0}]}`},
@@ -56,6 +54,63 @@ func TestInputWireSchemas(t *testing.T) {
 			require.JSONEq(t, tc.want, string(raw))
 		})
 	}
+}
+
+func TestTrimmedWireWhitespace(t *testing.T) {
+	blank := "\u0085\u00a0\u3000"
+	omit, _ := inputSchema(router.Parameter{WireType: reflect.TypeFor[bool]()}, dtofields.Input{Trim: true, Empty: "omit"}, false)
+	reject, _ := inputSchema(router.Parameter{WireType: reflect.TypeFor[string]()}, dtofields.Input{Trim: true, Empty: "reject", Accept: "integer"}, false)
+	number, _ := inputSchema(router.Parameter{WireType: reflect.TypeFor[int]()}, dtofields.Input{Trim: true, Accept: "string"}, false)
+	omitted := omit["anyOf"].([]object)
+	required := reject["anyOf"].([]object)
+	require.Len(t, omitted, 2)
+	require.Len(t, required, 2)
+	require.Equal(t, "string", omitted[1]["type"])
+	require.Equal(t, "string", required[0]["type"])
+	require.Equal(t, scalar("boolean"), omitted[0])
+	require.Equal(t, scalar("integer"), required[1])
+	require.Regexp(t, omitted[1]["pattern"].(string), blank)
+	require.NotRegexp(t, omitted[1]["pattern"].(string), "\ufeff")
+	require.NotRegexp(t, required[0]["pattern"].(string), blank)
+	require.Regexp(t, required[0]["pattern"].(string), "\ufeff")
+	require.Regexp(t, number["anyOf"].([]object)[1]["pattern"].(string), blank+"42"+blank)
+}
+
+func TestTrimmedStringBounds(t *testing.T) {
+	for _, tc := range []struct {
+		rules, empty string
+		yes, no      []string
+	}{
+		{"len=0", "", []string{"", "  "}, []string{"a"}},
+		{"len=1", "", []string{" a "}, []string{" ", "ab"}},
+		{"min=2", "", []string{" ab ", "a b"}, []string{" a ", ""}},
+		{"max=2", "", []string{"", " ", " a ", " ab "}, []string{"a b"}},
+		{"gte=1,lte=3", "", []string{" a ", "a b"}, []string{"  ", "abcd"}},
+		{"max=2", "reject", []string{"ab"}, []string{"", " ", "abc"}},
+		{"len=0", "reject", nil, []string{"", " ", "x"}},
+	} {
+		t.Run(tc.rules+tc.empty, func(t *testing.T) {
+			s, _ := inputSchema(router.Parameter{WireType: reflect.TypeFor[string](), Rules: tc.rules}, dtofields.Input{Trim: true, Empty: tc.empty}, false)
+			require.NotEmpty(t, s["pattern"])
+			for _, str := range tc.yes {
+				require.Regexp(t, s["pattern"].(string), str)
+			}
+			for _, str := range tc.no {
+				require.NotRegexp(t, s["pattern"].(string), str)
+			}
+		})
+	}
+}
+
+func TestTrimmedEnumLengthAndOmission(t *testing.T) {
+	p := router.Parameter{WireType: reflect.TypeFor[string](), Rules: "len=3,oneof=csv pdf x"}
+	s, _ := inputSchema(p, dtofields.Input{Trim: true, Empty: "omit"}, true)
+	branches := s["anyOf"].([]object)
+	require.Len(t, branches, 2)
+	require.Regexp(t, branches[0]["pattern"].(string), " csv ")
+	require.NotRegexp(t, branches[0]["pattern"].(string), " x ")
+	require.Equal(t, []any{"csv", "pdf", "x"}, branches[0]["anyOf"].([]object)[0]["enum"])
+	require.Regexp(t, branches[1]["pattern"].(string), "  ")
 }
 
 func TestResponseWireSchema(t *testing.T) {

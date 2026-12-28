@@ -63,7 +63,7 @@ func inputSchema(p router.Parameter, in dtofields.Input, includeEnums bool) (obj
 		child = object{"type": "object", "properties": object{}}
 		s = child
 	}
-	outer, element, _ := strings.Cut(","+p.Rules+",", ",dive,")
+	outer, element := dtofields.SplitRules(p.Rules)
 	rules := outer
 	if array {
 		rules = element
@@ -81,7 +81,7 @@ func inputSchema(p router.Parameter, in dtofields.Input, includeEnums bool) (obj
 	}
 	s = wireAlternatives(s, t.Kind(), in, required)
 	if array {
-		if pointer && p.Source == "json" && !(router.Parameter{Rules: element}).Required() {
+		if pointer && p.Source == "json" && !dtofields.Required(element, false, false) {
 			s = alternative(s, "null")
 		}
 		s = object{"type": "array", "items": s}
@@ -101,7 +101,7 @@ func wireAlternatives(s object, kind reflect.Kind, in dtofields.Input, required 
 	if s["type"] == "string" {
 		if empty == "reject" {
 			if in.Trim {
-				s["pattern"] = `\S`
+				s["pattern"] = trimNonSpace
 			} else if n, _ := s["minLength"].(int64); n < 1 {
 				s["minLength"] = 1
 			}
@@ -114,8 +114,19 @@ func wireAlternatives(s object, kind reflect.Kind, in dtofields.Input, required 
 				for _, v := range values {
 					choices = append(choices, regexp.QuoteMeta(v.(string)))
 				}
-				pattern := `^\s*(?:` + strings.Join(choices, "|") + `)\s*$`
+				pattern := "^" + trimPadding + "(?:" + strings.Join(choices, "|") + ")" + trimPadding + "$"
 				variants = append(variants, object{"type": "string", "pattern": pattern})
+			}
+			if s["minLength"] != nil || s["maxLength"] != nil {
+				pattern := trimmedLengthPattern(s, empty == "reject")
+				delete(s, "minLength")
+				delete(s, "maxLength")
+				if len(variants) > 1 {
+					// Apply the length check to both literal and padded enum values.
+					s = object{"anyOf": variants}
+					variants = []object{s}
+				}
+				s["pattern"] = pattern
 			}
 		}
 	}
@@ -130,7 +141,7 @@ func wireAlternatives(s object, kind reflect.Kind, in dtofields.Input, required 
 	if empty == "omit" {
 		blank := object{"type": "string", "maxLength": 0}
 		if in.Trim {
-			blank = object{"type": "string", "pattern": `^\s*$`}
+			blank = object{"type": "string", "pattern": "^" + trimPadding + "$"}
 		}
 		variants = append(variants, blank)
 	}
@@ -138,6 +149,46 @@ func wireAlternatives(s object, kind reflect.Kind, in dtofields.Input, required 
 		return s
 	}
 	return object{"anyOf": variants}
+}
+
+// The Unicode White_Space set used by strings.TrimSpace. Regex engines
+// disagree on \s, so use the same explicit set for padding and boundaries.
+const trimChars = "\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+const trimPadding = "[" + trimChars + "]*"
+const trimNonSpace = "[^" + trimChars + "]"
+
+// Count only the span from the first to the last non-space character.
+// Zero and one character have no distinct pair of boundaries.
+func trimmedLengthPattern(s object, rejectEmpty bool) string {
+	const edge = trimNonSpace
+	lo, _ := s["minLength"].(int64)
+	hi, bounded := s["maxLength"].(int64)
+	if rejectEmpty {
+		lo = max(lo, 1)
+	}
+	if bounded && hi < lo {
+		return `[^\s\S]` // Unsatisfiable, e.g. len=0 with empty=reject.
+	}
+	if bounded && hi == 0 {
+		return "^" + trimPadding + "$"
+	}
+	var spans []string
+	if lo <= 1 {
+		spans = append(spans, edge)
+	}
+	if !bounded || hi >= 2 {
+		upper := ""
+		if bounded {
+			upper = strconv.FormatInt(hi-2, 10)
+		}
+		inner := strconv.FormatInt(max(lo-2, 0), 10) + "," + upper
+		spans = append(spans, edge+"[\\s\\S]{"+inner+"}"+edge)
+	}
+	content := "(?:" + strings.Join(spans, "|") + ")" + trimPadding
+	if lo == 0 {
+		content = "(?:" + content + ")?"
+	}
+	return "^" + trimPadding + content + "$"
 }
 
 func numericText(kind reflect.Kind, trim bool) object {
@@ -149,7 +200,7 @@ func numericText(kind reflect.Kind, trim bool) object {
 		pattern = `-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?`
 	}
 	if trim {
-		pattern = `\s*` + pattern + `\s*`
+		pattern = trimPadding + pattern + trimPadding
 	}
 	return object{"type": "string", "pattern": "^" + pattern + "$"}
 }

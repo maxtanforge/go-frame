@@ -176,11 +176,26 @@ func TestEmptyInputContractAndHTTP(t *testing.T) {
 		status               int
 	}{
 		{"count", `""`, `{"anyOf":[{"type":"integer"},{"type":"string","maxLength":0}]}`, 200},
-		{"title", `"  "`, `{"type":"string","pattern":"\\S"}`, 400},
+		{"title", `"  "`, "", 400},
+		{"title", `"\u0085\u3000"`, "", 400},
+		{"title", `"\ufeff"`, "", 200},
 		{"format", `""`, `{"anyOf":[{"type":"string","enum":["csv","pdf"]},{"type":"string","maxLength":0}]}`, 200},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
-			require.JSONEq(t, tc.schema, string(props[tc.field]))
+			if tc.field == "title" {
+				var schema map[string]string
+				require.NoError(t, json.Unmarshal(props[tc.field], &schema))
+				require.Len(t, schema, 2)
+				require.Equal(t, "string", schema["type"])
+				require.NotEmpty(t, schema["pattern"])
+				var value string
+				require.NoError(t, json.Unmarshal([]byte(tc.value), &value))
+				matched, err := regexp.MatchString(schema["pattern"], value)
+				require.NoError(t, err)
+				require.Equal(t, tc.status == 200, matched)
+			} else {
+				require.JSONEq(t, tc.schema, string(props[tc.field]))
+			}
 			r := httptest.NewRequest("POST", "/api/v1/draft", strings.NewReader(`{"`+tc.field+`":`+tc.value+`}`))
 			r.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
@@ -190,6 +205,39 @@ func TestEmptyInputContractAndHTTP(t *testing.T) {
 				require.Contains(t, w.Body.String(), `"data":"5/csv"`)
 			}
 		})
+	}
+}
+
+func TestTrimmedLengthContractMatchesHTTP(t *testing.T) {
+	type input struct {
+		router.Meta `method:"POST" path:"/name" operationId:"name.check"`
+		Name        string `json:"name" input:"trim" v:"len=3"`
+	}
+	api := buildAPI(t, endpoint.NewGroup("/api"), func(_ context.Context, in *input) (string, error) { return in.Name, nil }, nil)
+	raw, err := openapi.Generate(api, openapi.Options{Title: "name", Version: "1", OperationIDs: []string{"name.check"}})
+	require.NoError(t, err)
+	var props map[string]map[string]any
+	require.NoError(t, json.Unmarshal(requestProperties(t, raw, "/api/v1/name"), &props))
+	name := props["name"]
+	require.NotContains(t, name, "maxLength")
+	require.NotContains(t, name, "minLength")
+	require.NotEmpty(t, name["pattern"])
+	pattern := regexp.MustCompile(name["pattern"].(string))
+	for _, tc := range []struct {
+		value  string
+		status int
+	}{
+		{" abc ", 200}, {" a ", 400}, {"abc", 200}, {"abcd", 400}, {"   ", 400},
+		{"\u3000中\n文\u00a0", 200}, {"\u3000文\u3000", 400},
+	} {
+		body, err := json.Marshal(map[string]string{"name": tc.value})
+		require.NoError(t, err)
+		r := httptest.NewRequest("POST", "/api/v1/name", strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		require.Equal(t, tc.status, w.Code, tc.value)
+		require.Equal(t, tc.status == 200, pattern.MatchString(tc.value), tc.value)
 	}
 }
 
