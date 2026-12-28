@@ -239,8 +239,12 @@ func newDeclared(lg *slog.Logger, o DeclaredOptions, security *AuthenticatedOpti
 		if err != nil {
 			panic(err)
 		}
-		prepared := make(map[auth.Endpoint]http.Handler, len(catalog))
-		build := func(endpoint auth.Endpoint, policy RoutePolicy) (http.Handler, error) {
+		type preparedRoute struct {
+			handler http.Handler
+			policy  *RoutePolicy
+		}
+		prepared := make(map[auth.Endpoint]preparedRoute, len(catalog))
+		build := func(endpoint auth.Endpoint, policy *RoutePolicy) (http.Handler, error) {
 			plan, declared := plans[endpoint]
 			if !declared {
 				plan = application
@@ -269,54 +273,57 @@ func newDeclared(lg *slog.Logger, o DeclaredOptions, security *AuthenticatedOpti
 						QuietSuccess: c.AccessLog.QuietSuccess, SlowThreshold: c.AccessLog.SlowThreshold,
 					})
 				}
-				handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), policyKey{}, policy)))
+				handler.ServeHTTP(w, r)
 			}), nil
 		}
 		for endpoint, policy := range catalog {
-			handler, err := build(endpoint, policy)
+			handler, err := build(endpoint, &policy)
 			if err != nil {
 				panic(routeError(Route{Method: endpoint.Method, Path: endpoint.Path}, err))
 			}
-			prepared[endpoint] = handler
+			prepared[endpoint] = preparedRoute{handler: handler, policy: &policy}
 		}
 		fallbackNames := application.names()
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			target := requestTarget{query: r.URL.RawQuery, method: r.Method, path: r.URL.Path, rawPath: r.URL.RawPath}
-			if rc := chi.RouteContext(r.Context()); rc != nil {
+			rc := chi.RouteContext(r.Context())
+			if rc != nil {
 				target.routePath = rc.RoutePath
 			}
-			r = r.WithContext(context.WithValue(r.Context(), targetKey{}, target))
 			probe := chi.NewRouteContext()
 			routePath := r.URL.RawPath
 			if routePath == "" {
 				routePath = r.URL.Path
 			}
 			// chi changes RoutePath at each mount while preserving the full URL.
-			if rc := chi.RouteContext(r.Context()); rc != nil && rc.RoutePath != "" {
-				routePath = rc.RoutePath
+			if target.routePath != "" {
+				routePath = target.routePath
 			}
 			if routes.Match(probe, r.Method, routePath) {
 				endpoint := auth.Endpoint{Method: r.Method, Path: probe.RoutePattern()}
 				// Keep the local template for policy lookup. Completion observers use
 				// chi's joined mount and endpoint templates, even before dispatch.
 				depth := 0
-				if rc := chi.RouteContext(r.Context()); rc != nil && len(rc.RoutePatterns) > 0 {
+				route := endpoint.Path
+				if rc != nil && len(rc.RoutePatterns) > 0 {
 					depth = len(rc.RoutePatterns)
 					probe.RoutePatterns = append(slices.Clone(rc.RoutePatterns), probe.RoutePatterns...)
+					route = probe.RoutePattern()
 				}
-				requestmeta.PublishRoute(r.Context(), probe.RoutePattern(), depth)
-				requestmeta.PublishParams(r.Context(), probe.URLParams.Keys, probe.URLParams.Values)
-				if h, ok := prepared[endpoint]; ok {
-					h.ServeHTTP(w, r)
+				requestmeta.PublishRoute(r.Context(), route, depth)
+				if len(probe.URLParams.Keys) != 0 {
+					requestmeta.PublishParams(r.Context(), probe.URLParams.Keys, probe.URLParams.Values)
+				}
+				if entry, ok := prepared[endpoint]; ok {
+					entry.handler.ServeHTTP(w, target.attach(r, entry.policy))
 					return
 				}
 				m := operationhttp.Metadata{Route: endpoint.Path}
 				policy := RoutePolicy{Method: endpoint.Method, Path: endpoint.Path, Operation: m, Public: guard == nil, Middleware: fallbackNames, Execution: application.steps()}
-				r = r.WithContext(context.WithValue(r.Context(), policyKey{}, policy))
-				operationhttp.With(m)(fallback).ServeHTTP(w, r)
+				operationhttp.With(m)(fallback).ServeHTTP(w, target.attach(r, &policy))
 				return
 			}
-			secured.ServeHTTP(w, r)
+			secured.ServeHTTP(w, target.attach(r, nil))
 		})
 	}
 	opts := o.Router

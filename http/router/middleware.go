@@ -49,19 +49,35 @@ type Group struct {
 	Labels     Labels
 }
 
-type policyKey struct{}
-
 type targetKey struct{}
-type requestTarget struct{ method, path, rawPath, routePath, query string }
+type requestTarget struct {
+	method, path, rawPath, routePath, query string
+	// A compiled policy is immutable. Public accessors return detached copies.
+	policy *RoutePolicy
+}
+
+func (target requestTarget) attach(r *http.Request, policy *RoutePolicy) *http.Request {
+	target.policy = policy
+	return r.WithContext(context.WithValue(r.Context(), targetKey{}, &target))
+}
+
+func matchedPolicy(ctx context.Context) *RoutePolicy {
+	if ctx != nil {
+		if target, ok := ctx.Value(targetKey{}).(*requestTarget); ok {
+			return target.policy
+		}
+	}
+	return nil
+}
 
 func protectDispatch(next http.Handler) http.Handler {
 	return protectTarget(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		target, _ := r.Context().Value(targetKey{}).(requestTarget)
+		target, _ := r.Context().Value(targetKey{}).(*requestTarget)
 		routePath := ""
 		if rc := chi.RouteContext(r.Context()); rc != nil {
 			routePath = rc.RoutePath
 		}
-		if routePath != target.routePath {
+		if target == nil || routePath != target.routePath {
 			respond.WriteError(w, r, errors.New("router: middleware changed the matched routing path"))
 			return
 		}
@@ -73,9 +89,8 @@ func protectDispatch(next http.Handler) http.Handler {
 // A missing target also fails closed if a wrapper discarded the request context.
 func protectTarget(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		target, ok := r.Context().Value(targetKey{}).(requestTarget)
-		policy, _ := r.Context().Value(policyKey{}).(RoutePolicy)
-		if !ok || r.URL == nil || (policy.ResourceAccess && r.URL.RawQuery != target.query) || target.method != r.Method || target.path != r.URL.Path || target.rawPath != r.URL.RawPath {
+		target, _ := r.Context().Value(targetKey{}).(*requestTarget)
+		if target == nil || r.URL == nil || (target.policy != nil && target.policy.ResourceAccess && r.URL.RawQuery != target.query) || target.method != r.Method || target.path != r.URL.Path || target.rawPath != r.URL.RawPath {
 			respond.WriteError(w, r, errors.New("router: middleware changed the matched request target"))
 			return
 		}
@@ -85,7 +100,8 @@ func protectTarget(next http.Handler) http.Handler {
 
 func protectDeclared(next http.Handler, method, path string) http.Handler {
 	return protectTarget(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		policy, ok := r.Context().Value(policyKey{}).(RoutePolicy)
+		policy := matchedPolicy(r.Context())
+		ok := policy != nil && policy.Method == method && policy.Path == path
 		if ok && policy.ResourceAccess {
 			params, overflow := requestmeta.Params(r.Context())
 			if overflow {
@@ -98,7 +114,7 @@ func protectDeclared(next http.Handler, method, path string) http.Handler {
 				}
 			}
 		}
-		if !ok || policy.Method != method || policy.Path != path {
+		if !ok {
 			respond.WriteError(w, r, errors.New("router: dispatched route differs from the matched policy"))
 			return
 		}
@@ -109,11 +125,10 @@ func protectDeclared(next http.Handler, method, path string) http.Handler {
 // Policy reads an independent snapshot of the matched route declaration.
 // It is available in every declared phase; false means no route was matched.
 func Policy(ctx context.Context) (RoutePolicy, bool) {
-	if ctx == nil {
-		return RoutePolicy{}, false
+	if policy := matchedPolicy(ctx); policy != nil {
+		return policy.clone(), true
 	}
-	p, ok := ctx.Value(policyKey{}).(RoutePolicy)
-	return p.clone(), ok
+	return RoutePolicy{}, false
 }
 
 func cloneMiddleware(entries []Middleware) []Middleware {

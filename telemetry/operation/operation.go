@@ -197,6 +197,6 @@ func (s *SlogSink) Record(ctx context.Context, e Event) error {
 			level = slog.LevelWarn
 		}
 	}
-	s.logger.Log(ctx, level, "operation completed", "kind", "operation", "event", e)
+	s.logger.LogAttrs(ctx, level, "operation completed", slog.String("kind", "operation"), slog.Any("event", e))
 	return nil
 }

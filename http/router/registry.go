@@ -16,10 +16,10 @@ type Labels map[string]string
 // Label looks up a single label without copying the entire matched policy.
 // An explicitly empty value is distinct from an absent label.
 func Label(ctx context.Context, key string) (string, bool) {
-	if ctx == nil {
+	policy := matchedPolicy(ctx)
+	if policy == nil {
 		return "", false
 	}
-	policy, _ := ctx.Value(policyKey{}).(RoutePolicy)
 	value, ok := policy.Labels[key]
 	return value, ok
 }

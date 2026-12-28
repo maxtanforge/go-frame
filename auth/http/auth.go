@@ -149,8 +149,11 @@ func missingOnly(err error) bool {
 }
 
 func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request, next http.Handler, optional bool) {
-	ctx := requestmeta.Ensure(r.Context())
-	r = r.WithContext(ctx)
+	ctx, created := requestmeta.EnsureState(r.Context())
+	// Keep custom extractors isolated from the upstream request.
+	if created || a.options.Extract != nil {
+		r = r.WithContext(ctx)
+	}
 	if err := ctx.Err(); err != nil {
 		respond.WriteError(w, r, err)
 		return

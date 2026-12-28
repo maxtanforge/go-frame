@@ -2,16 +2,22 @@ package router_test
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/auth/http"
 	"github.com/maxtanforge/go-frame/auth/principal"
+	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/telemetry/metric"
+	"github.com/maxtanforge/go-frame/telemetry/operation"
+	operationhttp "github.com/maxtanforge/go-frame/telemetry/operation/http"
 )
 
 type benchmarkWriter struct {
@@ -35,12 +41,35 @@ func BenchmarkJSONRoute(b *testing.B) {
 	})
 	bare := chi.NewRouter()
 	bare.Get("/me", handler)
-	protected, err := router.NewAuthenticated(slog.New(slog.DiscardHandler), router.AuthenticatedOptions{
+	options := router.AuthenticatedOptions{
 		Verifier: auth.VerifyFunc(func(context.Context, string) (principal.Principal, error) {
 			return principal.Principal{ID: "42", Issuer: "benchmark"}, nil
 		}),
 		Routes: []router.Route{{Method: http.MethodGet, Path: "/me", Handler: handler}},
-	})
+	}
+	protected, err := router.NewAuthenticated(slog.New(slog.DiscardHandler), options)
+	if err != nil {
+		b.Fatal(err)
+	}
+	// Exercise actual JSON log formatting and metrics without filesystem I/O.
+	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	options.Operations, err = operationhttp.New(operation.NewSlogSink(log), operationhttp.Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	recorder, err := metric.NewRequestRecorder(metric.Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	options.Router.OnRequest = func(ctx context.Context, event middleware.RequestEvent) {
+		err := recorder.ObserveHTTP(ctx, metric.Observation{
+			Route: event.Route, Method: event.MetricMethod, DurationMS: float64(event.Duration) / float64(time.Millisecond),
+		}, event.Status)
+		if err != nil {
+			b.Error(err)
+		}
+	}
+	observed, err := router.NewAuthenticated(log, options)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -63,4 +92,5 @@ func BenchmarkJSONRoute(b *testing.B) {
 	}
 	b.Run("Chi", run(bare))
 	b.Run("Protected", run(protected))
+	b.Run("ProtectedWithLogsAndMetrics", run(observed))
 }

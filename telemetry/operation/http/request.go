@@ -80,6 +80,9 @@ func captureRequest(r *http.Request, s *state) {
 }
 
 func requestSnapshot(s *state, options RequestOptions, params map[string]string, paramsTooLarge bool) json.RawMessage {
+	if options.Query != Enabled && options.Params != Enabled && options.Body != Enabled {
+		return nil
+	}
 	values := map[string]any{}
 	custom := make(map[string]bool, len(options.SensitiveFields))
 	for _, key := range options.SensitiveFields {
@@ -89,10 +92,9 @@ func requestSnapshot(s *state, options RequestOptions, params map[string]string,
 		if paramsTooLarge {
 			values["params_omitted"] = "too_large"
 		} else if len(params) > 0 {
-			selected := make(map[string]string)
-			if options.ParamsFields == nil {
-				selected = params
-			} else {
+			selected := params
+			if options.ParamsFields != nil {
+				selected = make(map[string]string, len(options.ParamsFields))
 				for _, key := range options.ParamsFields {
 					if value, ok := params[key]; ok {
 						selected[key] = value
