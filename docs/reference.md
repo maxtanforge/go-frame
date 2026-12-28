@@ -66,7 +66,7 @@
 | [`telemetry/redact`](../telemetry/redact/README.md) | 字段遮盖与删除、操作事件快照及修改后重新脱敏 |
 | [`telemetry/operation`](../telemetry/operation/README.md)、[`telemetry/operation/http`](../telemetry/operation/README.md) | 类型化操作事件、输出适配与 HTTP 自动记录 |
 | [`telemetry/metric`](../telemetry/metric/README.md)、[`telemetry/metric/otel`](../telemetry/metric/README.md)、[`telemetry/metric/redis`](../telemetry/metric/README.md) | 请求延迟直方图、HTTP 状态分类计数、进程及连接池指标和 Prometheus 文本导出，按需接入 OTel 或 Redis |
-| [`telemetry/otel`](../telemetry/otel/README.md) | 显式 OpenTelemetry HTTP 观测适配、W3C 传播、slog 链路关联、SQL 和缓存操作的客户端跨度 |
+| [`telemetry/otel`](../telemetry/otel/README.md) | 显式 OpenTelemetry HTTP 观测适配、W3C 传播、slog 链路关联、SQL、Redis、缓存和 HTTP 逻辑操作的追踪。`NewDependency` 配合 `Run` 和显式 MeterProvider 按操作与结果记录耗时，已取消的调用不启动 |
 
 ## HTTP 入口与响应
 

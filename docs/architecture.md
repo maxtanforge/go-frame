@@ -20,7 +20,7 @@
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 和 Ent 共享事务收尾逻辑，SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
-| 身份与观测 | auth、telemetry | 值模型与适配隔离，关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证借用验证器和业务身份解析函数，内置健康探针共享访问与操作记录的静默标记，访问日志读取路由组静默和慢请求策略，采样不影响操作审计与指标 |
+| 身份与观测 | auth、telemetry | 值模型与适配隔离，telemetry/otel 借用应用的 provider 记录依赖调用，SQL、Redis 和 HTTP 客户端无须导入 OTel。关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证借用验证器和业务身份解析函数，内置健康探针共享访问与操作记录的静默标记，访问日志读取路由组静默和慢请求策略，采样不影响操作审计与指标 |
 | 工程工具 | cmd/frame、internal/dev、internal/consumer、scripts | 生成服务与模块，运行工程检查、进程管理及独立消费验收。服务的离线路由检查由模板入口装配。工程工具不进入公开运行能力的依赖链 |
 
 根包只提供库说明，不提供资源查询容器或符号别名。业务入口持有具体资源，分别注入
@@ -126,7 +126,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
 | 字段与输出分类 | `redact.New`、`Policy.Wrap/Event/ProtectEvent`、`logger.Open` | 自定义 Sink 前过滤，同一策略仅复用未改动的事件。独立文件按容量、时间、份数和天数管理 |
-| 依赖追踪 | `telemetry.Adapter.TraceDependency` | 显式连接 SQL 和缓存跨度，底层通用包无需依赖 OTel |
+| 依赖追踪与耗时 | `telemetry.Adapter.TraceDependency`、`Adapter.NewDependency`、`Dependency.Run` | SQL、Redis、缓存、HTTP 使用固定操作名。Run 可按结果记录耗时，HTTP 逻辑跨度与传输层的客户端跨度分开 |
 | HTTP 请求完成与路径保护 | `middleware.RequestEvent.TimedOut`、`router.Options.RedactPath` | 访问和操作记录共用首次完成的时间与请求错误，以该时间判断截止，敏感路径在访问与操作记录中使用路由模板 |
 | 指标方法标签 | `middleware.MetricMethod`、`RequestEvent.MetricMethod` | 标准方法或 `_OTHER`；原始 Method 仅用于日志等非指标场景 |
 | 请求关联与日志 | `trace.IntoContext`、`trace.ValidID`、`logger.FromContext` | 出入站共享格式校验；关联 ID 不是标准分布式 span，也不是可信身份 |

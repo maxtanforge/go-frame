@@ -78,6 +78,7 @@
 | 能力包和示例是否通过测试 | [根模块验证](verification.md) |
 | 跨模块事务回滚、并发竞争和重放 | [独立 SQLite 测试](../examples/database/transactions/README.md#跨模块共享事务) |
 | 业务工程能否编译和运行 | [模板验证](verification.md#独立服务模板) · [独立消费验收](verification.md#独立消费工程验收) |
+| 依赖调用追踪与耗时 | [Redis 与 SQL 模拟驱动、HTTP 回环验证](../examples/infrastructure/observability/README.md) |
 | 真实依赖与断连恢复 | [实库测试](integration-testing.md#真实依赖) |
 | 指定版本是否已发布且能下载 | [发布后验收](releases.md#发布后验收) |
 

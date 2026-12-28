@@ -70,3 +70,29 @@ framework clients. Decorators with additional owned resources must arrange their
 own lifecycle cleanup.
 
 `adapter.TraceDependency(ctx, "sql.orders.status", fn)` 或 `adapter.TraceDependency(ctx, "cache.orders.read", fn)` 在当前请求下记录客户端跨度。将回调收到的子 context 传给数据库或缓存。名称使用固定低基数标识，禁止拼接业务 ID、SQL、缓存键或凭证。适配器仅标记失败状态，不记录错误原文。panic 会继续传播。见[依赖调用示例](../../examples/infrastructure/observability/dependencies.go)。
+
+## 依赖调用耗时
+
+在启动时为每个操作构造一次 `Dependency`，并发请求可以共用。将业务传入的 ctx 交给 `Run`，底层操作使用回调收到的子 context。
+
+```go
+read, err := adapter.NewDependency("sql.orders.status")
+if err != nil {
+    return err
+}
+return read.Run(ctx, func(child context.Context) error {
+    return db.QueryRowContext(child, "SELECT status FROM orders WHERE id = ?", id).Scan(&status)
+})
+```
+
+`sql.`、`redis.`、`cache.` 使用客户端跨度。`http.` 产生内部跨度，可涵盖响应读取与解码。实际网络请求的客户端跨度和 W3C 传播由 `Adapter.Transport` 负责。操作名后缀以小写英文字母开头，限 96 个小写字母、数字、点、下划线或连字符。合法格式不能保证低基数，操作列表必须由启动配置固定。
+
+传入 MeterProvider 后，`Dependency.Run` 对每次实际调用记录一次 `frame.dependency.duration` 直方图，单位为秒。只含三个属性。
+
+| 属性 | 内容 |
+|---|---|
+| `frame.dependency.kind` | sql、redis、cache 或 http |
+| `frame.dependency.operation` | 去掉前缀的静态操作名，如 orders.status |
+| `frame.dependency.outcome` | success、timeout、canceled 或 error |
+
+开始时已取消或到期的调用不执行、不计数。以回调结果分类，优先匹配 `context.DeadlineExceeded`，再匹配 `context.Canceled`。普通错误和异常退出均记为 error，保留原错误或 panic。缓存未命中且没有错误计为成功。框架不发起重试。仅需追踪时可沿用 `TraceDependency`，该入口不记录此直方图。

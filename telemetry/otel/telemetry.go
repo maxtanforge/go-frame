@@ -7,8 +7,9 @@ package telemetry
 
 import (
 	"errors"
-	"github.com/maxtanforge/go-frame/internal/isnil"
 	"net/http"
+
+	"github.com/maxtanforge/go-frame/internal/isnil"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/metric"
@@ -16,6 +17,8 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
+
+const scopeName = "github.com/maxtanforge/go-frame/telemetry/otel"
 
 // Options supplies caller-owned providers. TracerProvider is required.
 type Options struct {
@@ -30,6 +33,7 @@ type Options struct {
 type Adapter struct {
 	options []otelhttp.Option
 	tracer  trace.Tracer
+	meters  metric.MeterProvider
 }
 
 // New validates options and assembles the otel HTTP transport adapter.
@@ -43,13 +47,22 @@ func New(o Options) (*Adapter, error) {
 	if o.Propagator != nil && isnil.Check(o.Propagator) {
 		return nil, errors.New("telemetry: typed nil propagator")
 	}
+	meters := o.MeterProvider
 	if o.MeterProvider == nil {
 		o.MeterProvider = noop.NewMeterProvider()
 	}
 	if o.Propagator == nil {
 		o.Propagator = propagation.TraceContext{}
 	}
-	return &Adapter{tracer: o.TracerProvider.Tracer("github.com/maxtanforge/go-frame/telemetry/otel"), options: []otelhttp.Option{otelhttp.WithTracerProvider(safeProvider{TracerProvider: o.TracerProvider}), otelhttp.WithMeterProvider(o.MeterProvider), otelhttp.WithPropagators(o.Propagator)}}, nil
+	return &Adapter{
+		tracer: o.TracerProvider.Tracer(scopeName),
+		meters: meters,
+		options: []otelhttp.Option{
+			otelhttp.WithTracerProvider(safeProvider{TracerProvider: o.TracerProvider}),
+			otelhttp.WithMeterProvider(o.MeterProvider),
+			otelhttp.WithPropagators(o.Propagator),
+		},
+	}, nil
 }
 
 // Handler wraps the entire router, outside access logging, so all middleware

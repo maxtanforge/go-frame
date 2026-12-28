@@ -57,7 +57,9 @@ func TestUpstreamClientIsTracedUnderInboundSpan(t *testing.T) {
 	t.Cleanup(client.CloseIdleConnections)
 	server := httptest.NewUnstartedServer(nil)
 	routes := chi.NewRouter()
-	registerOrderRoutes(routes, slog.Default(), client, "http://"+server.Listener.Addr().String())
+	refresh, err := adapter.NewDependency("http.orders.refresh")
+	require.NoError(t, err)
+	registerOrderRoutes(routes, slog.Default(), refresh, client, "http://"+server.Listener.Addr().String())
 	server.Config.Handler = adapter.Handler("observability", routes)
 	server.Start()
 	t.Cleanup(server.Close)
@@ -76,6 +78,9 @@ func TestUpstreamClientIsTracedUnderInboundSpan(t *testing.T) {
 	require.Equal(t, map[string]string{"status": "ok"}, envelope.Data)
 
 	require.NoError(t, shutdown(context.Background()))
+	require.Contains(t, output.String(), "frame.dependency.duration")
+	require.Contains(t, output.String(), "http.orders.refresh")
+	require.Contains(t, output.String(), "frame.dependency.outcome")
 	// The stdout exporter prints span kinds numerically: 2 is a server span,
 	// 3 a client span.
 	require.Contains(t, output.String(), `"SpanKind":2`, "入站 server span")

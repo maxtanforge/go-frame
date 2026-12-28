@@ -76,4 +76,6 @@ making database/Redis core packages depend on OpenTelemetry.
 
 v0.1.3 示例的 `/metrics` 同时输出请求延迟和 Go 运行时/进程资源指标。连接池可通过 `metric.SQLPool`、`metricredis.Pool` 在启动装配时注册；见 telemetry/metric 文档。资源指标不自动接入本示例的 OTel stdout 导出器。
 
-[dependencies.go](dependencies.go) 演示请求内缓存读取和 SQL 查询如何关联父跨度。用 `go test ./examples/infrastructure/observability ./telemetry/otel` 检查缓存命中、回源和错误状态，无需启动外部服务。
+[依赖调用](dependencies.go)在启动时声明 Redis 读取与 SQL 查询，缓存未命中才查 SQL，Redis 异常直接返回。运行 `go test ./examples/infrastructure/observability ./telemetry/otel -count=1`，使用 Redis 适配器和模拟驱动检查命中、回源及故障路径。
+
+[订单刷新](main.go)通过回环 HTTP 请求演示 `http.orders.refresh`。逻辑跨度覆盖解码，Transport 继续负责网络跨度和追踪传播。启动示例后请求 `/orders/42/refresh`，可在 OTel 标准输出中查看 `frame.dependency.duration`，单位为秒。该指标由显式注入的 MeterProvider 导出，本地 `/metrics` 仍只输出请求与资源指标。

@@ -77,6 +77,10 @@ func run(ctx context.Context) (runErr error) {
 	}
 	// Outbound requests carry the W3C context of the inbound call: the client's
 	// transport is wrapped by the serving adapter once, at construction.
+	refresh, err := adapter.NewDependency("http.orders.refresh")
+	if err != nil {
+		return err
+	}
 	upstream, err := newUpstreamClient(adapter)
 	if err != nil {
 		return err
@@ -95,7 +99,7 @@ func run(ctx context.Context) (runErr error) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = io.WriteString(w, recorder.Prometheus()+resources.Prometheus())
 	})
-	registerOrderRoutes(routes, lg, upstream, "http://"+listenAddress)
+	registerOrderRoutes(routes, lg, refresh, upstream, "http://"+listenAddress)
 	// NewWithOptions routes net/http's internal errors (timeouts, protocol
 	// errors) into the structured logger instead of the standard log package.
 	errorLog := log.New(slogWriter{lg}, "", 0)
@@ -119,20 +123,23 @@ func run(ctx context.Context) (runErr error) {
 	return application.Run(ctx)
 }
 
-func registerOrderRoutes(routes chi.Router, lg *slog.Logger, upstream *httpclient.Client, upstreamURL string) {
+func registerOrderRoutes(routes chi.Router, lg *slog.Logger, refresh *telemetry.Dependency, upstream *httpclient.Client, upstreamURL string) {
 	// Ordinary handlers return data through respond.Adapter; only text output
 	// such as /metrics writes the response directly.
 	routes.Get("/orders/{id}", respond.Adapter(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		lg.InfoContext(r.Context(), "order example handled")
 		return map[string]string{"status": "ok"}, nil
 	}))
-	// refresh calls back into this server through the traced client, so one
-	// request yields a server span with a nested client span.
+	// The logical operation includes body decoding. The transport still owns
+	// the client span and propagates the child context to the upstream.
 	routes.Get("/orders/{id}/refresh", respond.Adapter(func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		endpoint := upstreamURL + "/orders/" + url.PathEscape(r.PathValue("id"))
-		response, err := upstream.DoJSON[struct {
+		var response struct {
 			Data map[string]string `json:"data"`
-		}](r.Context(), http.MethodGet, endpoint, nil)
+		}
+		err := refresh.Run(r.Context(), func(child context.Context) error {
+			return httpclient.DoJSON(child, upstream, http.MethodGet, endpoint, nil, &response)
+		})
 		if err != nil {
 			return nil, err
 		}
