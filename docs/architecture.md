@@ -10,7 +10,7 @@
 | 职责 | 包 | 边界 |
 |---|---|---|
 | 独立基础能力 | id、optional、pagination、validation、concurrency | 独立消费，不依赖协议、驱动或启动装配 |
-| 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、快照与独立的变更路径副本；按声明约束省略值，保持部署模型独立 |
+| 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、可取消的快照更新与独立的变更路径副本；按声明约束省略值，保持部署模型独立 |
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配器在探活前后检查启动与就绪预算，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
 | HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配，httperror 在启动时校验业务哨兵与公开响应；响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
@@ -81,7 +81,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 配置预检与解码 | `config.Prepare`、`Prepared.Decode`、`config.Decode` | 预检结构与默认值；来源合并后应用声明的 `default_cap`，再执行业务 Validate |
 | 启动来源组合 | `config/loader.New`、`Load` | 显式文件、环境快照与 CLI；不启动资源、不修改进程环境 |
 | 启动日志所有权 | `app/startup.Run`、`startup.LogSettings.Redaction` | 加载后、打开日志前和进入业务前检查取消与截止时间，日志由启动层关闭 |
-| 运行时配置快照 | `config/reload.Manager`、`Watch` | 消费方声明动态字段、克隆和校验规则,可选 `Diff` 声明路径词汇、`Update` 返回变更路径的独立副本；只监听显式文件，不自动重建连接池 |
+| 运行时配置快照 | `config/reload.Manager`、`Watch` | 消费方声明动态字段、克隆和校验规则,可选 `Diff` 声明路径词汇、`Update` 分阶段检查截止时间，提交前取消保留旧版本。只监听显式文件，不自动重建连接池 |
 | 注册与依赖 | `app.RegisterModules`、`app.Module` | 共享 Hook 依赖顺序，注册失败丢弃构建对象，运行时资源由 Start 和 Stop 持有 |
 | 资源启动、检查、清理 | `resource.New` 的 Hook/Probe/Value | 按启动顺序装配，打开后已取消则跳过探活并由 Stop 清理 |
 | 模块启动依赖 | `app.Hook.DependsOn` | 启动前编译稳定拓扑序，缺失/重复/循环依赖阻止启动；服务排空后反向清理，失败 Hook 的部分初始化也回滚 |

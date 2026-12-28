@@ -16,7 +16,7 @@
 | [`config`](../config/README.md) | 业务配置解码、Prepare 结构预检、来源合并后应用 `default_cap` 并校验，脱敏诊断 |
 | [`config/loader`](../config/loader/README.md) | 显式 YAML/dotenv、环境变量快照和 CLI 来源组合 |
 | [`config/dotenv`](../config/README.md)、[`config/yaml`](../config/README.md) | dotenv 与 YAML 配置来源解析 |
-| [`config/reload`](../config/reload/README.md) | 配置热重载提供独立快照和变更路径副本，支持文件 Watch 触发更新 |
+| [`config/reload`](../config/reload/README.md) | 独立快照和变更路径副本，提交前已取消或超时则保留旧版本，支持文件 Watch 触发更新 |
 | [`identity`](../identity/README.md) | 服务/版本/环境/实例元数据，跨平台安全的实例日志路径 |
 | [`health`](../health/README.md) | 必需／可选检查、总超时、独立并发池、降级状态、退出就绪门控 |
 | [`concurrency`](../concurrency/README.md) | 有序批处理、进程内准入及共享执行预算，调用方通过 `Execute` 执行任务、`Shutdown` 排空 |

@@ -7,7 +7,7 @@
 | 职责 | 包路径 |
 |---|---|
 | 应用启动、资源探活与回滚 | [app](../app/README.md)、[app/resource](../app/resource/README.md)、[app/command](../app/command/README.md)、[app/startup](../app/startup/README.md) |
-| 配置与来源 | [app/config](../app/config/README.md)、[app/config/redis](../app/config/redis)、[config](../config/README.md)、[config/loader](../config/loader/README.md)、[config/dotenv](../config/dotenv)、[config/yaml](../config/yaml)、[config/reload](../config/reload/README.md) |
+| 配置来源、校验和热更新 | [app/config](../app/config/README.md)、[app/config/redis](../app/config/redis)、[config](../config/README.md)、[config/loader](../config/loader/README.md)、[config/dotenv](../config/dotenv)、[config/yaml](../config/yaml)、[config/reload](../config/reload/README.md) |
 | 基础值与校验 | [id](../id/README.md)、[identity](../identity/README.md)、[optional](../optional/README.md)、[pagination](../pagination/README.md)、[validation](../validation/README.md)、[validation/tags](../validation/tags/README.md) |
 | HTTP 服务、中间件与请求完成观测 | [http/server](../http/server/README.md)、[http/router](../http/router/README.md)、[http/middleware](../http/middleware/README.md)、[http/health](../http/health/README.md) |
 | 接口文档与按操作发布的错误码 | [http/openapi](../http/openapi/README.md) |

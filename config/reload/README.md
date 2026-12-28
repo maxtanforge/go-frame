@@ -15,6 +15,8 @@ Callbacks must not panic or reenter the manager. This contract does not provide
 rollback for external I/O, or atomic publication across external effects and
 the configuration snapshot.
 
+更新在等待写入权之前、获得写入权后、进入 Diff 和 Prepare 前以及提交前检查取消和截止时间。已知超时后跳过剩余阶段，保留上个版本并返回独立快照，下一次有效更新可以继续提交。正在执行的同步回调需自行保证及时返回。一旦开始执行 commit，就会完成版本发布，避免内存中的生效值和已发布快照不一致。
+
 Updates serialize with cancellable acquisition. Validation, preparation,
 cancellation before commit, and version exhaustion leave the old revision intact.
 After commit, publication completes even if cancellation arrives. An unsuccessful

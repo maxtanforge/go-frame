@@ -10,6 +10,8 @@ import (
 	"sync"
 
 	configcore "github.com/maxtanforge/go-frame/config"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
+	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
 // ErrRestartRequired identifies changes that cannot be applied to a running service.
@@ -78,8 +80,11 @@ func (m *Manager[T]) Update(ctx context.Context, candidate T) (Snapshot[T], []st
 	if m == nil || m.gate == nil {
 		return Snapshot[T]{}, nil, errors.New("reload: uninitialized manager")
 	}
-	if ctx == nil {
+	if isnil.Check(ctx) {
 		return m.Snapshot(), nil, errors.New("reload: nil context")
+	}
+	if err := errdetail.ContextError(ctx); err != nil {
+		return m.Snapshot(), nil, err
 	}
 	select {
 	case m.gate <- struct{}{}:
@@ -87,31 +92,39 @@ func (m *Manager[T]) Update(ctx context.Context, candidate T) (Snapshot[T], []st
 		return m.Snapshot(), nil, ctx.Err()
 	}
 	defer func() { <-m.gate }()
-	if err := ctx.Err(); err != nil {
-		return m.Snapshot(), nil, err
-	}
+	// While the update gate is held, this detached snapshot is also the
+	// result for any rejected candidate. Callbacks only see further copies.
 	current := m.Snapshot()
+	if err := errdetail.ContextError(ctx); err != nil {
+		return current, nil, err
+	}
 	if current.Version == math.MaxUint64 {
 		return current, nil, errors.New("reload: version exhausted")
 	}
 	value := m.options.Clone(candidate)
 	if err := m.options.Validate(m.options.Clone(value)); err != nil {
-		return m.Snapshot(), nil, safeError("validation", err)
+		return current, nil, safeError("validation", err)
 	}
 	var changed []string
 	if m.options.Diff != nil {
+		if err := errdetail.ContextError(ctx); err != nil {
+			return current, nil, err
+		}
 		changed = slices.Clone(m.options.Diff(m.options.Clone(current.Value), m.options.Clone(value)))
 	}
 	var commit func()
 	if m.options.Prepare != nil {
+		if err := errdetail.ContextError(ctx); err != nil {
+			return current, nil, err
+		}
 		var err error
 		commit, err = m.options.Prepare(m.options.Clone(current.Value), m.options.Clone(value))
 		if err != nil {
-			return m.Snapshot(), nil, safeError("preparation", err)
+			return current, nil, safeError("preparation", err)
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return m.Snapshot(), nil, err
+	if err := errdetail.ContextError(ctx); err != nil {
+		return current, nil, err
 	}
 	if commit != nil {
 		commit()
