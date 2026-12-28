@@ -10,6 +10,8 @@
 4. [Service](internal/category/domain/service.go)负责详情与编辑，[Catalog](internal/category/domain/catalog.go)负责新增、列表与删除。两者只依赖标准库，后台调用也执行相同的所有权、状态和文本检查。
 5. [仓储接口](internal/category/domain/repository.go)由业务用例定义，[Ent 实现](internal/category/store/store.go)负责将生成的 `Category` 映射为 `domain.Entity`，在事务中锁定、授权和写入。创建时检查父账本，更新与删除时检查分类。回调失败或观察到取消时丢弃修改。
 
+[分类编辑链路测试](internal/bootstrap/category_test.go)从服务实际使用的路由入口发起请求，使用测试身份验证器和模拟 PostgreSQL 连接，执行 Ent 生成的查询、锁定与更新。覆盖未登录、越权回滚、提交失败和后续独立请求成功，核对每次响应与操作事件的 trace ID、状态和操作人。提交失败时不返回尚未确认的快照。成功的就绪探测不增加操作事件。此测试不验证真实数据库的锁竞争或断线行为。
+
 ## 输入与输出
 
 [分类 ID](internal/category/domain/id.go)采用正 int64 的规范十进制字符串。拒绝零、负数、前导零、加号、空白和溢出。输出使用字符串保持大整数精度。名称必须包含非空白字符且不超过 100 个 UTF-8 字节，备注最多 1000 字节，两者均拒绝非法 UTF-8 和 NUL。
