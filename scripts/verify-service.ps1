@@ -26,6 +26,9 @@ try {
         $manifest = go mod edit -json | ConvertFrom-Json
         $expected = ($manifest.Require | Where-Object Path -eq $module).Version
         if (-not $expected) { throw 'Template has no framework version.' }
+        # tidy may leave the version metadata needed by offline go list uncached.
+        go mod download "$module@$expected"
+        if ($LASTEXITCODE -ne 0) { throw 'Pinned framework download failed.' }
     } else {
         go mod edit "-replace=github.com/maxtanforge/go-frame=$repoRoot"
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply verification-only replacement.' }

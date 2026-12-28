@@ -36,6 +36,8 @@ if [ "$pinned" = true ]; then
     module=github.com/maxtanforge/go-frame
     expected=$(awk -v mod="$module" '$1 == "require" && $2 == mod { print $3 } $1 == mod { print $2 }' go.mod)
     [ -n "$expected" ] || { echo 'Template has no framework version.' >&2; exit 1; }
+    # Warm the version metadata needed by offline go list as well as the source.
+    go mod download "$module@$expected"
 else
     frame_go mod edit "-replace=github.com/maxtanforge/go-frame=$repo_root"
     go -C "$repo_root" run ./cmd/frame module --dir "$work_dir" orders
