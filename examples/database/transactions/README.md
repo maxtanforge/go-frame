@@ -51,6 +51,12 @@ if err != nil { return err }
 
 [SQL mock 测试](checkout_test.go)核对冲突、回滚和已完成目标的跳过逻辑。[SQLite 测试](sqlitetest/checkout_test.go)用独立读取连接核对写入结果。[Ent 测试](sqlitetest/ent_test.go)展示误用根客户端时写入会独立提交，仓储应接收当前事务的客户端。
 
+## 恢复未完成的投递
+
+[DeliverPending](internal/delivery/pending.go) 的单工作线程示例按 `event_id, target` 读取 1 到 200 个未完成目标。先关闭查询游标，再调用发送函数和确认更新。单个目标出错后仍尝试本批其他目标，返回确认数和合并错误。取消后不再开始下一个目标。下次调用重新读取未确认目标，接收者仍需按复合键去重。
+
+[单连接 SQLite 测试](sqlitetest/recovery_test.go) 验证批次上限、部分失败和重放。示例不协调多个工作线程，持续失败的前排目标可能挤占批次。生产系统按业务需要增加领取租约、重试时间与失败隔离。
+
 ## 数据库和缓存边界
 
 商品示例使用 MySQL 占位符，重放示例使用 SQLite 唯一约束。生产表结构、迁移、隔离级别和方言适配由业务负责。重启恢复与排空另见[设备事件示例](../../applications/api/internal/devicesync/README.md)。
