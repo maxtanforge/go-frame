@@ -9,7 +9,9 @@ go-frame 是 Go 服务基础库。业务通过构造函数装配 HTTP、生命�
 | 先跑一个 HTTP 服务 | [快速开始](#快速开始) · [阅读第一个接口](docs/business-integration.md#第一个接口) |
 | 从零创建业务工程 | [独立服务模板](templates/service/README.md) |
 | 给现有服务增加能力 | [按职责选包](docs/packages.md) · [查看 API 边界](docs/reference.md) |
-| 升级已有项目 | [v0.3.3 升级清单](docs/README.md#v033-升级清单) · [从 v0.2.x 升级](docs/README.md#v030-接入) · [完整更新日志](CHANGELOG.md) |
+| 升级已有项目 | [v0.4.0 升级预览（未发布）](docs/README.md#v040-升级预览) · [v0.3.3 升级清单](docs/README.md#v033-升级清单) · [从 v0.2.x 升级](docs/README.md#v030-接入) · [完整更新日志](CHANGELOG.md) |
+
+当前开发分支包含尚未发布的改动。在仓库根目录试用[工程生成命令](cmd/frame/README.md)。要在业务工程试用[业务错误映射](http/httperror/README.md)和[依赖耗时指标](telemetry/otel/README.md)，请按[本地联调](templates/service/README.md#本地联调)引用当前源码。下方安装命令仍指向已声明的版本。
 
 ## 快速开始
 
