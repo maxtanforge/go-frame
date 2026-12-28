@@ -92,10 +92,11 @@ jobs:
         run: |
           go test ./http/request -run '^$' -fuzz '^FuzzPreparedJSON$' -fuzztime 15s
           go test ./config/yaml -run '^$' -fuzz '^FuzzScalarSource$' -fuzztime 15s
-      - name: Compare library API with v0.2.7
+      - name: Compare library API with the latest merged release and v0.2.7
         shell: pwsh
         run: |
           $env:GOBIN = $env:RUNNER_TEMP
           go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
           if ($LASTEXITCODE -ne 0) { throw 'Cannot install apidiff' }
+          ./scripts/api-diff.ps1 -ApiDiff "$env:GOBIN/apidiff" -CheckLibrary
           ./scripts/api-diff.ps1 -ApiDiff "$env:GOBIN/apidiff" -Base v0.2.7 -CheckLibrary

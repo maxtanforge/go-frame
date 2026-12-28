@@ -1,11 +1,18 @@
 [CmdletBinding()]
-param([string]$Base='v0.2.7',[string]$ApiDiff='apidiff',[string]$OutputDirectory,[switch]$CheckLibrary)
+param([string]$Base,[string]$ApiDiff='apidiff',[string]$OutputDirectory,[switch]$CheckLibrary)
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
 $oldWork=$env:GOWORK
 Push-Location $repo
 try {
     $env:GOWORK='off'
+    if (!$Base) {
+        $tags = @(git tag --merged HEAD --sort=-version:refname --list 'v*')
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate merged release tags.' }
+        $Base = $tags | Where-Object { $_ -cmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' } | Select-Object -First 1
+        if (!$Base) { throw 'No merged stable release tag. Fetch tag history or supply -Base explicitly.' }
+    }
+    Write-Host "Comparing library API with $Base"
     $commit=git rev-parse --verify --end-of-options "$Base^{commit}"
     if ($LASTEXITCODE -ne 0) { throw 'Unknown base revision' }
     if (!$OutputDirectory) { $OutputDirectory=[IO.Path]::GetTempPath() }
