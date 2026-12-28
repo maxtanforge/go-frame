@@ -21,7 +21,8 @@ func runApplication(ctx context.Context, s settings, lg *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	checker, err := health.New(health.Options{Checks: owned.checks()})
+	plan := owned.plan()
+	checker, err := health.New(health.Options{Checks: plan.checks})
 	if err != nil {
 		return err
 	}
@@ -30,7 +31,7 @@ func runApplication(ctx context.Context, s settings, lg *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	compose := owned.compositionHook(func(_ context.Context, deps dependencies, _ *app.Cleanup) error {
+	compose := plan.compositionHook(func(_ context.Context, deps dependencies, _ *app.Cleanup) error {
 		// Build exactly one complete HTTP router after its dependencies are ready.
 		// Authenticated applications use NewAuthenticated at this same boundary.
 		routes, err := handler(s, lg, checker, ids, deps)
@@ -43,9 +44,16 @@ func runApplication(ctx context.Context, s settings, lg *slog.Logger) error {
 		}
 		return nil
 	})
-	hooks := append(owned.hooks(), compose)
+	hooks := append(plan.hooks, compose)
 	lifecycle := s.Framework.Lifecycle
-	application, err := app.New(services, app.Options{Hooks: hooks, StartupTimeout: lifecycle.StartupTimeout, ShutdownTimeout: lifecycle.ShutdownTimeout, ShutdownDelay: lifecycle.ShutdownDelay, CleanupReserve: lifecycle.CleanupReserve, OnShutdown: func() { checker.SetReady(false) }})
+	application, err := app.New(services, app.Options{
+		Hooks:           hooks,
+		StartupTimeout:  lifecycle.StartupTimeout,
+		ShutdownTimeout: lifecycle.ShutdownTimeout,
+		ShutdownDelay:   lifecycle.ShutdownDelay,
+		CleanupReserve:  lifecycle.CleanupReserve,
+		OnShutdown:      func() { checker.SetReady(false) },
+	})
 	if err != nil {
 		return err
 	}

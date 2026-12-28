@@ -27,26 +27,34 @@ type dependencies struct {
 	Cache    *redis.Pool
 }
 
-func (r resources) hooks() []app.Hook {
-	var hooks []app.Hook
-	if r.database != nil {
-		hooks = append(hooks, r.database.Hook())
-	}
-	if r.cache != nil {
-		hooks = append(hooks, r.cache.Hook())
-	}
-	return hooks
+type managedResource interface {
+	Hook() app.Hook
+	Probe(context.Context) error
 }
 
-func (r resources) checks() []health.Check {
-	var checks []health.Check
+type resourcePlan struct {
+	owned     resources
+	hooks     []app.Hook
+	checks    []health.Check
+	dependsOn []string
+}
+
+// Register each enabled handle once. Value resolution stays strongly typed.
+func (r resources) plan() resourcePlan {
+	p := resourcePlan{owned: r}
+	add := func(res managedResource) {
+		hook := res.Hook()
+		p.hooks = append(p.hooks, hook)
+		p.checks = append(p.checks, health.Check{Name: hook.Name, Probe: res.Probe})
+		p.dependsOn = append(p.dependsOn, hook.Name)
+	}
 	if r.database != nil {
-		checks = append(checks, health.Check{Name: r.database.Name(), Probe: r.database.Probe})
+		add(r.database)
 	}
 	if r.cache != nil {
-		checks = append(checks, health.Check{Name: r.cache.Name(), Probe: r.cache.Probe})
+		add(r.cache)
 	}
-	return checks
+	return p
 }
 
 func (r resources) resolve() (dependencies, error) {
@@ -68,17 +76,13 @@ func (r resources) resolve() (dependencies, error) {
 }
 
 // Declare dependencies explicitly: app compiles startup before serving.
-func (r resources) compositionHook(compose func(context.Context, dependencies, *app.Cleanup) error) app.Hook {
+func (p resourcePlan) compositionHook(compose func(context.Context, dependencies, *app.Cleanup) error) app.Hook {
 	var cleanup app.Cleanup
-	var dependsOn []string
-	if r.database != nil {
-		dependsOn = append(dependsOn, r.database.Name())
-	}
-	if r.cache != nil {
-		dependsOn = append(dependsOn, r.cache.Name())
-	}
-	return app.Hook{Name: "compose", DependsOn: dependsOn, Stop: cleanup.Stop, Start: func(ctx context.Context) error {
-		deps, err := r.resolve()
+	return app.Hook{Name: "compose", DependsOn: p.dependsOn, Stop: cleanup.Stop, Start: func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		deps, err := p.owned.resolve()
 		if err != nil {
 			return err
 		}
@@ -91,20 +95,30 @@ func (r resources) compositionHook(compose func(context.Context, dependencies, *
 func newResources(cfg runtimeSettings) (resources, error) {
 	var owned resources
 	if cfg.Database.URL != "" {
-		db, err := resource.New(resource.Options[*database.DB]{Name: "database", Open: func(context.Context) (*database.DB, error) { return openDatabase(cfg.Database) }, Probe: func(ctx context.Context, db *database.DB) error { return db.Ping(ctx) }, Close: func(_ context.Context, db *database.DB) error { return db.Close() }})
+		db, err := resource.New(resource.Options[*database.DB]{
+			Name:  "database",
+			Open:  func(context.Context) (*database.DB, error) { return openDatabase(cfg.Database) },
+			Probe: func(ctx context.Context, db *database.DB) error { return db.Ping(ctx) },
+			Close: func(_ context.Context, db *database.DB) error { return db.Close() },
+		})
 		if err != nil {
 			return resources{}, err
 		}
 		owned.database = db
 	}
 	if cfg.Redis.Addr != "" {
-		cache, err := resource.New(resource.Options[*redis.Pool]{Name: "redis", Open: func(context.Context) (*redis.Pool, error) {
-			opts, err := redisconfig.Options(cfg.Redis)
-			if err != nil {
-				return nil, err
-			}
-			return redis.Open(opts)
-		}, Probe: func(ctx context.Context, cache *redis.Pool) error { return cache.Ping(ctx) }, Close: func(_ context.Context, cache *redis.Pool) error { return cache.Close() }})
+		cache, err := resource.New(resource.Options[*redis.Pool]{
+			Name: "redis",
+			Open: func(context.Context) (*redis.Pool, error) {
+				opts, err := redisconfig.Options(cfg.Redis)
+				if err != nil {
+					return nil, err
+				}
+				return redis.Open(opts)
+			},
+			Probe: func(ctx context.Context, cache *redis.Pool) error { return cache.Ping(ctx) },
+			Close: func(_ context.Context, cache *redis.Pool) error { return cache.Close() },
+		})
 		if err != nil {
 			return resources{}, err
 		}

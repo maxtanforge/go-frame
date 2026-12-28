@@ -200,9 +200,11 @@ greeting 的 `Handler.Greet` 调用 `httpError` 将用例错误转换为公开�
 不要把整个资源集合传入业务服务，也不要让业务服务自行关闭这些借用的连接。
 问候业务只接收前缀，因此示例不会为它虚构 SQL 或 Redis 操作。
 
-业务逻辑放在特性包，HTTP 解码和错误映射放在相应的 `*http` 包；bootstrap 只负责
-配置、依赖构造、生命周期和路由组装。新增资源时同步加入 typed 字段、hooks、checks
-与 resolve，保持依赖和启动顺序在代码中可见。
+业务逻辑放在特性包，HTTP 解码和错误映射放在相应的 `*http` 包。bootstrap 负责
+配置、依赖构造、生命周期和路由组装。新增资源时，在 `resources` 中保留具体类型的句柄，
+在 `newResources` 中按配置构造，在 `resources.plan` 中调用一次 `add`，同步生成启动钩子、
+就绪检查和 `compose` 的依赖。通过 `resolve` 把业务需要的值显式注入 `dependencies`。
+进入 `compose` 时若启动上下文已取消，跳过业务构造，由应用回滚已启动的资源。
 
 ## 在框架仓库中验证模板
 

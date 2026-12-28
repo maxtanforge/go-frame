@@ -46,7 +46,8 @@ func TestCompositionResolvesResourcesBeforeServingAndRollsBack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			hooks := append(owned.hooks(), owned.compositionHook(func(_ context.Context, deps dependencies, cleanup *app.Cleanup) error {
+			plan := owned.plan()
+			hooks := append(plan.hooks, plan.compositionHook(func(_ context.Context, deps dependencies, cleanup *app.Cleanup) error {
 				events = append(events, "compose")
 				if deps.Database != db || deps.Cache != cache {
 					t.Fatal("typed dependencies lost")
@@ -104,27 +105,63 @@ func TestDisabledResourcesResolveToNil(t *testing.T) {
 	}
 }
 
-func TestConfiguredResourcesAreRetainedWithoutOpening(t *testing.T) {
-	cfg := defaultRuntimeSettings()
-	cfg.Database.Driver = "postgres"
-	cfg.Database.URL = "postgres://user:secret@127.0.0.1:1/service"
-	cfg.Redis.Addr = "127.0.0.1:1"
-	owned, err := newResources(cfg)
-	if err != nil {
-		t.Fatal(err)
+func TestConfiguredResourcesDriveStartupReadinessAndComposition(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		db, cache bool
+		want      []string
+	}{
+		{"none", false, false, nil},
+		{"database", true, false, []string{"database"}},
+		{"redis", false, true, []string{"redis"}},
+		{"both", true, true, []string{"database", "redis"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := defaultRuntimeSettings()
+			if tc.db {
+				cfg.Database.Driver = "postgres"
+				cfg.Database.URL = "postgres://127.0.0.1:1/service"
+			}
+			if tc.cache {
+				cfg.Redis.Addr = "127.0.0.1:1"
+			}
+			owned, err := newResources(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (owned.database != nil) != tc.db || (owned.cache != nil) != tc.cache {
+				t.Fatal("wrong resource handles")
+			}
+			plan := owned.plan()
+			hooks, checks := plan.hooks, plan.checks
+			compose := plan.compositionHook(func(context.Context, dependencies, *app.Cleanup) error { return nil })
+			if len(hooks) != len(tc.want) || len(checks) != len(tc.want) || !reflect.DeepEqual(compose.DependsOn, tc.want) {
+				t.Fatalf("hooks %d, checks %d, dependencies %v, want %v", len(hooks), len(checks), compose.DependsOn, tc.want)
+			}
+			for i, name := range tc.want {
+				if hooks[i].Name != name || checks[i].Name != name {
+					t.Fatalf("hook %q, check %q, want %q", hooks[i].Name, checks[i].Name, name)
+				}
+				if err := checks[i].Probe(t.Context()); err == nil {
+					t.Fatalf("%s ready before startup", name)
+				}
+			}
+			if _, err := owned.resolve(); len(tc.want) > 0 && err == nil {
+				t.Fatal("unstarted resources resolved")
+			}
+		})
 	}
-	if owned.database == nil || owned.cache == nil {
-		t.Fatal("configured handles lost")
-	}
-	if len(owned.hooks()) != 2 || len(owned.checks()) != 2 {
-		t.Fatal("missing lifecycle/readiness adapters")
-	}
-	for _, check := range owned.checks() {
-		if err := check.Probe(context.Background()); err == nil {
-			t.Fatalf("%s ready before startup", check.Name)
-		}
-	}
-	if _, err := (resources{cache: owned.cache}).resolve(); err == nil {
-		t.Fatal("unstarted cache resolved")
+}
+
+func TestCompositionSkipsCanceledStartup(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	called := false
+	compose := (resources{}).plan().compositionHook(func(context.Context, dependencies, *app.Cleanup) error {
+		called = true
+		return nil
+	})
+	if err := compose.Start(ctx); !errors.Is(err, context.Canceled) || called {
+		t.Fatalf("compose after cancellation: called=%t err=%v", called, err)
 	}
 }
