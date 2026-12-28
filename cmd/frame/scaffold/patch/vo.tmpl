@@ -1,0 +1,31 @@
+package model
+
+import "@module@/internal/@name@/domain"
+
+type DetailVO struct {
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	Status     domain.Status `json:"status"`
+	StatusName string        `json:"status_name"`
+	Note       *string       `json:"note"`
+}
+
+func NewDetailVO(row domain.Entity) DetailVO {
+	v := DetailVO{ID: row.ID, Name: row.Name, Status: row.Status, StatusName: statusName(row.Status)}
+	if row.HasNote {
+		note := row.Note
+		v.Note = &note
+	}
+	return v
+}
+
+func statusName(s domain.Status) string {
+	switch s {
+	case domain.Enabled:
+		return "启用"
+	case domain.Disabled:
+		return "停用"
+	default:
+		return "未知"
+	}
+}

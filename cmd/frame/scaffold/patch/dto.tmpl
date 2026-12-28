@@ -1,0 +1,55 @@
+package model
+
+import (
+	"@module@/internal/@name@/domain"
+	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/optional"
+	"github.com/maxtanforge/go-frame/pagination"
+)
+
+type WriteFields struct {
+	Name   optional.Field[string]        `json:"name" input:"trim" v:"min=1"`
+	Status optional.Field[domain.Status] `json:"status" v:"enum"`
+}
+
+type CreateReq struct {
+	router.Meta `method:"POST" path:"/create" operationId:"@name@.create"`
+	WriteFields `present:"Name"`
+}
+
+func (r CreateReq) ToCreate() domain.CreateCommand {
+	return domain.CreateCommand{Name: r.Name.Value, Status: r.Status.ValueOr(domain.Enabled)}
+}
+
+type DetailReq struct {
+	router.Meta `method:"GET" path:"/{id}" operationId:"@name@.detail"`
+	ID          string `path:"id" v:"required"`
+}
+
+type PatchReq struct {
+	router.Meta `method:"PATCH" path:"/{id}" operationId:"@name@.patch" status:"204"`
+	ID          string `path:"id" v:"required"`
+	Body        struct {
+		WriteFields
+		Note optional.Field[string] `json:"note" nullable:"true"`
+	}
+}
+
+func (r PatchReq) ToPatch() domain.PatchCommand {
+	return domain.PatchCommand{
+		Name:      r.Body.Name.ValuePtr(),
+		Status:    r.Body.Status.ValuePtr(),
+		Note:      r.Body.Note.ValuePtr(),
+		ClearNote: r.Body.Note.Present && r.Body.Note.Null,
+	}
+}
+
+type DeleteReq struct {
+	router.Meta `method:"DELETE" path:"/{id}" operationId:"@name@.delete" status:"204"`
+	ID          string `path:"id" v:"required"`
+}
+
+type ListReq struct {
+	router.Meta `method:"GET" path:"/list" operationId:"@name@.list"`
+	pagination.Input
+}

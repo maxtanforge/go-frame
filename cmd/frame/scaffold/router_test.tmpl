@@ -15,7 +15,7 @@ import (
 )
 type stub struct{Service}
 func(stub)List(_ context.Context,window pagination.Window)(pagination.Page[@entity@.Entity],error){
- return pagination.NewPage([]@entity@.Entity{{ID:"42",Name:"example"}},window,21)
+ return pagination.NewPage([]@entity@.Entity{{ID:"42"@exampleName@}},window,21)
 }
 func TestRoutes(t *testing.T){
  g:=endpoint.NewGroup("/api")
@@ -27,9 +27,10 @@ func TestRoutes(t *testing.T){
  if _,err:=router.NewDeclared(nil,router.DeclaredOptions{Groups:[]router.Group{group}});err==nil{t.Fatal("expected authenticated router requirement")}
 }
 
-func TestList(t *testing.T){
+func testRouter(t *testing.T, service Service) *router.Authenticated {
+ t.Helper()
  g:=endpoint.NewGroup("/api")
- if err:=Register(g,stub{});err!=nil{t.Fatal(err)}
+ if err:=Register(g,service);err!=nil{t.Fatal(err)}
  group,err:=g.Build()
  if err!=nil{t.Fatal(err)}
  api,err:=router.NewAuthenticated(nil,router.AuthenticatedOptions{
@@ -41,6 +42,11 @@ func TestList(t *testing.T){
  }),
  })
  if err!=nil{t.Fatal(err)}
+ return api
+}
+
+func TestList(t *testing.T){
+ api:=testRouter(t,stub{})
  for _,route:=range api.Policies(){
  if route.Contract==nil||route.Contract.OperationID!="@name@.list"{continue}
  if route.Public {t.Fatal("list must require authentication")}

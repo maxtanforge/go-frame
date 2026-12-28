@@ -1,0 +1,80 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/maxtanforge/go-frame/pagination"
+)
+
+type Service struct{ repository Repository }
+
+func New(repository Repository) (*Service, error) {
+	if repository == nil {
+		return nil, errors.New("@name@: repository required")
+	}
+	return &Service{repository: repository}, nil
+}
+
+func checkID(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(id) == "" {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func (s *Service) List(ctx context.Context, window pagination.Window) (pagination.Page[Entity], error) {
+	if err := ctx.Err(); err != nil {
+		return pagination.Page[Entity]{}, err
+	}
+	if err := window.Validate(); err != nil {
+		return pagination.Page[Entity]{}, ErrInvalid
+	}
+	return s.repository.List(ctx, window)
+}
+
+func (s *Service) Create(ctx context.Context, cmd CreateCommand) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	cmd.Name = strings.TrimSpace(cmd.Name)
+	if cmd.Name == "" || !cmd.Status.Valid() {
+		return "", ErrInvalid
+	}
+	return s.repository.Create(ctx, cmd)
+}
+
+func (s *Service) Find(ctx context.Context, id string) (Entity, error) {
+	if err := checkID(ctx, id); err != nil {
+		return Entity{}, err
+	}
+	return s.repository.Find(ctx, id)
+}
+
+func (s *Service) Patch(ctx context.Context, id string, cmd PatchCommand) error {
+	if err := checkID(ctx, id); err != nil {
+		return err
+	}
+	if err := cmd.Validate(); err != nil {
+		return err
+	}
+	return s.repository.Update(ctx, id, func(row *Entity) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		cmd.apply(row)
+		// Check rules involving the merged state here, before the transaction commits.
+		return nil
+	})
+}
+
+func (s *Service) Delete(ctx context.Context, id string) error {
+	if err := checkID(ctx, id); err != nil {
+		return err
+	}
+	return s.repository.Delete(ctx, id)
+}

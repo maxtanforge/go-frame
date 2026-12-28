@@ -38,6 +38,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'CRUD module generation failed.' }
         go -C $repoRoot run ./cmd/frame module --dir $workDir --style domain customers
         if ($LASTEXITCODE -ne 0) { throw 'Domain module generation failed.' }
+        go -C $repoRoot run ./cmd/frame module --dir $workDir --style domain --patch products
+        if ($LASTEXITCODE -ne 0) { throw 'PATCH module generation failed.' }
     }
     # Warm the dependency graph (test deps of dependencies included) with the
     # default environment; every verification step below still runs offline.

@@ -1,0 +1,17 @@
+package domain
+
+{{range .Fields}}{{if .Enum}}
+type {{.Name}}Value {{.Type}}
+func ({{.Name}}Value) EnumValues() []{{.Name}}Value {return []{{.Name}}Value{ {{.Enum}} }}
+func (v {{.Name}}Value) Valid()bool{
+ for _,item:=range v.EnumValues(){if v==item{return true}}
+ return false
+}
+{{end}}{{end}}
+
+// Entity contains only the selected read projection.
+type Entity struct {
+ ID string
+ {{range .Public}}{{.Name}} {{if .Pointer}}*{{end}}{{if .Enum}}{{.Name}}Value{{else}}{{.Type}}{{end}}
+ {{end}}
+}

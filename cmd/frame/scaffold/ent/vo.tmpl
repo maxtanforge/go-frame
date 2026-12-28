@@ -1,0 +1,13 @@
+package model
+
+import "{{.Module}}/internal/{{.Name}}/domain"
+
+type DetailVO struct{
+ ID string `json:"id"`
+ {{range .Public}}{{.Name}} {{if .Pointer}}*{{end}}{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}} `json:"{{.Wire}}"`
+ {{end}}
+}
+
+func NewDetailVO(r domain.Entity)DetailVO{
+ return DetailVO{ID:r.ID,{{range .Public}}{{.Name}}:r.{{.Name}},{{end}}}
+}

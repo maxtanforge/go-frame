@@ -1,0 +1,16 @@
+package @name@
+
+import (
+	"context"
+
+	"@module@/internal/@name@/domain"
+	"github.com/maxtanforge/go-frame/pagination"
+)
+
+type Service interface {
+	List(context.Context, pagination.Window) (pagination.Page[domain.Entity], error)
+	Create(context.Context, domain.CreateCommand) (string, error)
+	Find(context.Context, string) (domain.Entity, error)
+	Patch(context.Context, string, domain.PatchCommand) error
+	Delete(context.Context, string) error
+}

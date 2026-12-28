@@ -16,7 +16,7 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-//go:embed scaffold/*.tmpl
+//go:embed scaffold/*.tmpl scaffold/patch/*.tmpl scaffold/ent/*.tmpl
 var scaffold embed.FS
 var moduleName = regexp.MustCompile("^[a-z][a-z0-9]{0,47}$")
 
@@ -27,12 +27,32 @@ func generateModuleTo(args []string, out io.Writer) (err error) {
 	flags.SetOutput(io.Discard)
 	dir := flags.String("dir", ".", "module root")
 	style := flags.String("style", "simple", "simple or domain")
+	patch := flags.Bool("patch", false, "generate partial updates (domain only)")
+	var ent entOptions
+	flags.StringVar(&ent.Type, "ent", "", "generated entity in internal/ent (domain only)")
+	flags.StringVar(&ent.Read, "read", "", "public Go fields, excluding ID")
+	flags.StringVar(&ent.Write, "write", "", "writable Go fields")
+	flags.StringVar(&ent.Clear, "clear", "", "nullable fields that clients may clear")
+	flags.StringVar(&ent.Enum, "enum", "", "signed integer choices, e.g. Status=1|2")
+	flags.BoolVar(&ent.SoftDelete, "soft-delete", false, "generate Ent soft-delete registration")
 	preview := flags.Bool("dry-run", false, "list files without writing")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if *style != "simple" && *style != "domain" {
 		return errors.New("expected --style simple or domain")
+	}
+	if *patch && *style != "domain" {
+		return errors.New("--patch requires --style domain")
+	}
+	if ent.Type == "" && ent != (entOptions{}) {
+		return errors.New("field options require --ent")
+	}
+	if ent.Type != "" {
+		if *style != "domain" {
+			return errors.New("--ent requires --style domain")
+		}
+		*patch = true
 	}
 	name := flags.Arg(0)
 	if flags.NArg() != 1 || !moduleName.MatchString(name) || !filepath.IsLocal(name) || token.Lookup(name).IsKeyword() || name == "main" || name == "init" || name == "testdata" {
@@ -71,10 +91,37 @@ func generateModuleTo(args []string, out io.Writer) (err error) {
 		entityImport = "\"@module@/internal/@name@/domain\""
 		testImport = entityImport
 	}
+	if *patch {
+		parts = append(parts, "status", "patch_test")
+	}
+	if ent.Type != "" {
+		model, err := ent.model(root, manifest.Module.Mod.Path, name)
+		if err != nil {
+			return err
+		}
+		files, err = model.render(target)
+		if err != nil {
+			return err
+		}
+		parts = []string{"router", "router_test", "handler", "service", "mapping", "mapping_test", "errors"}
+	}
 	paths := strings.NewReplacer("@name@", name, "@module@", manifest.Module.Mod.Path)
-	replace := strings.NewReplacer("@map@", mapper, "@entity@", entityPkg, "@extraimport@", entityImport, "@testimport@", testImport)
+	exampleName := `,Name:"example"`
+	if ent.Type != "" {
+		exampleName = ""
+	}
+	replace := strings.NewReplacer("@exampleName@", exampleName, "@map@", mapper, "@entity@", entityPkg, "@extraimport@", entityImport, "@testimport@", testImport)
 	for _, f := range parts {
-		source, err := scaffold.ReadFile("scaffold/" + f + ".tmpl")
+		dir := "scaffold/"
+		if *patch {
+			switch f {
+			case "router", "router_test", "errors", "mapping", "mapping_test":
+				// Shared by both domain variants.
+			default:
+				dir += "patch/"
+			}
+		}
+		source, err := scaffold.ReadFile(dir + f + ".tmpl")
 		if err != nil {
 			return err
 		}
@@ -90,7 +137,7 @@ func generateModuleTo(args []string, out io.Writer) (err error) {
 			rel = filepath.Join(entityPkg, rel)
 		case "usecase":
 			rel = filepath.Join("domain", "service.go")
-		case "repository", "command", "errors", "service_test":
+		case "repository", "command", "errors", "service_test", "status":
 			rel = filepath.Join("domain", rel)
 		}
 		files = append(files, moduleFile{filepath.Join(target, rel), formatted})
@@ -110,11 +157,13 @@ func writeModule(root *os.Root, target string, files []moduleFile) (err error) {
 	if err := root.MkdirAll("internal", 0755); err != nil {
 		return err
 	}
-	dirs := []string{"model"}
-	for _, f := range files {
-		if filepath.Dir(f.path) == filepath.Join(target, "domain") {
-			dirs = append(dirs, "domain")
-			break
+	var dirs []string
+	for _, dir := range []string{"model", "domain", "store"} {
+		for _, f := range files {
+			if filepath.Dir(f.path) == filepath.Join(target, dir) {
+				dirs = append(dirs, dir)
+				break
+			}
 		}
 	}
 	return writeTree(root, target, dirs, files)

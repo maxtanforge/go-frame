@@ -1,0 +1,9 @@
+package domain
+
+// Entity is an independent snapshot. Only DetailVO defines public fields.
+type Entity struct {
+	ID, Name string
+	Status   Status
+	Note     string
+	HasNote  bool
+}

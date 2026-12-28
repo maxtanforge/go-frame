@@ -42,6 +42,7 @@ else
     frame_go mod edit "-replace=github.com/maxtanforge/go-frame=$repo_root"
     go -C "$repo_root" run ./cmd/frame module --dir "$work_dir" orders
     go -C "$repo_root" run ./cmd/frame module --dir "$work_dir" --style domain customers
+    go -C "$repo_root" run ./cmd/frame module --dir "$work_dir" --style domain --patch products
 fi
 # Warm the dependency graph (test deps of dependencies included) with the
 # default environment; every verification step below still runs offline.

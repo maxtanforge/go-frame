@@ -1,0 +1,22 @@
+package domain
+
+type Changes struct {
+ {{range .Fields}}{{.Name}} *{{if .Enum}}{{.Name}}Value{{else}}{{.Type}}{{end}}
+ {{if .Clear}}Clear{{.Name}} bool
+ {{end}}{{end}}
+}
+type CreateCommand Changes
+type PatchCommand Changes
+
+func (c Changes) validate(create bool)error{
+ {{range .Fields}}
+ {{if not .Pointer}}if create && c.{{.Name}}==nil{return ErrInvalid}
+ {{end}}
+ {{if .Enum}}if c.{{.Name}}!=nil && !c.{{.Name}}.Valid(){return ErrInvalid}
+ {{end}}
+ {{if .Clear}}if c.Clear{{.Name}} && (create || c.{{.Name}}!=nil){return ErrInvalid}
+ {{end}}
+ {{end}}
+ if !create {{range .Fields}}&& c.{{.Name}}==nil {{if .Clear}}&& !c.Clear{{.Name}} {{end}}{{end}}{return ErrInvalid}
+ return nil
+}

@@ -1,0 +1,40 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+type capture struct {
+	Repository
+	calls int
+}
+
+func (r *capture) Update(_ context.Context, _ string, _ func(*Entity) error) error {
+	r.calls++
+	return nil
+}
+
+func TestPatchGuards(t *testing.T) {
+	r := &capture{}
+	s, err := New(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalid := Status(3)
+	blank := " "
+	for _, cmd := range []PatchCommand{{}, {Name: &blank}, {Status: &invalid}, {Note: &blank, ClearNote: true}} {
+		if err := s.Patch(t.Context(), "42", cmd); !errors.Is(err, ErrInvalid) {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := s.Patch(ctx, "42", PatchCommand{ClearNote: true}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if r.calls != 0 {
+		t.Fatal("invalid or cancelled command touched storage")
+	}
+}

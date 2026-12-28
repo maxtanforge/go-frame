@@ -1,0 +1,46 @@
+package domain
+
+import "strings"
+
+type CreateCommand struct {
+	Name   string
+	Status Status
+}
+
+// PatchCommand distinguishes an omitted note, an empty note and a clear.
+type PatchCommand struct {
+	Name      *string
+	Status    *Status
+	Note      *string
+	ClearNote bool
+}
+
+func (cmd PatchCommand) Validate() error {
+	if cmd.Name == nil && cmd.Status == nil && cmd.Note == nil && !cmd.ClearNote {
+		return ErrInvalid
+	}
+	if cmd.Name != nil && strings.TrimSpace(*cmd.Name) == "" {
+		return ErrInvalid
+	}
+	if cmd.Status != nil && !cmd.Status.Valid() {
+		return ErrInvalid
+	}
+	if cmd.Note != nil && cmd.ClearNote {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func (cmd PatchCommand) apply(row *Entity) {
+	if cmd.Name != nil {
+		row.Name = strings.TrimSpace(*cmd.Name)
+	}
+	if cmd.Status != nil {
+		row.Status = *cmd.Status
+	}
+	if cmd.ClearNote {
+		row.Note, row.HasNote = "", false
+	} else if cmd.Note != nil {
+		row.Note, row.HasNote = *cmd.Note, true
+	}
+}

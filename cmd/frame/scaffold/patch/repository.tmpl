@@ -1,0 +1,18 @@
+package domain
+
+import (
+	"context"
+
+	"github.com/maxtanforge/go-frame/pagination"
+)
+
+// Repository implementations must scope every operation to the authenticated caller.
+// Update must load a locked snapshot, call change and persist in one transaction.
+// Discard changes on error or cancellation. Never retain the callback or its argument.
+type Repository interface {
+	List(context.Context, pagination.Window) (pagination.Page[Entity], error)
+	Find(context.Context, string) (Entity, error)
+	Create(context.Context, CreateCommand) (string, error)
+	Update(ctx context.Context, id string, change func(*Entity) error) error
+	Delete(context.Context, string) error
+}

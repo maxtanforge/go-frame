@@ -1,0 +1,43 @@
+package @name@
+
+import (
+	"context"
+
+	"@module@/internal/@name@/model"
+	"github.com/maxtanforge/go-frame/pagination"
+)
+
+type Handler struct{ service Service }
+
+func (h *Handler) Create(ctx context.Context, in *model.CreateReq) (string, error) {
+	id, err := h.service.Create(ctx, in.ToCreate())
+	return id, mapError(err)
+}
+
+func (h *Handler) Detail(ctx context.Context, in *model.DetailReq) (model.DetailVO, error) {
+	row, err := h.service.Find(ctx, in.ID)
+	if err != nil {
+		return model.DetailVO{}, mapError(err)
+	}
+	return model.NewDetailVO(row), nil
+}
+
+func (h *Handler) Update(ctx context.Context, in *model.PatchReq) error {
+	return mapError(h.service.Patch(ctx, in.ID, in.ToPatch()))
+}
+
+func (h *Handler) Delete(ctx context.Context, in *model.DeleteReq) error {
+	return mapError(h.service.Delete(ctx, in.ID))
+}
+
+func (h *Handler) List(ctx context.Context, in *model.ListReq) (pagination.Page[model.DetailVO], error) {
+	w, err := in.Window()
+	if err != nil {
+		return pagination.Page[model.DetailVO]{}, err
+	}
+	page, err := h.service.List(ctx, w)
+	if err != nil {
+		return pagination.Page[model.DetailVO]{}, mapError(err)
+	}
+	return pagination.MapValues(page, model.NewDetailVO)
+}

@@ -111,3 +111,22 @@ func TestModuleStyles(t *testing.T) {
 	}
 	require.Error(t, generateModuleTo([]string{"--dir", dir, "--style", "unknown", "test"}, &out))
 }
+
+func TestDomainPatchModule(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.org/shop\n"), 0644))
+	require.Error(t, generateModuleTo([]string{"--dir", dir, "--patch", "items"}, io.Discard))
+	require.NoDirExists(t, filepath.Join(dir, "internal"))
+	args := []string{"--dir", dir, "--style", "domain", "--patch"}
+	var out bytes.Buffer
+	require.NoError(t, generateModuleTo(append(args, "--dry-run", "items"), &out))
+	require.NoDirExists(t, filepath.Join(dir, "internal"))
+	target := filepath.Join(dir, "internal", "items")
+	require.NoError(t, generateModuleTo(append(args, "items"), io.Discard))
+	for _, file := range []string{"domain/command.go", "domain/status.go", "domain/entity.go", "domain/service_test.go", "model/dto.go", "model/vo.go", "patch_test.go"} {
+		require.Contains(t, filepath.ToSlash(out.String()), "internal/items/"+file)
+		require.FileExists(t, filepath.Join(target, file))
+	}
+	require.NoFileExists(t, filepath.Join(target, "model", "entity.go"))
+	require.ErrorIs(t, generateModuleTo(append(args, "items"), io.Discard), os.ErrExist)
+}

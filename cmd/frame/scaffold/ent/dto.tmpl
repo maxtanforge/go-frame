@@ -1,0 +1,47 @@
+package model
+
+import (
+ "{{.Module}}/internal/{{.Name}}/domain"
+ "github.com/maxtanforge/go-frame/http/router"
+ "github.com/maxtanforge/go-frame/optional"
+ "github.com/maxtanforge/go-frame/pagination"
+)
+type CreateFields struct {
+ {{range .Fields}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.Wire}}"{{if .Enum}} v:"enum"{{end}}`
+ {{end}}
+}
+type CreateReq struct {
+ router.Meta `method:"POST" path:"/create" operationId:"{{.Name}}.create"`
+ CreateFields {{if .Required}}`present:"{{.Required}}"`{{end}}
+}
+func(r CreateReq)ToCreate()domain.CreateCommand{
+ return domain.CreateCommand{
+ {{range .Fields}}{{.Name}}:r.CreateFields.{{.Name}}.ValuePtr(),
+ {{end}}}
+}
+type PatchReq struct {
+ router.Meta `method:"PATCH" path:"/{id}" operationId:"{{.Name}}.patch" status:"204"`
+ ID string `path:"id" v:"required"`
+ Body struct {
+ {{range .Fields}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.Wire}}"{{if .Enum}} v:"enum"{{end}}{{if .Clear}} nullable:"true"{{end}}`
+ {{end}}
+ }
+}
+func(r PatchReq)ToPatch()domain.PatchCommand{
+ return domain.PatchCommand{
+ {{range .Fields}}{{.Name}}:r.Body.{{.Name}}.ValuePtr(),
+ {{if .Clear}}Clear{{.Name}}:r.Body.{{.Name}}.Present && r.Body.{{.Name}}.Null,
+ {{end}}{{end}}}
+}
+type ListReq struct{
+ router.Meta `method:"GET" path:"/list" operationId:"{{.Name}}.list"`
+ pagination.Input
+}
+type DetailReq struct{
+ router.Meta `method:"GET" path:"/{id}" operationId:"{{.Name}}.detail"`
+ ID string `path:"id" v:"required"`
+}
+type DeleteReq struct{
+ router.Meta `method:"DELETE" path:"/{id}" operationId:"{{.Name}}.delete" status:"204"`
+ ID string `path:"id" v:"required"`
+}

@@ -1,0 +1,118 @@
+package @name@
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"@module@/internal/@name@/domain"
+	"github.com/maxtanforge/go-frame/http/openapi"
+)
+
+type patchStore struct {
+	domain.Repository
+	row    domain.Entity
+	writes int
+}
+
+func (r *patchStore) Create(_ context.Context, cmd domain.CreateCommand) (string, error) {
+	r.row = domain.Entity{ID: "42", Name: cmd.Name, Status: cmd.Status}
+	return r.row.ID, nil
+}
+
+func (r *patchStore) Find(_ context.Context, id string) (domain.Entity, error) {
+	if id != r.row.ID {
+		return domain.Entity{}, domain.ErrNotFound
+	}
+	return r.row, nil
+}
+
+func (r *patchStore) Update(ctx context.Context, id string, change func(*domain.Entity) error) error {
+	row, err := r.Find(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := change(&row); err != nil {
+		return err
+	}
+	r.writes++
+	r.row = row
+	return nil
+}
+
+func TestPartialUpdate(t *testing.T) {
+	repo := &patchStore{}
+	service, err := domain.New(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := testRouter(t, service)
+	paths := map[string]string{}
+	for _, p := range api.Policies() {
+		if p.Contract != nil {
+			paths[p.Contract.OperationID] = strings.ReplaceAll(p.Path, "{id}", "42")
+		}
+	}
+	request := func(method, operation, body string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, paths["@name@."+operation], strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer test")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, body, w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	request(http.MethodPost, "create", `{"name":" demo "}`, 200)
+	if repo.row.Status != domain.Enabled || repo.row.Name != "demo" {
+		t.Fatal(repo.row)
+	}
+	request(http.MethodPatch, "patch", `{"status":2}`, 204)
+	request(http.MethodPatch, "patch", `{"note":""}`, 204)
+	if !repo.row.HasNote || repo.row.Note != "" || repo.row.Status != domain.Disabled {
+		t.Fatal(repo.row)
+	}
+	if body := request(http.MethodGet, "detail", "", 200); !strings.Contains(body, `"note":""`) {
+		t.Fatal("empty note should remain distinct from null", body)
+	}
+	request(http.MethodPatch, "patch", `{"name":"changed"}`, 204)
+	if !repo.row.HasNote || repo.row.Status != domain.Disabled {
+		t.Fatal("omission changed state")
+	}
+	request(http.MethodPatch, "patch", `{"note":null}`, 204)
+	if repo.row.HasNote || repo.row.Status != domain.Disabled {
+		t.Fatal(repo.row)
+	}
+	for _, body := range []string{`{}`, `{"name":null}`, `{"name":" "}`, `{"status":null}`, `{"status":0}`, `{"status":3}`} {
+		request(http.MethodPatch, "patch", body, 400)
+	}
+	if repo.writes != 4 {
+		t.Fatalf("unexpected writes: %d", repo.writes)
+	}
+	body := request(http.MethodGet, "detail", "", 200)
+	var response struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &response); err != nil {
+		t.Fatal(err)
+	}
+	d := response.Data
+	if _, ok := d["note"]; !ok || d["note"] != nil || d["status"] != float64(domain.Disabled) || d["status_name"] != "停用" || d["name"] != "changed" || d["id"] != "42" || len(d) != 5 {
+		t.Fatal(body)
+	}
+	spec, err := openapi.Generate(api, openapi.Options{
+		Title: "@name@", Version: "1", IncludeEnums: true, StrictResponses: true,
+		OperationIDs: []string{"@name@.patch", "@name@.detail"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(strings.Fields(string(spec)), ""), `"enum":[1,2]`) {
+		t.Fatal("missing status enum")
+	}
+}

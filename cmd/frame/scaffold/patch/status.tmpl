@@ -1,0 +1,14 @@
+package domain
+
+import "slices"
+
+type Status int
+
+const (
+	Enabled  Status = 1
+	Disabled Status = 2
+)
+
+func (Status) EnumValues() []Status { return []Status{Enabled, Disabled} }
+
+func (s Status) Valid() bool { return slices.Contains(s.EnumValues(), s) }
