@@ -247,8 +247,26 @@ func Run(parent context.Context, o Options, progress io.Writer) (report Report, 
 		}
 	}
 	api := filepath.Join(root.path, "api"+extension)
-	for _, args := range [][]string{{"version"}, {"config", "check", "--config", "config.yaml"}, {"config", "explain", "--config", "config.yaml"}, {"routes", "check", "--config", "config.yaml"}, {"openapi", "export", "--config", "config.yaml"}} {
-		if err = r.step("service_"+strings.Join(args[:min(2, len(args))], "_"), func() error { _, e := run(ctx, service, env, api, args...); return e }); err != nil {
+	baseline := filepath.Join(root.path, "openapi.json")
+	for _, args := range [][]string{
+		{"version"},
+		{"config", "check", "--config", "config.yaml"},
+		{"config", "explain", "--config", "config.yaml"},
+		{"routes", "check", "--config", "config.yaml"},
+		{"openapi", "export", "--config", "config.yaml"},
+		{"openapi", "check", baseline, "--config", "config.yaml"},
+	} {
+		name := "service_" + strings.Join(args[:min(2, len(args))], "_")
+		if err = r.step(name, func() error {
+			data, err := run(ctx, service, env, api, args...)
+			if err != nil {
+				return err
+			}
+			if name == "service_openapi_export" {
+				return os.WriteFile(baseline, data, 0600)
+			}
+			return nil
+		}); err != nil {
 			return report, errors.New("inspection failed")
 		}
 	}

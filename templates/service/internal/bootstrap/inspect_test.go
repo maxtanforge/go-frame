@@ -22,6 +22,28 @@ func TestOpenAPICheckKeepsIntegerPrecision(t *testing.T) {
 	}
 }
 
+func TestOpenAPICheckOnlyIgnoresValidVersionChanges(t *testing.T) {
+	current := []byte(`{"info":{"version":"new"},"paths":{}}`)
+	if err := compareDocuments([]byte(`{ "paths": {}, "info": {"version":"old"} }`), current); err != nil {
+		t.Fatal(err)
+	}
+	for name, baseline := range map[string]string{
+		"missing":           `{"info":{},"paths":{}}`,
+		"null":              `{"info":{"version":null},"paths":{}}`,
+		"numeric":           `{"info":{"version":123},"paths":{}}`,
+		"blank":             `{"info":{"version":"  "},"paths":{}}`,
+		"duplicate":         `{"info":{"version":"old"},"paths":{"/lost":{}},"paths":{}}`,
+		"escaped duplicate": `{"info":{"version":"old","\u0076ersion":"other"},"paths":{}}`,
+		"invalid unicode":   `{"info":{"version":"\ud800"},"paths":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := compareDocuments([]byte(baseline), current); err == nil {
+				t.Fatal("invalid baseline accepted")
+			}
+		})
+	}
+}
+
 func TestInspectCommands(t *testing.T) {
 	var out bytes.Buffer
 	run := func(args ...string) error {

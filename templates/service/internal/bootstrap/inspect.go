@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"reflect"
+	"strings"
 
 	"github.com/maxtanforge/go-frame/health"
 	"github.com/maxtanforge/go-frame/http/openapi"
@@ -127,7 +129,7 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 func compareDocuments(previous, current []byte) error {
 	var normalized [2]map[string]any
 	for i, raw := range [][]byte{previous, current} {
-		if !json.Valid(raw) {
+		if !jsontext.Value(raw).IsValid() {
 			return errors.New("invalid OpenAPI JSON")
 		}
 		decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -138,6 +140,10 @@ func compareDocuments(previous, current []byte) error {
 		info, ok := normalized[i]["info"].(map[string]any)
 		if !ok {
 			return errors.New("missing OpenAPI info")
+		}
+		version, ok := info["version"].(string)
+		if !ok || strings.TrimSpace(version) == "" {
+			return errors.New("expected a nonempty OpenAPI info.version string")
 		}
 		delete(info, "version")
 	}

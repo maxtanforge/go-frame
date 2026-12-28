@@ -112,7 +112,7 @@ runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译�
 ## 独立消费工程验收
 
 在框架仓库运行以下工程工具。它会在自有临时目录复制服务模板为独立业务 module，
-并检查模板副本、独立 Ent fixture 和完整分类业务工程的 tidy、测试、vet 与构建，最后清理临时目录。
+并检查模板副本、独立 Ent fixture 和完整分类业务工程的 tidy、测试、vet 与构建。服务二进制执行路由检查，并把 OpenAPI 导出到本次验收的临时目录，随后用同一二进制读取该文件并校验。`service_openapi_export` 和 `service_openapi_check` 分别报告导出与回读结果。临时目录随验收清理。
 
 ```powershell
 go run ./scripts/consumer --repo . --mode workspace
