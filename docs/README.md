@@ -21,6 +21,18 @@
 | 本地开发和验收 | [开发与独立消费](development.md) · [验证命令](verification.md) · [实库与部署演练](integration-testing.md) |
 | 部署或发版 | [运行约束](operations.md) · [版本发布](releases.md) · [更新日志](../CHANGELOG.md) |
 
+## v0.5.0 升级清单
+
+从 v0.4.0 升级可保留原有调用。标签可用后执行 `go get github.com/maxtanforge/go-frame@v0.5.0`、`go mod tidy` 和 `go test ./...`。更早版本请同时核对下方清单。
+
+- [类型枚举](../validation/tags/README.md#类型枚举)由业务值类型声明。按需启用 `IncludeEnums`。需要兼容旧文本格式的字段显式选择 [`input:"text"`](../http/request/README.md#类型化文本输入)。
+- [Ent 生成模块](../cmd/frame/README.md#从-ent-生成模块)需要已生成的客户端和字段白名单。生成后补充资源授权、字段规则和事务边界。启用软删除前先迁移表结构并检查唯一约束。
+- [接口差异分类](../http/openapi/README.md#对比公开契约)只分析导出的接口。已有项目需同步模板的 `openapi diff` 命令，`check` 仍然拒绝所有非版本差异。
+
+- [局部更新模块](../cmd/frame/README.md#局部更新)仅在新建模块时显式选择。工作区模板验证覆盖认证路由、创建默认值、编辑缺省、可空备注、状态枚举和 OpenAPI。业务自行实现存储、资源授权和事务。
+- [可选字段](../optional/README.md)的 `ValuePtr` 可以直接传给 Ent 的 SetNillable 方法。对可清空字段先决定 null 的业务含义。
+- [分页](../pagination/README.md#转换记录)的 `MapValues` 和 `MapSliceValues` 适用于单值转换。可能失败的转换继续用 `Map` 和 `MapSlice`。
+
 ## v0.4.0 升级清单
 
 在业务模块执行 `go get github.com/maxtanforge/go-frame@v0.4.0`、`go mod tidy` 和 `go test ./...`。使用 `go list -m github.com/maxtanforge/go-frame` 确认解析到目标版本。从 v0.3.2 升级时，按下表核对行为变化。更早版本还需阅读[旧版迁移检查](#旧版迁移检查)。
@@ -90,7 +102,7 @@
 
 ## 交付与验证边界
 
-框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。[报表写入示例](../examples/http/validation/api.go)展示响应与文档如何共享业务错误码，文档不会自动枚举或注册业务错误。用 [portal](../examples/applications/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
+框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。独立 SQLite 验证会在临时工程生成 Ent 客户端和模块，实际执行写入、局部更新、列投影分页、软删除、物理清理和事务回滚。它只覆盖测试模型与 SQLite。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。[报表写入示例](../examples/http/validation/api.go)展示响应与文档如何共享业务错误码，文档不会自动枚举或注册业务错误。用 [portal](../examples/applications/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
 
 | 想确认什么 | 验收入口 |
 |---|---|

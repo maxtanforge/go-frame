@@ -98,16 +98,16 @@ tidy/test/vet/build 与综合认证测试。选择 race 时同时将 `--race` �
 
 runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译时需要已缓存的工具依赖或可访问的模块代理。消费验收的依赖预热方式见[独立消费工程验收](#独立消费工程验收)。
 
-当前版本为 `v0.4.0`。发布前核对[更新日志](../CHANGELOG.md)，发布后用新标签执行[远程消费验收](#独立消费工程验收)。版本声明与标签检查见[发布一致性](#发布一致性)。
+当前版本为 `v0.5.0`。发布前核对[更新日志](../CHANGELOG.md)，发布后用新标签执行[远程消费验收](#独立消费工程验收)。版本声明与标签检查见[发布一致性](#发布一致性)。
 
 ## 独立服务模板
 
 | 验证对象 | Windows 命令 | Unix 命令 | 执行内容 |
 |---|---|---|---|
-| 当前框架工作区 | `./scripts/verify-service.ps1` | `sh scripts/verify-service.sh` | 在临时模板副本中设置本地 replace，实际运行行为测试、vet 并构建服务 |
+| 当前框架工作区 | `./scripts/verify-service.ps1` | `sh scripts/verify-service.sh` | 在临时模板副本中设置本地 replace，生成 simple、domain 和 domain --patch 模块，实际运行行为测试、vet 并构建服务 |
 | 模板 go.mod 固定版本 | `./scripts/verify-service.ps1 -PinnedBuild` | `sh scripts/verify-service.sh --pinned-build` | 核对解析出的版本，编译测试、执行 vet 并构建服务；行为断言在工作区模式运行 |
 
-两个模式都从第一条 Go 命令起关闭工作区，先按当前代理配置预热依赖，再离线执行 tidy 和后续验证。模板源文件保持原样。开发监督器的 Windows 进程级测试见[开发指南](development.md#工具取舍及验证)。
+两个模式都从第一条 Go 命令起关闭工作区，先按当前代理配置预热依赖，再离线执行 tidy 和后续验证。固定版本模式额外下载框架版本元数据，供离线 `go list -m` 核对。模板源文件保持原样。开发监督器的 Windows 进程级测试见[开发指南](development.md#工具取舍及验证)。
 
 ## 独立消费工程验收
 
@@ -242,3 +242,7 @@ go test ./http/endpoint -run '^Test(QueryHandler|DTOValidation)AllocationBudget$
 推送 dev 或对 dev、main 发起 PR 时，[候选版本检查](../.github/workflows/verify.yml) 运行 Linux race、独立 SQLite、模板生成、最近已合入的稳定标签和 `v0.2.7` 两次 API 比较。完整 verify 包含独立 SQLite，快速 Changed 模式跳过。`./scripts/verify.ps1 -Consumer` 或 `sh scripts/verify.sh --consumer` 还会验证 `frame new` 生成的工程和 orders、customers 两种模块。固定版本模式只生成服务并对固定依赖编译。候选检查用非 race 构建执行 `TestJSONRouteAllocationBudget`，模拟认证和带日志、指标的请求上限分别为 48 和 78 次分配。运行时间仅供对比。
 
 从仓库根目录运行 `go test ./http/openapi ./examples/applications/portal` 验证文档选择、分页、转换、表单、文件及路由。执行 `go test ./http/middleware ./app ./telemetry/otel ./examples/http/protocols ./examples/http/upload` 覆盖流量、模块依赖、调用链路和暂存文件清理。独立 SQLite 模块另测重复请求、事务回滚及游标导出。
+
+## Ent 生成模块
+
+独立 SQLite 套件的 `TestEntScaffold` 在临时目录编译根模块锁定的 Ent 工具，生成带拦截器的客户端及业务模块。验证需要根仓库源码和已缓存或可下载的 Go 工具依赖。它用真实 SQLite 连接验证缺省、零值、null、查询投影、软删除、清理和共享事务的回滚，不覆盖 MySQL 或 PostgreSQL 的部署迁移。

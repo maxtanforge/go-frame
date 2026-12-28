@@ -1,5 +1,17 @@
 # 更新日志
 
+## [v0.5.0]
+
+- 请求支持类型声明的枚举和显式文本解析。创建和局部更新可共用字段，枚举校验、业务合法性检查和按需导出的 OpenAPI 候选值使用同一声明。
+- `frame module --style domain --ent` 按独立的读、写、清空白名单生成 DTO、命令、实体、VO 和 Ent 仓储。可选生成整数枚举、软删除接线和共享事务客户端的回调。
+- Ent 适配器增加关键词、半开时间范围和投影分页。软删除按实体接入，读已删除记录与物理清理使用独立的显式作用域。
+- `openapi.Compare` 与服务模板的 `api openapi diff` 对导出的接口差异分类，`check` 保持严格比较。
+
+- `frame module --style domain --patch` 生成带状态枚举、可空备注和响应白名单的局部更新模块。默认生成方式继续使用 PUT，已有服务无需迁移。
+- `optional.Field.ValuePtr` 保留显式零值，缺失和 null 都返回 nil。允许清空的字段仍需单独检查 Null。用法见 [Ent 商品更新](https://github.com/maxtanforge/go-frame/blob/v0.5.0/examples/database/ent/service.go)。
+- `pagination.MapValues` 和 `MapSliceValues` 支持直接传入返回单个值的 VO 构造函数，保留原分页信息和空数组。
+- 固定版本模板验证在离线检查前下载框架版本元数据，避免仅有源码缓存时无法确认实际版本。
+
 ## [v0.4.0]
 
 本次更新覆盖工程生成、接口契约、依赖观测与运行时可靠性。已有服务请先阅读 [v0.4.0 升级清单](https://github.com/maxtanforge/go-frame/blob/v0.4.0/docs/README.md#v040-升级清单)。

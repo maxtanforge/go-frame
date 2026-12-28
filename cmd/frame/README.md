@@ -24,6 +24,50 @@ go run ./cmd/frame check --dir ../shop
 
 业务方实现存储和授权，按[服务模板](../../templates/service/README.md)显式注入 Service、调用 Register，再将构建的组交给 `router.NewAuthenticated`。生成器不修改业务入口、数据库或 go.mod。
 
+### 局部更新
+
+需要创建默认值、状态枚举和可清空字段时，在框架仓库执行以下命令。先生成服务，再选择尚不存在的模块名。
+
+```sh
+go run ./cmd/frame module --dir ../shop --style domain --patch --dry-run products
+go run ./cmd/frame module --dir ../shop --style domain --patch products
+go -C ../shop test ./internal/products/...
+```
+
+`--patch` 仅与 `--style domain` 配合。生成的五个认证接口中，编辑改用 `PATCH /{id}` 和 `products.patch`，成功返回 204。未选 `--patch` 和 `--ent` 时生成 PUT。生成代码使用 go-frame v0.5.0 新增的字段与分页方法，标签可用前请按[工作区方式](../../templates/service/README.md)联调。
+
+| 输入 | 创建 | 局部更新 |
+|---|---|---|
+| `name` | 必填，去除首尾空白 | 可以省略，提供时不能是空白或 null |
+| `status` | 缺失时启用，1 启用、2 停用 | 省略保持原值，拒绝 null 和未知状态 |
+| `note` | 创建命令不接收备注 | 省略保留，空串写入空串，null 清空 |
+
+`model` 将已绑定的请求转换成 `CreateCommand` 或 `PatchCommand`。`domain` 校验命令并在仓储回调中应用修改。空编辑请求被拒绝。详情和列表复用 `model.NewDetailVO`。生成的 `patch_test.go` 用内存替身验证认证路由、实际写入和 OpenAPI 枚举。
+
+业务实现 `domain.Repository` 并通过 `domain.New` 构造服务。认证只验证请求身份，资源授权由业务落实。更新时在同一事务内锁定当前记录、检查权限、运行回调并保存，发生错误或取消时回滚。参考[分类仓储](../../examples/applications/api/internal/category/store/store.go)。普通 `--patch` 模板只定义存储接口。已有 Ent 客户端时可选下节的仓储生成，路由仍需手动装配。
+
+## 从 Ent 生成模块
+
+已在业务工程的 `internal/ent` 生成客户端时，可以从框架仓库运行以下预览。去掉 `--dry-run` 后创建新模块。首次使用前核对本地工作区或依赖版本。
+
+```sh
+go run ./cmd/frame module --dir ../shop --style domain --ent Product --read Name,Status,Active,Note --write Name,Status,Active,Note --clear Note --enum 'Status=0|1' --soft-delete --dry-run products
+```
+
+`--ent` 选用 PATCH，读取当前客户端的实体与创建、更新方法声明。工具不执行业务 Schema。`--read` 和 `--write` 分别列出允许公开和写入的 Go 字段名，两者都必填。ID 固定为字符串输出，不列入白名单。即使数据库新增列，接口也只使用选中的字段。
+
+| 参数 | 约束 |
+|---|---|
+| `--ent` | 使用默认 Ent 文件布局、string/int/int64 主键和显式 JSON 标签。字段沿用已有协议名称。基础字段支持字符串、布尔、整数、浮点数及其单层指针。时间、自定义金额、关联和特殊编码需业务编写映射 |
+| `--write` | 字段需有创建 Set 和更新 SetNillable 方法。非指针字段默认创建必传，指针字段创建可省略。检查业务默认值、未选必填列和字段校验 |
+| `--clear` | 仅允许支持 Clear 的可写指针字段，PATCH 的 null 表示清空。创建不接受 null |
+| `--enum` | 如 `'Status=0|1,Level=1|2'`，针对非指针有符号整数生成命名类型、合法值和校验。名称显示由 VO 补充 |
+| `--soft-delete` | 需使用 [SoftDeleteMixin](../../database/ent/README.md#软删除) 和 Ent intercept 特性。`store.New` 在根客户端显式注册一次过滤器和删除 Hook。已经安装同类 Hook 的项目不要重复安装。未选择时采用客户端自身的删除行为 |
+
+生成的 `store/mapper_gen.go` 包含静态赋值，`store.Store` 实现读写与事务协作。`Store.WithTx` 传入事务内 Store 和同一个 Ent 客户端，其他仓储借用该客户端。回调结束后不能保留这两个对象。生成器只写入新目录。新增字段时先预览另一个模块，审查后合入所需差异。
+
+生成的路由要求认证。业务接入前仍需落实资源范围、数据访问授权、约束与脱敏。涉及多行或合并状态校验时，在业务事务中加入锁或版本条件。示例见 [SQLite 工程验收](../../examples/database/transactions/sqlitetest/scaffold_test.go)。
+
 ## 开发进程管理
 
 从框架根目录运行 `go run ./cmd/frame dev`。默认构建 `./examples/infrastructure/configuration`，使用参数 `run --config examples/infrastructure/configuration/config.yaml --watch-config` 启动示例。需要独立二进制时执行 `go build -o frame.exe ./cmd/frame`。

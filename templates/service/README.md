@@ -24,7 +24,7 @@ go list -m github.com/maxtanforge/go-frame
 go test ./...
 ```
 
-当前模板固定 `v0.4.0`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
+当前模板固定 `v0.5.0`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
 
 ## 离线检查接口
 
@@ -43,9 +43,13 @@ go run ./cmd/api openapi check openapi.json --config config.yaml
 
 `openapi check` 后先写基线文件路径，再写配置选项。文件名以 `-` 开头时，请写成 `./-baseline.json`，避免与选项混淆。基线必须是 UTF-8 编码的单份 JSON 文档，不能重复声明同一对象键。`info.version` 必须是非空白字符串。对比时忽略 JSON 排版、对象键顺序和合法的 `info.version` 值变化，其他差异都会使检查失败。差异须人工评估，新增接口也会触发检查。
 
+### 接口变化分类
+
+`go run ./cmd/api openapi diff ./baseline.json` 返回按操作、字段和类别排序的差异数组。访问策略、必填、枚举、null、响应字段和类型是重点检查项。只有选择导出的接口可见。需比较公开枚举时，在导出两份文档前统一启用 `IncludeEnums`。`diff` 允许有差异时查看报告，严格验收继续使用 `openapi check`。
+
 ## 装配接口与依赖
 
-复制模板后先调整模块路径。在框架仓库执行 `go run ./cmd/frame module --dir ../myservice orders`，可选生成 `internal/orders`。实现生成的 Service 接口，在启动处调用 Register，再将根组 Build 的结果交给 NewAuthenticated。已有目录不会被覆盖。
+复制模板后先调整模块路径。需要按字段更新的模块可在框架仓库执行 `go run ./cmd/frame module --dir ../myservice --style domain --patch products`，再由业务实现 `domain.Repository` 并注入 `domain.New`。要生成普通 CRUD，在框架仓库执行 `go run ./cmd/frame module --dir ../myservice orders`，可选生成 `internal/orders`。实现生成的 Service 接口，在启动处调用 Register，再将根组 Build 的结果交给 NewAuthenticated。已有目录不会被覆盖。
 
 Dockerfile、编排清单和发布流程由业务工程按实际环境维护；本模板只提供应用代码和开发入口。
 
@@ -94,7 +98,7 @@ go test ./...
 
 ```sh
 go mod edit -dropreplace=github.com/maxtanforge/go-frame
-go get github.com/maxtanforge/go-frame@v0.4.0
+go get github.com/maxtanforge/go-frame@v0.5.0
 go mod tidy
 go list -m github.com/maxtanforge/go-frame
 go test ./...

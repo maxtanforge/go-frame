@@ -2,16 +2,16 @@
 
 go-frame 是 Go 服务基础库。业务通过构造函数装配 HTTP、生命周期、数据库、Redis 和观测能力，并持有自己的业务规则和部署配置。路由使用 chi，日志使用 slog，数据库层支持按需接入 Ent 等 ORM。
 
-最低 Go 版本为 [1.27.5](go.mod)，当前版本为 `v0.4.0`。源码版本见 [VERSION](VERSION)，可下载的版本见 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases)。
+最低 Go 版本为 [1.27.5](go.mod)，当前版本为 `v0.5.0`。源码版本见 [VERSION](VERSION)，可下载的版本见 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases)。
 
 | 你的目标 | 入口 |
 |---|---|
 | 先跑一个 HTTP 服务 | [快速开始](#快速开始) · [阅读第一个接口](docs/business-integration.md#第一个接口) |
 | 从零创建业务工程 | [独立服务模板](templates/service/README.md) |
 | 给现有服务增加能力 | [按职责选包](docs/packages.md) · [查看 API 边界](docs/reference.md) |
-| 升级已有项目 | [v0.4.0 升级清单](docs/README.md#v040-升级清单) · [从 v0.2.x 升级](docs/README.md#v030-接入) · [完整更新日志](CHANGELOG.md) |
+| 升级已有项目 | [v0.5.0 升级清单](docs/README.md#v050-升级清单) · [从 v0.2.x 升级](docs/README.md#v030-接入) · [完整更新日志](CHANGELOG.md) |
 
-v0.4.0 支持[生成服务和业务模块](cmd/frame/README.md)、[离线检查接口](templates/service/README.md#离线检查接口)、[复用业务错误映射](http/httperror/README.md)和[记录依赖耗时](telemetry/otel/README.md)。
+v0.5.0 支持[类型枚举与文本输入](docs/README.md#v050-升级清单)、[Ent 模块生成](cmd/frame/README.md#从-ent-生成模块)、[软删除与投影分页](database/ent/README.md)和[接口差异分类](http/openapi/README.md#对比公开契约)。同一版本新增[局部更新脚手架](cmd/frame/README.md#局部更新)、[输入字段转指针](optional/README.md)和[分页记录转换](pagination/README.md#转换记录)。已有工程可继续使用[生成服务和业务模块](cmd/frame/README.md)、[离线检查接口](templates/service/README.md#离线检查接口)、[复用业务错误映射](http/httperror/README.md)和[记录依赖耗时](telemetry/otel/README.md)。
 
 ## 快速开始
 
@@ -42,7 +42,7 @@ PowerShell 可直接读取响应字段。
 在业务模块内导入所需的能力包，例如 `github.com/maxtanforge/go-frame/pagination`。确认目标标签可用后，固定版本并运行项目测试。
 
 ```sh
-go get github.com/maxtanforge/go-frame@v0.4.0
+go get github.com/maxtanforge/go-frame@v0.5.0
 go mod tidy
 go test ./...
 ```
