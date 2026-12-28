@@ -6,9 +6,8 @@ deep-enough independent copy and support concurrent calls. Inputs, returned
 snapshots, and callback arguments are copied. Do not mutate a candidate while
 calling `Update`.
 
-`Validate` is pure. Optional `Diff(current, candidate) []string` reports the
-consumer's own path vocabulary for what changed; `Update` returns the set from
-successful updates without interpreting it (nil when absent, nil on any error).
+`Validate` 应为纯函数。可选回调 `Diff(current, candidate) []string` 由消费方定义变更路径。`Update` 成功时返回路径切片的独立副本，后续调用可复用回调中的缓冲区。未配置回调或更新失败时返回 nil。
+
 `Prepare(current, candidate)` must be side-effect-free and
 may reject static changes with `ErrRestartRequired`. Its optional commit function
 must be bounded, cannot fail, and only applies a prevalidated in-memory action.

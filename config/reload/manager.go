@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 
 	configcore "github.com/maxtanforge/go-frame/config"
@@ -69,7 +70,7 @@ func (m *Manager[T]) Snapshot() Snapshot[T] {
 }
 
 // Update publishes candidate only after successful validation and preparation.
-// On success it returns the new snapshot plus the changed-path set from the
+// On success it returns the new snapshot plus a detached copy of the changed paths from the
 // optional Options.Diff (nil when Diff is absent). Cancellation before commit
 // and all rejected changes retain the old revision and return nil paths.
 // On error the returned snapshot is an isolated copy of the current revision.
@@ -99,7 +100,7 @@ func (m *Manager[T]) Update(ctx context.Context, candidate T) (Snapshot[T], []st
 	}
 	var changed []string
 	if m.options.Diff != nil {
-		changed = m.options.Diff(m.options.Clone(current.Value), m.options.Clone(value))
+		changed = slices.Clone(m.options.Diff(m.options.Clone(current.Value), m.options.Clone(value)))
 	}
 	var commit func()
 	if m.options.Prepare != nil {

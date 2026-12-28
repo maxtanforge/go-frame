@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	configcore "github.com/maxtanforge/go-frame/config"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCallbackFieldDiagnosticPreservedWithoutWrapper(t *testing.T) {
@@ -282,6 +283,23 @@ func TestUpdateReportsChangedPaths(t *testing.T) {
 	if strings.Join(paths, ",") != "level,message" {
 		t.Fatal(paths)
 	}
+}
+
+func TestUpdateDetachesChangedPaths(t *testing.T) {
+	o := options()
+	var scratch []string
+	o.Diff = func(a, b config) []string {
+		scratch = append(scratch[:0], diffPaths(a, b)...)
+		return scratch
+	}
+	m, err := New(config{map[string]int{"a": 1}}, o)
+	require.NoError(t, err)
+	_, first, err := m.Update(t.Context(), config{map[string]int{"a": 2}})
+	require.NoError(t, err)
+	_, second, err := m.Update(t.Context(), config{map[string]int{"a": 2, "b": 1}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a"}, first)
+	require.Equal(t, []string{"b"}, second)
 }
 
 func TestUpdateWithoutDiffOmitsPaths(t *testing.T) {
