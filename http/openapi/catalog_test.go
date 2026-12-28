@@ -20,6 +20,49 @@ func (c catalog) Describe(...string) ([]router.Description, error) {
 	return ds, nil
 }
 
+// A custom catalog can load its public descriptions and binding metadata
+// independently. A stale or ambiguous match must not publish another schema.
+type splitCatalog struct {
+	catalog
+	descriptions []router.Description
+}
+
+func (c splitCatalog) Describe(...string) ([]router.Description, error) {
+	return c.descriptions, nil
+}
+
+func TestCatalogSelectionRequiresUnambiguousOperations(t *testing.T) {
+	o := openapi.Options{Title: "Reports", Version: "1", OperationIDs: []string{"report.list"}}
+	row := router.RoutePolicy{Method: "GET", Path: "/reports", Public: true, Contract: &router.Contract{
+		OperationID: "report.list", RequestType: reflect.TypeFor[list](), Status: 200,
+	}}
+	d := router.Description{Method: row.Method, Path: row.Path, OperationID: "report.list", Access: "public"}
+	other := row
+	other.Path = "/private"
+	other.Contract = &router.Contract{OperationID: "report.list", RequestType: reflect.TypeFor[patch](), Status: 204}
+	for _, tc := range []struct {
+		name string
+		rows catalog
+		d    router.Description
+	}{
+		{"missing policy", nil, d},
+		{"duplicate policy", catalog{row, row}, d},
+		{"different path", catalog{other}, d},
+		{"different method", catalog{row}, router.Description{Method: "POST", Path: d.Path, OperationID: d.OperationID, Access: "public"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := openapi.Generate(splitCatalog{tc.rows, []router.Description{tc.d}}, o)
+			require.Error(t, err)
+			require.Nil(t, raw)
+		})
+	}
+	other.Contract.OperationID = "private"
+	raw, err := openapi.Generate(splitCatalog{catalog{other, row}, []router.Description{d}}, o)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "/reports")
+	require.NotContains(t, string(raw), "/private")
+}
+
 func TestInvalidCatalogNeverReturnsPartialDocument(t *testing.T) {
 	pathParam := router.Parameter{Source: "path", Name: "id", WireType: reflect.TypeFor[string]()}
 	for _, tc := range []struct {

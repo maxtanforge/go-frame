@@ -1,4 +1,4 @@
-package openapi
+package document
 
 import (
 	"encoding"
@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maxtanforge/go-frame/http/respond"
-	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/id"
 	"github.com/maxtanforge/go-frame/internal/dtofields"
 )
@@ -34,7 +32,7 @@ func primitive(t reflect.Type) object {
 	return object{}
 }
 
-func inputSchema(p router.Parameter, in dtofields.Input, includeEnums bool) (object, object) {
+func inputSchema(p Parameter, in dtofields.Input, includeEnums bool) (object, object) {
 	t := p.WireType
 	array := t.Kind() == reflect.Slice
 	if array {
@@ -71,7 +69,7 @@ func inputSchema(p router.Parameter, in dtofields.Input, includeEnums bool) (obj
 	if !p.StringEncoded && t != reflect.TypeFor[time.Time]() && t != reflect.TypeFor[id.ID]() {
 		inputConstraints(s, rules, includeEnums)
 	}
-	required := p.Required()
+	required := p.Required
 	nullable := in.AllowsNull(dtofields.FieldPresence{Rules: p.Rules, Optional: p.Optional, HasDefault: p.HasDefault, Nullable: p.Nullable})
 	if in.Accept == "json" {
 		if nullable {
@@ -282,8 +280,9 @@ func enumValues(kind, raw string) []any {
 // Bound recursive or unusually large response shapes. A custom encoder owns
 // its entire wire representation, so unknown encoders stay unconstrained.
 type responseBuilder struct {
-	remaining int
-	reason    string
+	millisTime reflect.Type
+	remaining  int
+	reason     string
 }
 
 func (b *responseBuilder) unknown(reason string) object {
@@ -304,7 +303,7 @@ func (b *responseBuilder) schema(t reflect.Type, depth int) object {
 	switch t {
 	case reflect.TypeFor[id.ID]():
 		return scalar("string")
-	case reflect.TypeFor[respond.MillisTime]():
+	case b.millisTime:
 		return scalar("integer")
 	case reflect.TypeFor[time.Time]():
 		return object{"type": "string", "format": "date-time"}

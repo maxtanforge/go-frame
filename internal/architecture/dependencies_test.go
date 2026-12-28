@@ -119,6 +119,15 @@ func TestCoreDependencies(t *testing.T) {
 		}
 		checkImports(name)
 		for _, dep := range p.Deps {
+			// Service bootstrap owns deployment settings and connections.
+			// HTTP adapters take their dependencies from the caller.
+			if strings.HasPrefix(name, module+"http/") && strings.HasPrefix(dep, module) {
+				family, _, _ := strings.Cut(strings.TrimPrefix(dep, module), "/")
+				switch family {
+				case "app", "config", "database", "redis":
+					t.Errorf("HTTP package %s imports assembly or storage dependency %s", name, dep)
+				}
+			}
 			// Only startup owns the managed logger. A request-scoped slog
 			// value must not require console detection or file rotation.
 			if dep == module+"telemetry/logger" && name != module+"app/startup" {
@@ -130,6 +139,22 @@ func TestCoreDependencies(t *testing.T) {
 			if dep == strings.TrimSuffix(module, "/") || strings.HasPrefix(dep, module+"examples/") || strings.HasPrefix(dep, module+"cmd/") || strings.HasPrefix(dep, module+"scripts/") || strings.HasPrefix(dep, module+"internal/dev") || strings.HasPrefix(dep, module+"internal/consumer") {
 				t.Errorf("public package %s imports assembly or tooling dependency %s", name, dep)
 			}
+		}
+	}
+	// Rendering a selected document uses wire types and DTO rules only. Route
+	// compilation, authorization, handlers and SDKs stay in the adapter.
+	renderer, ok := packages[module+"http/openapi/internal/document"]
+	if !ok {
+		t.Error("OpenAPI renderer missing from production graph")
+	}
+	for _, dep := range renderer.Deps {
+		if packages[dep].Standard {
+			continue
+		}
+		switch dep {
+		case module + "id", module + "pagination", module + "internal/dtofields", module + "internal/timeinput":
+		default:
+			t.Errorf("OpenAPI renderer imports runtime dependency %s", dep)
 		}
 	}
 	// These adapters compose frame contracts and standard-library transports.

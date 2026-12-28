@@ -37,6 +37,7 @@
 ### 按需接入
 
 - [报表写入](../examples/http/validation/api.go)在启动时构造 `httperror.NewMapper`。把 `MapError` 接入路由错误策略，在 OpenAPI 中仅为选中的操作声明 `BusinessErrors`。已有自定义错误策略可继续使用。
+- 自行实现 [`openapi.Catalog`](../http/openapi/README.md) 时，检查 `Describe` 的返回顺序，并保证每个选中 ID 在 `Policies` 中唯一，且两处的方法和路径一致。直接使用框架路由器的调用方无须调整。
 - [依赖观测](../examples/infrastructure/observability/README.md)用 `Adapter.NewDependency` 固定操作名。传入 MeterProvider 后，`Run` 按操作和结果记录耗时直方图，单位为秒。原有 `TraceDependency` 仍只记录跨度。
 - [工程生成](../cmd/frame/README.md)支持预览。轻量模块保留 `model.Entity`，含业务规则的模块使用 `domain.Entity`。已有工程升级库依赖不会改写业务源码，也不会自动添加[离线检查命令](../templates/service/README.md#离线检查接口)。迁移命令时一起核对路由编译入口和公开操作白名单。
 

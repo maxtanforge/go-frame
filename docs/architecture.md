@@ -14,7 +14,7 @@
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配器在探活前后检查启动与就绪预算，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
 | HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配，httperror 在启动时校验业务哨兵与公开响应；响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
-| 公开接口文档 | http/openapi | 读取已编译的路由快照与显式选择的 httperror 映射，按输入转换策略描述字符串长度，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
+| 公开接口文档 | http/openapi、http/openapi/internal/document | openapi 读取路由快照，核对选中的操作并提取公开错误码与消息。内部生成器处理字段约束、响应模型和认证说明，仅依赖标准库、id、pagination、internal/dtofields 和 internal/timeinput。路由与请求包无须导入生成器 |
 | DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
 | 日志上下文与输出 | internal/logging、telemetry/logger | internal/logging 只共享 slog 上下文和错误字段，依赖标准库与 internal/errdetail。HTTP、认证、SQL 和操作采集器借用日志对象。telemetry/logger 提供业务入口及输出管理，框架内仅 app/startup 接入该运行时 |
 | 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
@@ -26,6 +26,8 @@
 
 根包只提供库说明，不提供资源查询容器或符号别名。业务入口持有具体资源，分别注入
 消费者定义的小接口；显式 SQL 事务和双写接线见 [事务示例](../examples/database/transactions/README.md)。
+
+HTTP 协议包由服务入口装配。`internal/architecture` 检查 `http/...` 的生产依赖图，禁止直接或间接引入框架的 `app`、`config`、`database` 和 `redis` 包及其子包。
 
 `app` 负责启动顺序、失败回滚、排空与逆序清理，不导入配置、资源或启动适配子包。
 `app/resource` 将打开、探活与关闭接入 Hook。具体连接和健康报告由业务 bootstrap 组装。
@@ -71,7 +73,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`httperror.NewMapper`、`Mapper.MapError/Rules`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
 | 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs`、`tags.Options.WithDefaults` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。带校验方法的子对象和 `optional.Field[T]` 使用具名字段。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
 | 部分更新字段 | `optional.Field[T]`、`Field.ValueOr`、嵌入字段的 `present` | 未传、null、具体值分离；业务决定可写列与可空规则 |
-| 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/BusinessErrors/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
+| 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/BusinessErrors/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口。描述与路由策略须按 ID 唯一匹配，方法和路径一致。`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
 | 分页与公开目录 | `endpoint.Group.Pagination`、`request.Schema.Pagination`、`router.Declared.Describe`、`Authenticated.Describe` | 请求与目录共享策略。公开描述按操作 ID 选择，内部快照保留规则与类型 |
 | 同端口分流 | `site.New`、`MatchesPath` | API、探针、站点分别交给原处理器，保留错误方法语义 |
 

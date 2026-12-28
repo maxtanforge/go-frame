@@ -1,4 +1,4 @@
-package openapi
+package document
 
 import (
 	"encoding/json"
@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/maxtanforge/go-frame/http/respond"
-	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/id"
 	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/stretchr/testify/require"
@@ -48,7 +47,7 @@ func TestInputWireSchemas(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in, valid := dtofields.ParseInput(tc.input)
 			require.True(t, valid)
-			s, _ := inputSchema(router.Parameter{Source: "json", WireType: reflect.TypeOf(tc.wire), Rules: tc.rules}, in, true)
+			s, _ := inputSchema(Parameter{Source: "json", WireType: reflect.TypeOf(tc.wire), Rules: tc.rules, Required: dtofields.Required(tc.rules, false, false)}, in, true)
 			raw, err := json.Marshal(s)
 			require.NoError(t, err)
 			require.JSONEq(t, tc.want, string(raw))
@@ -58,9 +57,9 @@ func TestInputWireSchemas(t *testing.T) {
 
 func TestTrimmedWireWhitespace(t *testing.T) {
 	blank := "\u0085\u00a0\u3000"
-	omit, _ := inputSchema(router.Parameter{WireType: reflect.TypeFor[bool]()}, dtofields.Input{Trim: true, Empty: "omit"}, false)
-	reject, _ := inputSchema(router.Parameter{WireType: reflect.TypeFor[string]()}, dtofields.Input{Trim: true, Empty: "reject", Accept: "integer"}, false)
-	number, _ := inputSchema(router.Parameter{WireType: reflect.TypeFor[int]()}, dtofields.Input{Trim: true, Accept: "string"}, false)
+	omit, _ := inputSchema(Parameter{WireType: reflect.TypeFor[bool]()}, dtofields.Input{Trim: true, Empty: "omit"}, false)
+	reject, _ := inputSchema(Parameter{WireType: reflect.TypeFor[string]()}, dtofields.Input{Trim: true, Empty: "reject", Accept: "integer"}, false)
+	number, _ := inputSchema(Parameter{WireType: reflect.TypeFor[int]()}, dtofields.Input{Trim: true, Accept: "string"}, false)
 	omitted := omit["anyOf"].([]object)
 	required := reject["anyOf"].([]object)
 	require.Len(t, omitted, 2)
@@ -90,7 +89,7 @@ func TestTrimmedStringBounds(t *testing.T) {
 		{"len=0", "reject", nil, []string{"", " ", "x"}},
 	} {
 		t.Run(tc.rules+tc.empty, func(t *testing.T) {
-			s, _ := inputSchema(router.Parameter{WireType: reflect.TypeFor[string](), Rules: tc.rules}, dtofields.Input{Trim: true, Empty: tc.empty}, false)
+			s, _ := inputSchema(Parameter{WireType: reflect.TypeFor[string](), Rules: tc.rules}, dtofields.Input{Trim: true, Empty: tc.empty}, false)
 			require.NotEmpty(t, s["pattern"])
 			for _, str := range tc.yes {
 				require.Regexp(t, s["pattern"].(string), str)
@@ -103,7 +102,7 @@ func TestTrimmedStringBounds(t *testing.T) {
 }
 
 func TestTrimmedEnumLengthAndOmission(t *testing.T) {
-	p := router.Parameter{WireType: reflect.TypeFor[string](), Rules: "len=3,oneof=csv pdf x"}
+	p := Parameter{WireType: reflect.TypeFor[string](), Rules: "len=3,oneof=csv pdf x"}
 	s, _ := inputSchema(p, dtofields.Input{Trim: true, Empty: "omit"}, true)
 	branches := s["anyOf"].([]object)
 	require.Len(t, branches, 2)
@@ -129,7 +128,7 @@ func TestResponseWireSchema(t *testing.T) {
 		Counter *int64             `json:"counter,string"`
 		Points  [2]float64         `json:"points"`
 	}
-	builder := responseBuilder{remaining: 1024}
+	builder := responseBuilder{remaining: 1024, millisTime: reflect.TypeFor[respond.MillisTime]()}
 	raw, err := json.Marshal(builder.schema(reflect.TypeFor[response](), 0))
 	require.NoError(t, err)
 	require.Equal(t, "custom JSON or text encoder", builder.reason)
