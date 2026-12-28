@@ -124,6 +124,7 @@ go run ./scripts/consumer --repo . --mode workspace
 不会连接数据库或监听端口，也不会修改系统 Go 配置、Git 和模板源文件。
 JSON 验收报告写入 stdout，步骤进度写入 stderr；模式、解析版本和各项状态分别记录。
 原始子进程输出不直接透传，避免配置或实库诊断中夹带秘密。
+验收子进程隔离宿主机的服务配置，包括节点与实例标识、启停预算、数据库连接池、可信代理和指标开关。工具链仍可使用 `HTTP_PROXY` 等代理设置。仅在显式选择实库测试时，才向对应测试进程传入所选数据库的 DSN。
 首次运行若报告 `dependency_not_cached`，可显式加 `--network` 获取所选版本的缺失依赖，
 再重跑离线模式。Ent fixture 复用所选源码的依赖版本、校验文件及模块图，避免自动选择最新工具依赖。
 工作区报告中的 `workspace_dirty` 标识未提交改动；`source_commit` 只是该工作区的 HEAD，

@@ -18,6 +18,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/health"
 	healthhttp "github.com/maxtanforge/go-frame/http/health"
+	"github.com/stretchr/testify/require"
 )
 
 func mustWrite(t *testing.T, path string, data []byte, mode os.FileMode) {
@@ -109,6 +110,26 @@ func TestEnvironment(t *testing.T) {
 	}
 	if !strings.Contains(joined, "GOPROXY=off") || !strings.Contains(joined, "GOWORK=off") {
 		t.Fatal(joined)
+	}
+}
+
+func TestConsumerEnvironmentIsolatesServiceSettings(t *testing.T) {
+	base := []string{
+		"ID_NODE=invalid", "instance_id=invalid", "STARTUP_TIMEOUT=invalid",
+		"SHUTDOWN_TIMEOUT=invalid", "SHUTDOWN_DELAY=invalid", "SHUTDOWN_CLEANUP_RESERVE=invalid",
+		"DB_MAX_OPEN_CONNS=invalid", "DB_CONN_MAX_IDLE_TIME=invalid", "HTTP_PORT=invalid",
+		"TRUSTED_PROXIES=invalid", "METRICS_ENABLED=invalid", "GREETING_PREFIX=invalid",
+		"HTTP_PROXY=http://proxy.example.org", "GOPROXY=https://proxy.example.org",
+	}
+	for _, network := range []bool{false, true} {
+		env := environment(base, Options{Network: network}, "")
+		require.NotContains(t, strings.Join(env, "\n"), "=invalid")
+		require.Contains(t, env, "HTTP_PROXY=http://proxy.example.org")
+		if network {
+			require.Contains(t, env, "GOPROXY=https://proxy.example.org")
+		} else {
+			require.Contains(t, env, "GOPROXY=off")
+		}
 	}
 }
 func TestFixture(t *testing.T) {

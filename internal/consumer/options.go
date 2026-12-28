@@ -64,13 +64,39 @@ func (o Options) Validate() error {
 	}
 	return nil
 }
+
+// Exclude deployment settings and live-test credentials from child processes.
+// Selected integration tests receive only their own DSN from the runner.
+func serviceSetting(key string) bool {
+	switch key {
+	case "HTTP_PROXY": // Used by the Go tool and Git.
+		return false
+	case "LISTEN_HOST", "GREETING_PREFIX", "TRUSTED_PROXIES", "METRICS_ENABLED",
+		"INSTANCE_ID", "ID_NODE", "STARTUP_TIMEOUT":
+		return true
+	}
+	for _, prefix := range []string{
+		"FRAME_TEST_", "FRAME_BUSINESS_TEST_", "BUSINESS_AUTH_", "ENT_AUTH_",
+		"DATABASE_", "DB_", "REDIS_", "LOG_", "HTTP_", "APP_", "OTEL_", "SHUTDOWN_",
+	} {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func environment(base []string, o Options, cache string) []string {
 	var result []string
 	for _, entry := range base {
 		k, _, _ := strings.Cut(entry, "=")
 		key := strings.ToUpper(k)
-		// Retain toolchain/auth settings but exclude runtime configuration and live tests.
-		if strings.HasPrefix(key, "FRAME_TEST_") || strings.HasPrefix(key, "FRAME_BUSINESS_TEST_") || strings.HasPrefix(key, "BUSINESS_AUTH_") || strings.HasPrefix(key, "ENT_AUTH_") || strings.HasPrefix(key, "DATABASE_") || strings.HasPrefix(key, "REDIS_") || strings.HasPrefix(key, "LOG_") || strings.HasPrefix(key, "HTTP_") || strings.HasPrefix(key, "APP_") || strings.HasPrefix(key, "OTEL_") || key == "LISTEN_HOST" || key == "GREETING_PREFIX" || key == "GOWORK" || key == "GOFLAGS" || key == "GOTOOLCHAIN" || key == "GIT_TERMINAL_PROMPT" || key == "GCM_INTERACTIVE" || key == "GIT_ASKPASS" || key == "SSH_ASKPASS" || (!o.Network && (key == "GOPROXY" || key == "GONOPROXY" || key == "GOSUMDB")) || (cache != "" && key == "GOMODCACHE") {
+		switch key {
+		case "GOWORK", "GOFLAGS", "GOTOOLCHAIN", "GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE", "GIT_ASKPASS", "SSH_ASKPASS":
+			continue
+		}
+		if serviceSetting(key) || (cache != "" && key == "GOMODCACHE") ||
+			(!o.Network && (key == "GOPROXY" || key == "GONOPROXY" || key == "GOSUMDB")) {
 			continue
 		}
 		result = append(result, entry)
