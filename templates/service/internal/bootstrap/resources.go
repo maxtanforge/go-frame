@@ -2,12 +2,12 @@ package bootstrap
 
 import (
 	"context"
-	"errors"
 
 	"github.com/maxtanforge/go-frame/app"
 	appconfig "github.com/maxtanforge/go-frame/app/config"
 	redisconfig "github.com/maxtanforge/go-frame/app/config/redis"
 	"github.com/maxtanforge/go-frame/app/resource"
+	"github.com/maxtanforge/go-frame/config"
 	"github.com/maxtanforge/go-frame/database"
 	"github.com/maxtanforge/go-frame/database/mysql"
 	"github.com/maxtanforge/go-frame/database/postgres"
@@ -94,10 +94,14 @@ func (p resourcePlan) compositionHook(compose func(context.Context, dependencies
 // them in reverse order after HTTP drain, including startup rollback.
 func newResources(cfg runtimeSettings) (resources, error) {
 	var owned resources
-	if cfg.Database.URL != "" {
+	if cfg.databaseEnabled() {
+		open, err := databaseOpener(cfg.Database)
+		if err != nil {
+			return resources{}, err
+		}
 		db, err := resource.New(resource.Options[*database.DB]{
 			Name:  "database",
-			Open:  func(context.Context) (*database.DB, error) { return openDatabase(cfg.Database) },
+			Open:  open,
 			Probe: func(ctx context.Context, db *database.DB) error { return db.Ping(ctx) },
 			Close: func(_ context.Context, db *database.DB) error { return db.Close() },
 		})
@@ -106,7 +110,7 @@ func newResources(cfg runtimeSettings) (resources, error) {
 		}
 		owned.database = db
 	}
-	if cfg.Redis.Addr != "" {
+	if cfg.redisEnabled() {
 		cache, err := resource.New(resource.Options[*redis.Pool]{
 			Name: "redis",
 			Open: func(context.Context) (*redis.Pool, error) {
@@ -127,14 +131,23 @@ func newResources(cfg runtimeSettings) (resources, error) {
 	return owned, nil
 }
 
-func openDatabase(cfg appconfig.DatabaseConfig) (*database.DB, error) {
-	pool := database.Options{MaxOpenConns: cfg.MaxOpenConns, MaxIdleConns: cfg.MaxIdleConns, ConnMaxIdleTime: cfg.ConnMaxIdleTime, ConnMaxLifetime: cfg.ConnMaxLifetime}
+// Preflight and startup select the same adapter. Only the resource hook
+// invokes the returned opener, so inspection never parses a DSN or dials.
+func databaseOpener(cfg appconfig.DatabaseConfig) (func(context.Context) (*database.DB, error), error) {
+	pool := database.Options{
+		MaxOpenConns: cfg.MaxOpenConns, MaxIdleConns: cfg.MaxIdleConns,
+		ConnMaxIdleTime: cfg.ConnMaxIdleTime, ConnMaxLifetime: cfg.ConnMaxLifetime,
+	}
 	switch cfg.Driver {
 	case "mysql":
-		return mysql.Open(mysql.Options{DSN: cfg.URL, Pool: pool})
+		return func(context.Context) (*database.DB, error) {
+			return mysql.Open(mysql.Options{DSN: cfg.URL, Pool: pool})
+		}, nil
 	case "postgres":
-		return postgres.Open(postgres.Options{DSN: cfg.URL, Pool: pool})
+		return func(context.Context) (*database.DB, error) {
+			return postgres.Open(postgres.Options{DSN: cfg.URL, Pool: pool})
+		}, nil
 	default:
-		return nil, errors.New("unsupported database driver")
+		return nil, config.Invalid("driver", config.RuleChoice)
 	}
 }

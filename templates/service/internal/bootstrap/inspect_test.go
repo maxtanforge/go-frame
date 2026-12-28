@@ -11,7 +11,45 @@ import (
 	"testing"
 
 	"github.com/maxtanforge/go-frame/app/command"
+	"github.com/maxtanforge/go-frame/config"
 )
+
+func TestUnsupportedDatabaseDriverFailsBeforeStartup(t *testing.T) {
+	env := map[string]string{
+		"DATABASE_URL":    "private-connection",
+		"DATABASE_DRIVER": "private-driver",
+	}
+	lookup := func(key string) (string, bool) { v, ok := env[key]; return v, ok }
+	for _, args := range [][]string{
+		{"config", "check"}, {"config", "explain"}, {"routes", "check"}, {"openapi", "export"},
+		{"config", "check", "--set=framework.database.driver=private-override"},
+	} {
+		var out bytes.Buffer
+		err := Execute(t.Context(), args, &out, lookup, command.BuildInfo{})
+		var field *config.FieldError
+		if !errors.As(err, &field) || field.Path != "framework.database.driver" || field.Rule != config.RuleChoice {
+			t.Fatalf("%s: expected a database driver diagnostic", args[0])
+		}
+		source := "environment"
+		if len(args) > 2 {
+			source = "cli"
+		}
+		if field.Env != "DATABASE_DRIVER" || field.Source != source || strings.Contains(err.Error(), "private-") || out.Len() != 0 {
+			t.Fatalf("%s: unsafe or incorrect preflight diagnostic", args[0])
+		}
+	}
+	delete(env, "DATABASE_URL")
+	if _, err := loadSettings(nil, lookup); err != nil {
+		t.Fatalf("disabled database must ignore the driver: %v", err)
+	}
+	env["DATABASE_URL"] = "offline"
+	for _, driver := range []string{"mysql", "postgres"} {
+		env["DATABASE_DRIVER"] = driver
+		if _, err := loadSettings(nil, lookup); err != nil {
+			t.Fatalf("static check for %s: %v", driver, err)
+		}
+	}
+}
 
 func TestInspectRejectsFlagInPlaceOfBaseline(t *testing.T) {
 	var out bytes.Buffer

@@ -23,19 +23,25 @@ type settings struct {
 // runtimeSettings belongs to this service: it chooses the components to deploy.
 // Optional providers are validated only when their endpoint is configured.
 type runtimeSettings struct {
-	Service   appconfig.ServiceConfig
-	HTTP      appconfig.HTTPConfig
-	Lifecycle appconfig.LifecycleConfig
-	Log       appconfig.LogConfig
-	ID        appconfig.IDConfig
-	Database  appconfig.DatabaseConfig
-	Redis     appconfig.RedisConfig
+	Service   appconfig.ServiceConfig   `config:"service"`
+	HTTP      appconfig.HTTPConfig      `config:"http"`
+	Lifecycle appconfig.LifecycleConfig `config:"lifecycle"`
+	Log       appconfig.LogConfig       `config:"log"`
+	ID        appconfig.IDConfig        `config:"id"`
+	Database  appconfig.DatabaseConfig  `config:"database"`
+	Redis     appconfig.RedisConfig     `config:"redis"`
 }
 
 func defaultRuntimeSettings() runtimeSettings {
 	d := appconfig.Defaults()
-	return runtimeSettings{Service: d.Service, HTTP: d.HTTP, Lifecycle: d.Lifecycle, Log: d.Log, ID: d.ID, Database: d.Database, Redis: d.Redis}
+	return runtimeSettings{
+		Service: d.Service, HTTP: d.HTTP, Lifecycle: d.Lifecycle,
+		Log: d.Log, ID: d.ID, Database: d.Database, Redis: d.Redis,
+	}
 }
+
+func (s runtimeSettings) databaseEnabled() bool { return s.Database.URL != "" }
+func (s runtimeSettings) redisEnabled() bool    { return s.Redis.Addr != "" }
 
 func (s runtimeSettings) Validate() error {
 	for _, component := range []struct {
@@ -49,15 +55,16 @@ func (s runtimeSettings) Validate() error {
 			return config.PrefixValidation(component.path, err)
 		}
 	}
-	if s.Database.URL != "" {
+	if s.databaseEnabled() {
 		if err := s.Database.Validate(); err != nil {
 			return config.PrefixValidation("database", err)
 		}
-	}
-	if s.Redis.Addr != "" {
-		if err := s.Redis.Validate(); err != nil {
-			return config.PrefixValidation("redis", err)
+		if _, err := databaseOpener(s.Database); err != nil {
+			return config.PrefixValidation("database", err)
 		}
+	}
+	if s.redisEnabled() {
+		return config.PrefixValidation("redis", s.Redis.Validate())
 	}
 	return nil
 }
