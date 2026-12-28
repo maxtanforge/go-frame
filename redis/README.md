@@ -1,5 +1,7 @@
 # Redis lifecycle
 
+`Open` 和 `OpenReady` 均要求非空 TCP 地址。与[配置预检](../app/config/README.md)共用主机及端口检查，支持主机名、IPv4、带方括号的 IPv6 和 IPv6 区域标识。端口只接受 1 至 65535 的十进制数字。地址不能包含用户名、密码、路径或空白字符。库号限制为 0 至 2147483647，实际可用范围取决于服务端。地址通过语法检查后仍需显式探活。启动期限已到时 `OpenReady` 跳过客户端构造。
+
 `Open(Options)` validates options and creates a lazy client without dialing. It
 requires `MinIdleConns: 0`. Use `OpenReady(ctx, Options)` inside a resource startup
 callback when prewarming is desired; it enables the configured minimum idle

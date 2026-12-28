@@ -6,12 +6,12 @@ import (
 	"crypto/tls"
 	"errors"
 	"math"
-	"net"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/maxtanforge/go-frame/internal/errdetail"
+	"github.com/maxtanforge/go-frame/internal/isnil"
+	"github.com/maxtanforge/go-frame/internal/redisaddr"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -51,10 +51,10 @@ func Open(o Options) (*Pool, error) {
 // its own contexts and dial timeout; ctx bounds the readiness Ping, not all
 // background work. Set a startup deadline and bounded DialTimeout.
 func OpenReady(ctx context.Context, o Options) (*Pool, error) {
-	if ctx == nil {
+	if isnil.Check(ctx) {
 		return nil, errors.New("redis: startup context is required")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return nil, err
 	}
 	c, err := open(o)
@@ -64,20 +64,18 @@ func OpenReady(ctx context.Context, o Options) (*Pool, error) {
 	if err := c.Ping(ctx); err != nil {
 		return nil, errors.Join(err, c.Close())
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return nil, errors.Join(err, c.Close())
 	}
 	return c, nil
 }
 
 func open(o Options) (*Pool, error) {
-	host, port, err := net.SplitHostPort(o.Addr)
-	if err != nil || strings.TrimSpace(host) == "" {
-		return nil, errors.New("redis: Addr must contain host and port")
+	if err := redisaddr.Validate(o.Addr); err != nil {
+		return nil, err
 	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 {
-		return nil, errors.New("redis: invalid address port")
+	if o.DB > math.MaxInt32 {
+		return nil, errors.New("redis: database index must not exceed 2147483647")
 	}
 	if o.DB < 0 || o.MaxRetries < 0 || o.PoolSize < 0 || o.MinIdleConns < 0 || o.MaxIdleConns < 0 || o.DialTimeout < 0 || o.ReadTimeout < 0 || o.WriteTimeout < 0 || o.PoolTimeout < 0 {
 		return nil, errors.New("redis: database index, retries, pool limits and timeouts must be nonnegative")

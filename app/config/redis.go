@@ -1,25 +1,22 @@
 package config
 
 import (
+	"errors"
 	"math"
-	"net"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/maxtanforge/go-frame/config"
+	"github.com/maxtanforge/go-frame/internal/redisaddr"
 )
 
 // Validate checks Redis settings without opening files or network connections.
 func (c RedisConfig) Validate() error {
 	if c.Addr != "" {
-		host, port, err := net.SplitHostPort(c.Addr)
-		if err != nil || strings.TrimSpace(host) == "" {
+		if err := redisaddr.Validate(c.Addr); err != nil {
+			if errors.Is(err, redisaddr.ErrPort) {
+				return config.Invalid("addr", config.RuleRange)
+			}
 			return config.Invalid("addr", config.RuleFormat)
-		}
-		n, err := strconv.Atoi(port)
-		if err != nil || n < 1 || n > 65535 {
-			return config.Invalid("addr", config.RuleRange)
 		}
 	}
 	if c.DB < 0 || c.DB > math.MaxInt32 {

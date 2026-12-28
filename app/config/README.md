@@ -1,5 +1,7 @@
 # Deployment configuration
 
+`RedisConfig.Validate` 与 `redis.Open` 共用地址检查。留空表示配置未指定 Redis，启用时填写 `host:port`，例如 `cache.internal:6379` 或 `[::1]:6379`。端口只接受 1 至 65535 的十进制数字。主机字段不接受空白、控制字符、凭据、路径或 URL 参数。用户名和密码分别通过 REDIS_USERNAME 和 REDIS_PASSWORD 注入。预检不查询 DNS，也不打开证书或网络连接。
+
 Build configuration in code with explicit defaults, or load it from the environment:
 
 ```go

@@ -12,7 +12,7 @@
 | [`app/command`](../app/command/README.md)、[`cmd/frame`](../cmd/frame/README.md) | 服务 `run/version/config` 命令分发。开发工具提供热重启、版本查询、工程测试与 vet、服务生成和两种 CRUD 结构。模板独立提供路由检查与 OpenAPI 导出、对比 |
 | [`app/resource`](../app/resource/README.md) | 延迟创建、可选探活、探活前后检查取消与截止时间、带 context 的清理和部分初始化回滚 |
 | [`app/startup`](../app/startup/README.md) | 配置映射与 Run 日志生命周期，启动取消时避免新开日志和执行业务回调 |
-| [`app/config`](../app/config/README.md)、[`app/config/redis`](../app/config/README.md) | 可选服务配置组件与 Redis TLS 选项映射。SQL 池选项由业务显式组装，解码时派生省略的空闲连接数 |
+| [`app/config`](../app/config/README.md)、[`app/config/redis`](../app/config/README.md) | 可选服务配置组件、Redis 地址预检与 TLS 选项映射。SQL 池选项由业务显式组装，解码时派生省略的空闲连接数 |
 | [`config`](../config/README.md) | 业务配置解码、Prepare 结构预检、来源合并后应用 `default_cap` 并校验，脱敏诊断 |
 | [`config/loader`](../config/loader/README.md) | 显式 YAML/dotenv、环境变量快照和 CLI 来源组合 |
 | [`config/dotenv`](../config/README.md)、[`config/yaml`](../config/README.md) | dotenv 与 YAML 配置来源解析 |
@@ -53,7 +53,7 @@
 | [`database/ent`](../database/ent/README.md) | Ent 借用池、安全日志、审计 Hook，以及强类型分页、事务、排序和错误分类。提交前检查截止时间，事务结果仅在成功提交后返回 |
 | [`database/audit`](../database/audit/README.md)、[`database/audit/principal`](../database/audit/README.md) | 显式操作人、UTC 毫秒创建/更新字段及校验、操作事件主体转换 |
 | [`database/sqllog`](../database/sqllog/README.md) | 记录原生 SQL 执行器的慢调用和失败，不含语句与参数。迭代及 Scan 错误由调用方处理 |
-| [`redis`](../redis/README.md) | 连接池硬上限、context 超时、ACL、TLS、自定义读写超时、固定窗口计数器 |
+| [`redis`](../redis/README.md) | TCP 地址和库号校验、连接池硬上限、context 超时、ACL、TLS、自定义读写超时、固定窗口计数器 |
 | [`cache`](../cache/README.md)、[`cache/memory`](../cache/README.md)、[`cache/redis`](../cache/README.md) | 缓存契约、对象读写、本地 LRU＋TTL 和 Redis 适配 |
 | [`lock/redis`](../lock/redis/README.md) | 借用 Redis 客户端的租约锁：持有者比对、可选自动续期、失锁取消业务 context |
 

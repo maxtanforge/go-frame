@@ -17,7 +17,7 @@
 | 公开接口文档 | http/openapi | 读取已编译的路由快照与显式选择的 httperror 映射，按输入转换策略描述字符串长度，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
 | DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
 | 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
-| SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 和 Ent 共享事务收尾逻辑，SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
+| SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 和 Ent 共享事务收尾逻辑，SQL 核心不导入驱动或 ORM。Redis 与部署配置通过 internal/redisaddr 共用地址检查，两者互不依赖 |
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
 | 身份与观测 | auth、telemetry | 值模型与适配隔离，telemetry/otel 借用应用的 provider 记录依赖调用，SQL、Redis 和 HTTP 客户端无须导入 OTel。关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证借用验证器和业务身份解析函数，内置健康探针共享访问与操作记录的静默标记，访问日志读取路由组静默和慢请求策略，采样不影响操作审计与指标 |
@@ -103,7 +103,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | Ent 连接适配 | `database/ent.New` | 借用 SQL 池，安全日志；原生 Ent 事务，不导入具体数据库驱动 |
 | Ent 建模约定 | `IDMixin`、`CreatedMixin`、`AuditMixin`、`NewIDHook`、`NewAuditHook` | 审计 runtime hook 一次注册，通过生成接口识别标准 Mixin；身份 ID/Name 自动填充，不配置表名、不自动迁移 |
 | Ent 分页、排序与错误分类 | `database/ent.QueryPage`、`QuerySlice`、`NewSorter`、`Sorter.Resolve`、`ErrorClassifier` | 泛型列表执行器复用已过滤 query，多查一条推导 has_more；排序走类型化白名单；错误分类只返回类别并保留原始错误，公开文案由业务决定 |
-| 连接池与探活 | `mysql.Open`、`postgres.Open`、`database.Open`、`redis.Open` | 适配包解析 DSN，核心接收 connector；显式所有权；Redis 默认关闭命令重试 |
+| 连接池与探活 | `mysql.Open`、`postgres.Open`、`database.Open`、`redis.Open/OpenReady` | 适配包解析 DSN，核心接收 connector。Redis 启动前校验单地址和库号，默认关闭命令重试 |
 | SQL 操作日志 | `sqllog.New` | 包装连接池或事务执行器，仅记录固定操作名、耗时和结果 |
 | 规范 ID 传输 | `id.ID`、`id.Parse`、`ID.Int64` | JSON 字符串保留 int64 精度；request/binding 统一 JSON/query/params/form 的规范十进制转换，业务定义是否必须正数 |
 | 有序整数 ID | `id.NewSnowflake`、`NextContext` | 显式配置 ID_NODE 并保证节点唯一；records 使用 BIGINT，JSON 输出字符串；见 [节点部署约束](../id/README.md) |
