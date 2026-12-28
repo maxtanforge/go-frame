@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"runtime/debug"
 	"time"
+
+	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
 // PanicError retains the recovered value and stack for trusted diagnostics.
@@ -19,6 +21,18 @@ func (e *PanicError) Error() string { return fmt.Sprintf("panic: %v", e.value) }
 func (e *PanicError) Stack() []byte { return append([]byte(nil), e.stack...) }
 func (e *PanicError) Value() any    { return e.value }
 func (e *PanicError) Unwrap() error { cause, _ := e.value.(error); return cause }
+
+// PreserveCause keeps a mapped error first without discarding the original
+// failure. A mapper returning a nil pointer through error declined to map it.
+func PreserveCause(mapped, original error) error {
+	if isnil.Check(mapped) {
+		return original
+	}
+	if original == nil || errors.Is(mapped, original) {
+		return mapped
+	}
+	return errors.Join(mapped, original)
+}
 
 // Only accepts a single wrapping chain. Joins and recovered panics are diagnostic failures.
 func Only(err, sentinel error) bool {

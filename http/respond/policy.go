@@ -7,6 +7,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/auth/principal"
 	"github.com/maxtanforge/go-frame/http/httperror"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
 	"github.com/maxtanforge/go-frame/validation"
@@ -128,12 +129,5 @@ func applyPolicy(ctx context.Context, err error) error {
 	if errors.As(err, &app) || errors.As(err, &issues) || errors.As(err, &field) || errors.Is(err, validation.ErrSchema) || errors.Is(err, validation.ErrLimit) || errors.Is(err, principal.ErrUnauthenticated) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	mapped := f.policy.MapError(err)
-	if mapped == nil {
-		return err
-	}
-	if errors.Is(mapped, err) {
-		return mapped
-	}
-	return errors.Join(mapped, err)
+	return errdetail.PreserveCause(f.policy.MapError(err), err)
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/maxtanforge/go-frame/http/httperror"
+	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/validation"
 	"github.com/stretchr/testify/require"
 )
@@ -148,6 +149,93 @@ func TestCallbackMappingBypassesInputAndConstructionErrors(t *testing.T) {
 	}
 }
 
+type elapsedRequest struct{ context.Context }
+
+func (elapsedRequest) Deadline() (time.Time, bool) { return time.Unix(1, 0), true }
+
+func TestCallbackMapperSkipsElapsedRequestBeforeTimerFires(t *testing.T) {
+	ctx := elapsedRequest{t.Context()}
+	require.NoError(t, ctx.Err())
+	cause := errors.New("private")
+	called := false
+	got := mapCallbackError(ctx, cause, func(error) error {
+		called = true
+		return &httperror.Error{Status: 409}
+	})
+	require.False(t, called)
+	require.Same(t, cause, got)
+}
+
+func TestElapsedRequestSkipsBusinessCallback(t *testing.T) {
+	for _, c := range mappedConstructors() {
+		t.Run(c.name, func(t *testing.T) {
+			called := false
+			h, err := c.build(func(context.Context) error {
+				called = true
+				return nil
+			}, Options{PathParams: func(*http.Request) map[string]string { return map[string]string{"id": "7"} }})
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, c.request().WithContext(elapsedRequest{t.Context()}))
+			require.False(t, called)
+			require.Equal(t, http.StatusGatewayTimeout, w.Code)
+		})
+	}
+}
+
+type failedValidation struct {
+	ID int `query:"id" xml:"id"`
+}
+
+func (*failedValidation) Validate(c *validation.Context) {
+	c.Merge(errors.New("private validation failure"))
+}
+
+func TestRouterMapperCannotReclassifyValidationFailures(t *testing.T) {
+	callback := func(context.Context, *failedValidation) (*mappedInput, error) {
+		t.Fatal("business callback ran")
+		return nil, nil
+	}
+	query, err := Query(callback)
+	require.NoError(t, err)
+	pair, err := PathWithQuery(func(ctx context.Context, _ *mappedInput, in *failedValidation) (*mappedInput, error) {
+		return callback(ctx, in)
+	}, Options{PathParams: func(*http.Request) map[string]string { return map[string]string{"id": "7"} }})
+	require.NoError(t, err)
+	xml, err := XML(callback)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name string
+		h    http.Handler
+	}{
+		{"query", query}, {"pair", pair}, {"xml", xml},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var event respond.ErrorEvent
+			called := false
+			policy := respond.ErrorPolicy{
+				MapError: func(error) error {
+					called = true
+					return &httperror.Error{Status: 409, Message: "business conflict"}
+				},
+				OnError: func(_ context.Context, e respond.ErrorEvent) { event = e },
+			}
+			r := httptest.NewRequest("GET", "/?id=7", nil)
+			if tc.name == "xml" {
+				r = httptest.NewRequest("POST", "/", strings.NewReader("<input><id>7</id></input>"))
+				r.Header.Set("Content-Type", "application/xml")
+			}
+			w := httptest.NewRecorder()
+			policy.Wrap(tc.h).ServeHTTP(w, r)
+			require.False(t, called)
+			require.Equal(t, http.StatusInternalServerError, w.Code)
+			require.Equal(t, "binding", event.Phase)
+			require.Error(t, event.Err)
+			require.NotContains(t, w.Body.String(), "private")
+		})
+	}
+}
+
 func TestMapCallbackErrorRetainsCausesAndIdentity(t *testing.T) {
 	original := &httperror.Error{Status: 500, Err: errors.New("storage failure")}
 	mapped := &httperror.Error{Status: 409, Message: "conflict"}
@@ -159,6 +247,7 @@ func TestMapCallbackErrorRetainsCausesAndIdentity(t *testing.T) {
 	}{
 		{"absent", nil, original},
 		{"nil_result", func(error) error { return nil }, original},
+		{"typed_nil", func(error) error { return (*httperror.Error)(nil) }, original},
 		{"already_wrapped", func(error) error { return wrapped }, wrapped},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

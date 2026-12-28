@@ -12,6 +12,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/internal/bindplan"
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/respond"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/validation"
 	"github.com/maxtanforge/go-frame/validation/tags"
 )
@@ -30,19 +31,12 @@ type Options struct {
 }
 
 func mapCallbackError(ctx context.Context, err error, mapper func(error) error) error {
-	if err == nil || mapper == nil || ctx.Err() != nil ||
+	if err == nil || mapper == nil || errdetail.ContextError(ctx) != nil ||
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	err = respond.Failure(ctx, "handler", err)
-	mapped := mapper(err)
-	if mapped == nil {
-		return err
-	}
-	if errors.Is(mapped, err) {
-		return mapped
-	}
-	return errors.Join(mapped, err)
+	return errdetail.PreserveCause(mapper(err), err)
 }
 
 // Custom context failures are terminal infrastructure errors, rather than
@@ -133,11 +127,11 @@ func ValidateDecoded(ctx context.Context, out any, states map[string]validation.
 	if hard != nil {
 		return hard
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return err
 	}
 	fieldErr, customErr := rules.Collect(out, states)
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return err
 	}
 	if bound == nil && fieldErr == nil && customErr == nil {
@@ -164,7 +158,7 @@ func ValidateDecoded(ctx context.Context, out any, states map[string]validation.
 	if custom != nil {
 		issues = append(issues, custom.Issues()...)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return err
 	}
 	if len(issues) > 0 {
@@ -183,7 +177,7 @@ func prepare[Req, Res any](source request.Source, handler func(context.Context, 
 	return respond.Adapter(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		in, err := d.decode(w, r)
 		if err != nil {
-			return nil, err
+			return nil, respond.Failure(r.Context(), "binding", err)
 		}
 		out, err := handler(r.Context(), &in)
 		return out, mapCallbackError(r.Context(), err, d.mapError)
@@ -215,7 +209,7 @@ func preparePair[P, B, R any](source request.Source, handler func(context.Contex
 	return respond.Adapter(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		path, other, err := decodePair(p, b, w, r)
 		if err != nil {
-			return nil, err
+			return nil, respond.Failure(r.Context(), "binding", err)
 		}
 		out, err := handler(r.Context(), &path, &other)
 		return out, mapCallbackError(r.Context(), err, p.mapError)

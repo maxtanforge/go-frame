@@ -9,6 +9,7 @@ import (
 
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/respond"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/validation"
 	"github.com/maxtanforge/go-frame/validation/tags"
 )
@@ -95,8 +96,11 @@ func (d *XMLDecoder[T]) Decode(w http.ResponseWriter, r *http.Request) (T, error
 	if err != nil {
 		return out, err
 	}
+	if e := errdetail.ContextError(r.Context()); e != nil {
+		return out, e
+	}
 	err = d.rules.Validate(&out, nil)
-	if e := r.Context().Err(); e != nil {
+	if e := errdetail.ContextError(r.Context()); e != nil {
 		return out, e
 	}
 	return out, customValidationError(err)
@@ -115,7 +119,7 @@ func XML[Req, Res any](handler func(context.Context, *Req) (*Res, error), option
 	return respond.Adapter(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		in, err := d.Decode(w, r)
 		if err != nil {
-			return nil, err
+			return nil, respond.Failure(r.Context(), "binding", err)
 		}
 		out, err := handler(r.Context(), &in)
 		if err != nil {
