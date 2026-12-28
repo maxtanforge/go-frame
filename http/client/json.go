@@ -93,7 +93,8 @@ func DoJSONRequest(client Doer, req *http.Request, output any, options ...JSONOp
 	}
 	req = req.Clone(req.Context())
 	resp, doErr := client.Do(req)
-	if resp != nil && resp.Body != nil {
+	hasBody := resp != nil && !isnil.Check(resp.Body)
+	if hasBody {
 		defer func() {
 			if closeErr := resp.Body.Close(); closeErr != nil {
 				err = errors.Join(err, safeError(StageClose, closeErr))
@@ -111,32 +112,35 @@ func DoJSONRequest(client Doer, req *http.Request, output any, options ...JSONOp
 		// reusable; oversized bodies still discard the connection. A nil body
 		// (legal for custom Doers) skips draining. Drain read failures need no
 		// handling: Close runs either way and joins real errors.
-		if resp.Body != nil {
+		if hasBody {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, drainLimit))
 		}
 		return &StatusError{StatusCode: resp.StatusCode}
 	}
-	if resp.Body == nil {
+	if !hasBody {
 		return errors.New("httpclient: missing response body")
 	}
-	// Read the configured maximum, then probe one extra byte. This avoids limit+1
-	// integer overflow and stops without draining an unbounded response.
+	// Probe only when the limit was reached. This avoids both limit+1
+	// overflow and reading again after a shorter response reached EOF.
+	limited := &io.LimitedReader{R: resp.Body, N: limit}
 	var data []byte
 	if output == nil {
-		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, limit))
+		_, err = io.Copy(io.Discard, limited)
 	} else {
-		data, err = io.ReadAll(io.LimitReader(resp.Body, limit))
+		data, err = io.ReadAll(limited)
 	}
 	if err != nil {
 		return safeError(StageRead, err)
 	}
-	var extra [1]byte
-	n, readErr := io.ReadFull(resp.Body, extra[:])
-	if n > 0 {
-		return ErrResponseTooLarge
-	}
-	if readErr != nil && readErr != io.EOF {
-		return safeError(StageRead, readErr)
+	if limited.N == 0 {
+		var extra [1]byte
+		n, readErr := io.ReadFull(resp.Body, extra[:])
+		if n > 0 {
+			return ErrResponseTooLarge
+		}
+		if readErr != nil && readErr != io.EOF {
+			return safeError(StageRead, readErr)
+		}
 	}
 	if output == nil {
 		return nil

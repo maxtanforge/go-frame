@@ -142,6 +142,55 @@ func TestExplicitEmptyAndNoncanonicalTraceHeaders(t *testing.T) {
 	}
 }
 
+func TestJSONTypedNilBody(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		err    error
+	}{
+		{"success", 200, nil}, {"status", 500, nil}, {"transport", 0, io.ErrUnexpectedEOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := doerFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.status, Body: (*body)(nil)}, tc.err
+			})
+			var err error
+			require.NotPanics(t, func() {
+				err = DoJSON(t.Context(), d, http.MethodGet, "http://example.test", nil, nil)
+			})
+			require.Error(t, err)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+			} else if tc.status == 500 {
+				var status *StatusError
+				require.ErrorAs(t, err, &status)
+				require.Equal(t, tc.status, status.StatusCode)
+			}
+		})
+	}
+}
+
+type finalReader struct{ reads int }
+
+func (r *finalReader) Read(p []byte) (int, error) {
+	r.reads++
+	if r.reads == 1 {
+		return copy(p, "42"), io.EOF
+	}
+	return 0, io.EOF
+}
+
+func TestJSONStopsAtEOF(t *testing.T) {
+	for _, output := range []any{nil, new(int)} {
+		reader := &finalReader{}
+		d := doerFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(reader)}, nil
+		})
+		require.NoError(t, DoJSON(t.Context(), d, http.MethodGet, "http://example.test", nil, output))
+		require.Equal(t, 1, reader.reads)
+	}
+}
+
 func TestNon2xxNilBodyReturnsStatusError(t *testing.T) {
 	// 自定义 Doer 忘造 Body 是测试桩常见形态；非 2xx 必须仍返回 StatusError 而非 panic。
 	d := doerFunc(func(*http.Request) (*http.Response, error) {

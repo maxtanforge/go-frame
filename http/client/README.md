@@ -80,6 +80,8 @@ output for 204 responses or bounded discard. Non-2xx responses return
 `*StatusError` with `StatusCode`; up to 8 KiB of the error body is drained
 before closing so small error envelopes keep the connection reusable.
 
+自定义 `Doer` 返回的 Body 为 nil 或包含空指针时，JSON 入口跳过读取和关闭。传输错误与非 2xx 状态仍按原分类返回。2xx 缺少 Body 会返回错误，空响应可使用 `http.NoBody` 配合 nil 输出。
+
 The helper closes every received body, including failure paths, and reports
 close errors. Returned error strings exclude request URLs, credentials, and
 payloads. Causes remain available through `errors.Is`/`errors.As`, including
