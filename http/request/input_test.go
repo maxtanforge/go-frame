@@ -343,6 +343,32 @@ func TestExplicitSliceConversions(t *testing.T) {
 	require.ErrorIs(t, err, request.ErrSchema)
 }
 
+func TestStrictNestedUnknownIssuesFollowFieldErrors(t *testing.T) {
+	type item struct {
+		ID int `json:"id"`
+	}
+	type input struct {
+		Child item   `json:"child"`
+		Rows  []item `json:"rows"`
+		Count int    `json:"count"`
+	}
+	p, err := request.Prepare[input](request.Options{Source: request.JSON, RejectUnknown: true})
+	require.NoError(t, err)
+	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"child":{"extra":1},"rows":[{"extra":2},{"id":"bad"}],"count":"bad"}`))
+	r.Header.Set("Content-Type", "application/json")
+	_, _, err = p.Decode(httptest.NewRecorder(), r, nil)
+	var all *validation.Errors
+	require.ErrorAs(t, err, &all)
+	issues := all.Issues()
+	require.Len(t, issues, 4)
+	require.Equal(t, validation.Path{"rows", 1, "id"}, issues[0].Path)
+	require.Equal(t, validation.Path{"count"}, issues[1].Path)
+	for _, issue := range issues[2:] {
+		require.Empty(t, issue.Path)
+		require.Equal(t, "validation", issue.Code)
+	}
+}
+
 func TestUnknownFieldOptions(t *testing.T) {
 	type input struct{ ID int }
 	_, err := request.Prepare[input](request.Options{Source: request.JSON, RejectUnknown: true, IgnoreUnknown: true})

@@ -18,6 +18,26 @@ type completeInput struct {
 	Price int64  `v:"gte=0" label:"价格"`
 }
 
+func TestRejectMisplacedPresenceWrapper(t *testing.T) {
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[optional.Field[string]](),
+		reflect.TypeFor[struct{ Name *optional.Field[string] }](),
+		reflect.TypeFor[struct{ Names []optional.Field[string] }](),
+		reflect.TypeFor[struct{ Names []*optional.Field[string] }](),
+		reflect.TypeFor[struct {
+			Name optional.Field[optional.Field[string]]
+		}](),
+		reflect.TypeFor[struct{ optional.Field[string] }](),
+	} {
+		t.Run(typ.String(), func(t *testing.T) {
+			_, err := tags.Prepare(typ)
+			require.ErrorIs(t, err, validation.ErrSchema)
+		})
+	}
+	_, err := tags.Prepare(reflect.TypeFor[struct{ Names optional.Field[[]string] }]())
+	require.NoError(t, err)
+}
+
 func TestTimeDefaultDeclaration(t *testing.T) {
 	type valid struct {
 		Day *time.Time `input:"trim,time=date" d:"2024-02-29"`

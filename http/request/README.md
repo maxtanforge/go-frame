@@ -126,7 +126,7 @@ type CreateInput struct {
 
 ## 边界与选择
 
-multipart 的文本字段也要求有效 UTF-8。毫秒时间限定在公元 1 到 9999 年。具体字段错误排在无路径的未知参数提示之前。低层 DecodeJSON 使用 encoding/json 的字段匹配规则，大小写不敏感。需要按声明名称精确匹配、默认值和校验规则时，优先使用 [DTO 路由组](../endpoint/README.md)。
+multipart 的文本字段也要求有效 UTF-8。毫秒时间限定在公元 1 到 9999 年。启用 `RejectUnknown` 后，`Prepared.Decode` 和 `Schema.DecodeInto` 先按声明与下标顺序报告具体字段错误，再报告无路径的未知参数问题，包括嵌套对象和数组元素中的未知键。低层 DecodeJSON 使用 encoding/json 的字段匹配规则，大小写不敏感。需要按声明名称精确匹配、默认值和校验规则时，优先使用 [DTO 路由组](../endpoint/README.md)。
 
 ## 为一组接口配置输入规则
 

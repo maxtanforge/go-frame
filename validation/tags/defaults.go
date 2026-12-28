@@ -14,10 +14,8 @@ import (
 )
 
 func (p *Prepared) checkDefault(f reflect.StructField, key, s string, rules []rule) error {
-	for _, r := range rules {
-		if r.name == "present" {
-			return validation.ErrSchema
-		}
+	if dtofields.HasPresent(f.Tag.Get("v")) {
+		return validation.ErrSchema
 	}
 	input, explicit := f.Tag.Lookup("input")
 	if !explicit {
@@ -32,7 +30,7 @@ func (p *Prepared) checkDefault(f reflect.StructField, key, s string, rules []ru
 		return err
 	}
 	for _, r := range rules {
-		if r.name == "present" || r.name == "dive" {
+		if r.name == "dive" {
 			return validation.ErrSchema
 		}
 		if r.name == "omitempty" {

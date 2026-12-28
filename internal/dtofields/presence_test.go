@@ -9,6 +9,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestFieldPresenceRules(t *testing.T) {
+	for _, tc := range []struct {
+		rules                          string
+		optional, hasDefault, required bool
+	}{
+		{"required", false, false, true},
+		{"required", false, true, false},
+		{"required", true, false, false},
+		{"omitempty,present", true, false, true},
+		{"omitempty,present", false, false, false},
+		{"dive,present", true, false, false},
+		{"min=1,dive,required", false, false, false},
+		{"present,dive,required", true, false, true},
+	} {
+		require.Equal(t, tc.required, dtofields.Required(tc.rules, tc.optional, tc.hasDefault), tc.rules)
+	}
+	outer, element := dtofields.SplitRules("oneof=dive test,dive,required,dive,present")
+	require.Equal(t, "oneof=dive test", outer)
+	require.Equal(t, "required,dive,present", element)
+}
+
 func TestOptionalFieldLayout(t *testing.T) {
 	typ := reflect.TypeFor[optional.Field[string]]()
 	require.True(t, dtofields.Optional(typ))

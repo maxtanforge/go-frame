@@ -212,8 +212,9 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 			}
 			continue
 		}
-		if sf.Anonymous && dtofields.Optional(sf.Type) {
-			return nil, schemaError(sf.Name + ": optional.Field requires a named field")
+		decl, err := dtofields.Describe(sf)
+		if err != nil {
+			return nil, schemaError(err.Error())
 		}
 		if !sf.IsExported() {
 			return nil, schemaError(sf.Name + ": field is not writable")
@@ -261,7 +262,7 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 			return nil, schemaError(sf.Name + ": invalid or duplicate name")
 		}
 		names[name] = true
-		f := Field{GoPath: sf.Name, Path: validation.Path{name}, Type: sf.Type, Rules: sf.Tag.Get("v"), Label: sf.Tag.Get("label"), Index: []int{i}, Optional: dtofields.Optional(sf.Type)}
+		f := Field{GoPath: sf.Name, Path: validation.Path{name}, Type: sf.Type, Rules: sf.Tag.Get("v"), Label: sf.Tag.Get("label"), Index: []int{i}, Optional: decl.Optional, Nullable: decl.Nullable}
 		if f.Label == "" {
 			f.Label = name
 		}
@@ -277,12 +278,6 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 				f.Default = strconv.FormatInt(o.Pagination.DefaultSize, 10)
 				f.Rules += ",lte=" + strconv.FormatInt(o.Pagination.MaxSize, 10)
 			}
-		}
-		if n, ok := sf.Tag.Lookup("nullable"); ok {
-			if !f.Optional || (n != "true" && n != "false") {
-				return nil, schemaError(sf.Name + ": invalid nullable")
-			}
-			f.Nullable = n == "true"
 		}
 		for _, j := range jt[1:] {
 			if j == "string" {
@@ -335,10 +330,8 @@ func prepareFields(t reflect.Type, o Options, seen map[reflect.Type]bool, depth 
 			if o.Source == Path || f.Optional || !scalarType(inputType(sf.Type)) {
 				return nil, schemaError(sf.Name + ": default requires scalar")
 			}
-			for _, r := range strings.Split(f.Rules, ",") {
-				if r == "present" {
-					return nil, schemaError(sf.Name + ": present conflicts with default")
-				}
+			if dtofields.HasPresent(f.Rules) {
+				return nil, schemaError(sf.Name + ": present conflicts with default")
 			}
 			if f.policy.Accept == "json" {
 				if !validJSONDefault(f.Default, o, depth+1) {

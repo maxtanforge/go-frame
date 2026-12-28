@@ -88,19 +88,30 @@ func TestWriteDTO(t *testing.T) {
 	doc, err := openapi.Generate(api, openapi.Options{Title: "Reports", Version: "v1", IncludeEnums: true, ErrorEnvelope: true, OperationIDs: []string{"reports.create", "reports.edit"}})
 	require.NoError(t, err)
 	require.Contains(t, string(doc), `"enum":["csv","pdf"]`)
-	require.Contains(t, string(doc), `"maxLength":80`)
+	require.NotContains(t, string(doc), `"maxLength":80`)
 	require.Contains(t, string(doc), `"413":`)
 	require.NotContains(t, string(doc), `"401":`)
 	var spec struct {
 		Paths map[string]map[string]struct {
 			RequestBody struct {
 				Content map[string]struct {
-					Schema struct{ Required []string }
+					Schema struct {
+						Required   []string
+						Properties map[string]struct{ Pattern string }
+					}
 				}
 			}
 		}
 	}
 	require.NoError(t, json.Unmarshal(doc, &spec))
-	require.Equal(t, []string{"name", "enabled"}, spec.Paths["/reports/v1/create"]["post"].RequestBody.Content["application/json"].Schema.Required)
+	create := spec.Paths["/reports/v1/create"]["post"].RequestBody.Content["application/json"].Schema
+	require.Equal(t, []string{"name", "enabled"}, create.Required)
+	pattern := create.Properties["name"].Pattern
+	require.NotEmpty(t, pattern)
+	name := strings.Repeat("报", 80)
+	require.Regexp(t, pattern, " "+name+" ")
+	require.NotRegexp(t, pattern, name+"表")
+	send("POST", "create", `{"name":" `+name+` ","enabled":true}`, 200)
+	send("POST", "create", `{"name":"`+name+`表","enabled":true}`, 400)
 	require.Empty(t, spec.Paths["/reports/v1/{id}"]["patch"].RequestBody.Content["application/json"].Schema.Required)
 }

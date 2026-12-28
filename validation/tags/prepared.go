@@ -171,13 +171,9 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+	// Named fields unwrap exactly one optional.Field before recursion.
 	if dtofields.Optional(t) {
-		n.optional = true
-		f, _ := t.FieldByName("Value")
-		t = f.Type
-		for t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
+		return nil, fmt.Errorf("%w: optional.Field requires a named DTO field", validation.ErrSchema)
 	}
 	// custom visits addressable values after unwrapping pointers and optional fields.
 	custom := reflect.TypeFor[customValidator]()
@@ -248,10 +244,9 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 		if p.fieldCount > p.options.MaxFields {
 			return nil, validation.ErrSchema
 		}
-		if nullable, ok := f.Tag.Lookup("nullable"); ok {
-			if !dtofields.Optional(f.Type) || (nullable != "true" && nullable != "false") {
-				return nil, validation.ErrSchema
-			}
+		decl, err := dtofields.Describe(f)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", validation.ErrSchema, err)
 		}
 		key := join(prefix, f.Name)
 		if msg, ok := f.Tag.Lookup("msg"); ok {
@@ -263,10 +258,11 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 			}
 			p.fieldMessages[key] = msg
 		}
-		child, err := p.compile(f.Type, stack, depth+1, key)
+		child, err := p.compile(decl.Type, stack, depth+1, key)
 		if err != nil {
 			return nil, err
 		}
+		child.optional = decl.Optional
 		n.hasCustom = n.hasCustom || child.hasCustom
 		rs, err := p.rules(f.Tag.Get("v"), f.Type)
 		if err != nil {
@@ -299,7 +295,7 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 			}
 			continue
 		}
-		n.fields = append(n.fields, fieldPlan{index: []int{i}, name: f.Name, label: label, wire: fieldName(f), rules: rs, node: child, nullable: f.Tag.Get("nullable") == "true"})
+		n.fields = append(n.fields, fieldPlan{index: []int{i}, name: f.Name, label: label, wire: fieldName(f), rules: rs, node: child, nullable: decl.Nullable})
 	}
 	return n, nil
 }

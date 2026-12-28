@@ -17,7 +17,7 @@ if err != nil { return err }
 err = rules.Validate(&CreateInput{Name: "Ada", Email: "ada@example.com"}, nil)
 ```
 
-Prepare 在注册时检查类型、规则名、参数与适用类型，返回不可变计划。Validate 的第二个参数是请求解码提供的字段状态；传 nil 表示直接校验已有值，不具备请求缺失信息。普通字段按已赋值处理，optional.Field 仍保留自身 Present/Null。计划可并发复用，输入对象和自定义校验状态不得共享修改。
+Prepare 在注册时检查类型、规则名、参数与适用类型，返回不可变计划。Validate 的第二个参数是请求解码提供的字段状态；传 nil 表示直接校验已有值，不具备请求缺失信息。普通字段按已赋值处理，optional.Field 仍保留自身 Present/Null。`optional.Field[T]` 只能直接声明为具名字段。用作根类型、匿名嵌入、指针指向的包装器、切片元素或嵌套包装器时，`Prepare` 返回 `validation.ErrSchema`。可用 `optional.Field[[]string]` 表示可选列表。计划可并发复用，输入对象和自定义校验状态不得共享修改。
 
 `tags.New().Validate(value)` 是一次直接校验的便利入口，使用同一 v 规则语义；重复请求优先持有 Prepared，避免重复编译。旧 `validate` 标签被拒绝，不与 v 并存。
 
@@ -49,7 +49,7 @@ oneof 的数字候选必须适合目标字段位宽，例如 int8 的候选值�
 
 ## 共用字段的必填范围
 
-在匿名嵌入的值结构体上声明 `present:"Name,Enabled"`，会为选定的直接 `optional.Field` 增加 `v:"present"` 检查。填写导出 Go 字段名，未知、重复、已声明 present 或非可选字段在启动时拒绝。用于 JSON DTO。`required` 在三态字段有值时检查非零，布尔字段要允许 false 时只用 present。
+在匿名嵌入的值结构体上声明 `present:"Name,Enabled"`，会为选定的直接 `optional.Field` 增加 `v:"present"` 检查。填写导出 Go 字段名，未知、重复、已声明 present 或非可选字段在启动时拒绝。用于 JSON DTO。`required` 在三态字段有值时检查非零，布尔字段要允许 false 时只用 present。三态字段缺失时跳过值规则，`omitempty` 不会阻止后续 `present` 检查。
 
 字段缺失使用 `ReportFields.Name.present`，非空校验用 `ReportFields.Name.required`，格式转换用 `ReportFields.Rank.type`。路径加 JSON 正文的编辑 DTO 使用 `Body.Rank.type`。默认消息结合 label 和规则生成，HTTP 400 的 `message` 返回首条安全提示。参见[完整断言](../../examples/http/validation/write_test.go)。
 

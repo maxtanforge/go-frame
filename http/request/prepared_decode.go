@@ -202,9 +202,10 @@ func (p *Schema) DecodeInto(w http.ResponseWriter, r *http.Request, params map[s
 		return states, e
 	}
 	if len(issues) > 0 {
-		// Pagination checks both fields after conversion. Only that deferred
-		// check can move a range problem behind a later conversion error.
-		if len(issues) > 1 && hasPagination(p.fields) {
+		// Nested unknown keys can precede later field errors. Pagination
+		// checks can also append range issues after conversion errors.
+		strictJSON := p.options.Source == JSON && p.options.RejectUnknown
+		if len(issues) > 1 && (strictJSON || hasPagination(p.fields)) {
 			issues = p.OrderIssues(issues)
 		}
 		return states, validation.NewErrors(issues...)

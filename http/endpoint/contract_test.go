@@ -75,6 +75,25 @@ func TestPathOnlyQuery(t *testing.T) {
 	}
 }
 
+func TestOptionalPresenceAfterOmitEmpty(t *testing.T) {
+	type patch struct {
+		router.Meta `method:"PATCH" path:"/change" operationId:"patch.change"`
+		Name        optional.Field[string] `json:"name" v:"omitempty,present"`
+		Note        string                 `json:"note" v:"omitempty,present"`
+	}
+	api := buildAPI(t, endpoint.NewGroup("/api"), func(context.Context, *patch) error { return nil }, nil)
+	for body, status := range map[string]int{`{}`: 400, `{"name":""}`: 200, `{"name":"Ada"}`: 200} {
+		req := httptest.NewRequest("PATCH", "/api/v1/change", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, req)
+		require.Equal(t, status, w.Code, body)
+	}
+	raw, err := openapi.Generate(api, openapi.Options{Title: "Test", Version: "1", OperationIDs: []string{"patch.change"}})
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"required":["name"]`)
+}
+
 func TestOptionalInputContract(t *testing.T) {
 	type patchInput struct {
 		router.Meta `method:"PATCH" path:"/change" operationId:"user.change"`

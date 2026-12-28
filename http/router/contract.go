@@ -3,10 +3,10 @@ package router
 import (
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/maxtanforge/go-frame/http/request"
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/pagination"
 )
 
@@ -68,19 +68,7 @@ func (p Parameter) Required() bool {
 	if p.Source == "path" {
 		return true
 	}
-	for rule := range strings.SplitSeq(p.Rules, ",") {
-		switch rule {
-		case "present":
-			return true
-		case "required":
-			if !p.Optional && !p.HasDefault {
-				return true
-			}
-		case "omitempty", "dive":
-			return false
-		}
-	}
-	return false
+	return dtofields.Required(p.Rules, p.Optional, p.HasDefault)
 }
 
 func (c *Contract) clone() *Contract {
