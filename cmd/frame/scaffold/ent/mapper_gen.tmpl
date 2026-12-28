@@ -33,7 +33,7 @@ func createFields(b *ent.{{.Type}}Create,c domain.CreateCommand){
  {{end}}
 }
 
-func patchFields(b *ent.{{.Type}}Update,c domain.PatchCommand){
+func patchFields(b *ent.{{.Type}}UpdateOne,c domain.PatchCommand){
  {{range .Fields}}b.SetNillable{{.Name}}({{if .Enum}}(*{{.Type}})(c.{{.Name}}){{else}}c.{{.Name}}{{end}})
  {{if .Clear}}if c.Clear{{.Name}}{b.Clear{{.Name}}()}
  {{end}}{{end}}

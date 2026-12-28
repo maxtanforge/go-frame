@@ -171,7 +171,7 @@ func (o entOptions) model(root *os.Root, mod, name string) (entModel, error) {
 		return m, err
 	}
 	createMethods := builderMethods(create, o.Type+"Create")
-	updateMethods := builderMethods(update, o.Type+"Update")
+	updateMethods := builderMethods(update, o.Type+"UpdateOne")
 	if o.SoftDelete {
 		if !updateMethods["SetDeletedAt"] || !updateMethods["ClearDeletedAt"] {
 			return m, errors.New("--soft-delete requires a deleted_at timestamp")

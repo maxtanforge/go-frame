@@ -44,6 +44,12 @@ func newCatalog(t *testing.T) (*ent.Client, *store.Store, *domain.Service) {
 	})
 	_, err = pool.ExecContext(ctx, `CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, status INTEGER, active BOOLEAN, amount INTEGER, note TEXT, secret TEXT, deleted_at DATETIME)`)
 	must(t, err)
+	// Match MySQL's default affected-row count for a no-op update.
+	_, err = pool.ExecContext(ctx, `CREATE TRIGGER unchanged_product BEFORE UPDATE ON products
+		WHEN NEW.name IS OLD.name AND NEW.status IS OLD.status AND NEW.active IS OLD.active
+		AND NEW.amount IS OLD.amount AND NEW.note IS OLD.note AND NEW.deleted_at IS OLD.deleted_at
+		BEGIN SELECT RAISE(IGNORE); END`)
+	must(t, err)
 	repo, err := store.New(client)
 	must(t, err)
 	svc, err := domain.New(repo)
@@ -66,6 +72,11 @@ func TestGeneratedStore(t *testing.T) {
 	patch.Body.Active = optional.Field[bool]{Present: true, Value: false}
 	patch.Body.Note = optional.Field[string]{Present: true, Null: true}
 	must(t, svc.Patch(ctx, id, patch.ToPatch()))
+	// Replaying the same values succeeds even when the database reports zero changes.
+	must(t, svc.Patch(ctx, id, patch.ToPatch()))
+	if err = svc.Patch(ctx, "999", patch.ToPatch()); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("patch missing product", err)
+	}
 	row, err := svc.Find(ctx, id)
 	must(t, err)
 	if row.Status != 0 || row.Active || row.Note != nil || row.Name != name {
@@ -84,6 +95,9 @@ func TestGeneratedStore(t *testing.T) {
 	}
 	failure := errors.New("second store failed")
 	err = repo.WithTx(ctx, func(txStore *store.Store, txClient *ent.Client) error {
+		if e := txStore.Patch(ctx, id, patch.ToPatch()); e != nil {
+			return e
+		}
 		if e := txStore.Delete(ctx, id); e != nil {
 			return e
 		}
@@ -108,6 +122,10 @@ func TestGeneratedStore(t *testing.T) {
 		t.Fatal(n)
 	}
 	must(t, svc.Delete(ctx, id))
+	patch.Body.Active.Value = true
+	if err = svc.Patch(entdb.WithDeleted(ctx), id, patch.ToPatch()); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("patch archived product", err)
+	}
 	if err = svc.Delete(ctx, id); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal(err)
 	}
@@ -116,8 +134,8 @@ func TestGeneratedStore(t *testing.T) {
 	}
 	archived, err := client.Product.Query().Only(entdb.WithDeleted(ctx))
 	must(t, err)
-	if archived.DeletedAt == nil {
-		t.Fatal("missing archive timestamp")
+	if archived.DeletedAt == nil || archived.Active {
+		t.Fatal("unexpected archived product", archived)
 	}
 	status = 1
 	_, err = svc.Create(ctx, cmd)
@@ -182,7 +200,9 @@ func TestStringEncodedAmount(t *testing.T) {
 	check(`"9007199254740993"`)
 	call(http.MethodPatch, "patch", `{"amount":"0"}`, 204)
 	check(`"0"`)
-	call(http.MethodPatch, "patch", `{"amount":null}`, 204)
+	for range 2 {
+		call(http.MethodPatch, "patch", `{"amount":null}`, 204)
+	}
 	check("null")
 
 	spec, err := openapi.Generate(api, openapi.Options{

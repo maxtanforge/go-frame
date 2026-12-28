@@ -47,10 +47,11 @@ func(s *Store)Create(ctx context.Context,c domain.CreateCommand)(string,error){
 func(s *Store)Patch(ctx context.Context,id string,c domain.PatchCommand)error{
  key,err:=parseID(id)
  if err!=nil{return err}
- b:=s.client.{{.Type}}.Update().Where(field.IDEQ(key){{if .SoftDelete}},field.DeletedAtIsNil(){{end}})
+ // Let Ent distinguish an unchanged row from a missing or excluded row.
+ b:=s.client.{{.Type}}.UpdateOneID(key){{if .SoftDelete}}.Where(field.DeletedAtIsNil()){{end}}
  patchFields(b,c)
- n,err:=b.Save(ctx)
- if err==nil && n==0{return domain.ErrNotFound}
+ err=b.Select(field.FieldID).Exec(ctx)
+ if ent.IsNotFound(err){return domain.ErrNotFound}
  return err
 }
 
