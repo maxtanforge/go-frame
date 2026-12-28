@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/maxtanforge/go-frame/internal/isnil"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
+	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
@@ -149,7 +149,7 @@ func (c *Client) Do(r *http.Request) (*http.Response, error) {
 func (c *Client) observe(ctx context.Context, event RequestEvent) {
 	defer func() {
 		if recover() != nil {
-			logger.FromContext(ctx).ErrorContext(ctx, "outbound request observer panicked")
+			logging.FromContext(ctx).ErrorContext(ctx, "outbound request observer panicked")
 		}
 	}()
 	c.onRequest(event)

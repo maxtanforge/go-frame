@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -14,7 +13,8 @@ import (
 
 	"github.com/maxtanforge/go-frame/auth/principal"
 	"github.com/maxtanforge/go-frame/http/httperror"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
+	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 	"github.com/maxtanforge/go-frame/validation"
 )
@@ -91,7 +91,7 @@ func Recoverer(next http.Handler) http.Handler {
 					panic(rec)
 				}
 				note(r.Context(), "panic", errors.New("request panic"))
-				logger.FromContext(r.Context()).ErrorContext(r.Context(), "panic recovered", "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+				logging.FromContext(r.Context()).ErrorContext(r.Context(), "panic recovered", "panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
 				if rw.wrote {
 					panic(http.ErrAbortHandler)
 				}
@@ -220,7 +220,7 @@ func logError(ctx context.Context, msg string, err error) {
 		logCanceled(ctx, err)
 		return
 	}
-	logger.FromContext(ctx).LogAttrs(ctx, slog.LevelError, msg, logger.ErrAttrs(err)...)
+	logging.FromContext(ctx).LogAttrs(ctx, slog.LevelError, msg, logging.ErrAttrs(err)...)
 }
 
 // pureContextError follows only single-error wrappers. errors.Is would also
@@ -231,7 +231,7 @@ func pureContextError(err, cause error) bool { return errdetail.Only(err, cause)
 // are routine, matching the ent driver policy, and stay invisible at default
 // levels instead of polluting error streams.
 func logCanceled(ctx context.Context, err error) {
-	logger.FromContext(ctx).LogAttrs(ctx, slog.LevelDebug, "request canceled", logger.ErrAttrs(err)...)
+	logging.FromContext(ctx).LogAttrs(ctx, slog.LevelDebug, "request canceled", logging.ErrAttrs(err)...)
 }
 
 func requestContextError(ctx context.Context) error {

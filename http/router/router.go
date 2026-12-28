@@ -16,8 +16,8 @@ import (
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/respond"
+	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
@@ -69,11 +69,11 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 		recovered := respond.Recoverer(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			ctx := requestmeta.Ensure(req.Context())
-			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(ctx, lg)))
+			recovered.ServeHTTP(w, req.WithContext(logging.IntoContext(ctx, lg)))
 		})
 	})
 	writeTraceError := func(w http.ResponseWriter, req *http.Request, err error) {
-		lg.LogAttrs(req.Context(), slog.LevelError, "trace ID generation failed", logger.ErrAttrs(err)...)
+		lg.LogAttrs(req.Context(), slog.LevelError, "trace ID generation failed", logging.ErrAttrs(err)...)
 		respond.WriteError(w, req, nil)
 	}
 	traceOptions := append([]trace.Option{trace.WithErrorWriter(writeTraceError)}, opts.Trace...)
@@ -99,7 +99,7 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 			if opts.OnRequest != nil {
 				requestmeta.PublishTraceLogger(ctx, lg, bound)
 			}
-			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(ctx, bound)))
+			recovered.ServeHTTP(w, req.WithContext(logging.IntoContext(ctx, bound)))
 		})
 	})
 	for _, m := range opts.Middleware {

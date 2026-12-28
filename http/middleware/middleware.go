@@ -13,8 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/auth/principal"
 	"github.com/maxtanforge/go-frame/internal/errdetail"
+	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
@@ -80,8 +80,8 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 			if id := trace.FromContext(ctx); id != "" {
 				l = l.With("trace_id", id)
 			}
-			if logger.FromContextOr(ctx, nil) != l {
-				ctx = logger.IntoContext(ctx, l)
+			if logging.FromContext(ctx) != l {
+				ctx = logging.IntoContext(ctx, l)
 				changed = true
 			}
 			if changed {
@@ -133,7 +133,7 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 						if l == nil {
 							l = base.With("trace_id", id)
 						}
-						completionCtx = logger.IntoContext(trace.IntoContext(completionCtx, id), l)
+						completionCtx = logging.IntoContext(trace.IntoContext(completionCtx, id), l)
 					}
 					if hasActor {
 						completionCtx = principal.IntoContext(completionCtx, actor)

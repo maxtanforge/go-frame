@@ -119,11 +119,29 @@ func TestCoreDependencies(t *testing.T) {
 		}
 		checkImports(name)
 		for _, dep := range p.Deps {
+			// Only startup owns the managed logger. A request-scoped slog
+			// value must not require console detection or file rotation.
+			if dep == module+"telemetry/logger" && name != module+"app/startup" {
+				t.Errorf("%s pulls in the managed logging runtime", strings.TrimPrefix(name, module))
+			}
 			if strings.HasPrefix(dep, module+"internal/") {
 				checkImports(dep)
 			}
 			if dep == strings.TrimSuffix(module, "/") || strings.HasPrefix(dep, module+"examples/") || strings.HasPrefix(dep, module+"cmd/") || strings.HasPrefix(dep, module+"scripts/") || strings.HasPrefix(dep, module+"internal/dev") || strings.HasPrefix(dep, module+"internal/consumer") {
 				t.Errorf("public package %s imports assembly or tooling dependency %s", name, dep)
+			}
+		}
+	}
+	// These adapters compose frame contracts and standard-library transports.
+	// Keep their entire production graphs free of third-party packages.
+	for _, name := range []string{"auth/http", "http/client", "http/health", "http/respond", "database/sqllog"} {
+		p, ok := packages[module+name]
+		if !ok {
+			t.Fatalf("missing adapter: %s", name)
+		}
+		for _, dep := range p.Deps {
+			if !packages[dep].Standard && !strings.HasPrefix(dep, module) {
+				t.Errorf("%s pulls in third-party dependency %s", name, dep)
 			}
 		}
 	}
@@ -144,7 +162,11 @@ func TestCoreDependencies(t *testing.T) {
 			t.Errorf("unexpected framework/ORM dependency %s", name)
 		}
 	}
-	for _, name := range []string{"cache", "health", "auth/principal", "telemetry/operation", "telemetry/metric", "telemetry/metric/otel", "validation", "optional", "http/request", "database/audit", "database", "database/query", "pagination", "http/server", "config", "config/reload", "app/command", "app", "concurrency"} {
+	for _, name := range []string{
+		"cache", "health", "auth/principal", "telemetry/operation", "telemetry/metric", "telemetry/metric/otel",
+		"validation", "optional", "http/request", "database/audit", "database", "database/query", "pagination",
+		"http/server", "config", "config/reload", "app/command", "app", "concurrency", "internal/logging",
+	} {
 		t.Run(name, func(t *testing.T) {
 			p, ok := packages[strings.TrimSuffix(module+name, "/")]
 			if !ok {

@@ -26,6 +26,10 @@ go-frame 提供业务服务反复使用的运行机制。业务工程选择能�
 停机预算由回调协作执行。Group 按成员的排空状态决定强制关闭，运行错误作为退出诊断保留。
 目标环境的宽限期及资源关闭约束见[运行指南](operations.md)，完整接线见[服务模板](../templates/service/README.md)。
 
+### 日志的使用与所有权
+
+请求处理和数据访问只需要借用 `*slog.Logger`。HTTP、认证和 SQL 适配器通过同一上下文键传递它，沿用调用者提供的处理器、脱敏策略和请求字段。输出格式、终端检测、文件轮转和关闭由创建日志运行时的入口负责。这样单独使用 HTTP 客户端或 SQL 日志时，编译依赖里也无需包含日志文件管理和终端检测。
+
 ## 请求与数据边界
 
 新 JSON 接口从[请求 DTO 和路由组](../http/endpoint/README.md)开始。`router.Meta` 声明方法、路径和操作 ID，`Group.Bind` 注册控制器，显式选择方法用 `Group.BindMethods`，两者都在启动期校验处理函数与字段契约。访问日志和 OpenAPI 使用同一份路由声明。业务模块把完整的 `Route` 或 `Group` 交给 bootstrap，由 `NewDeclared` 或 `NewAuthenticated` 统一编译。单独挂载处理器会丢失认证约束和路由中间件。请求绑定、默认值检查和 OpenAPI 共用 `input` 标签解析规则，字段类型和输入来源由绑定层检查。局部设置只覆盖明确指定的选项，避免切换严格模式时丢失组级限制。接入已有 HTTP 协议时，按需使用 `router.Route` 或独立的 `request`、`respond` 适配器。

@@ -13,9 +13,9 @@ import (
 	"github.com/maxtanforge/go-frame/auth/principal"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/internal/isnil"
+	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
 	"github.com/maxtanforge/go-frame/internal/responsewriter"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/telemetry/operation"
 	logredact "github.com/maxtanforge/go-frame/telemetry/redact"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
@@ -391,7 +391,7 @@ func record(ctx context.Context, sink operation.Sink, e operation.Event) (err er
 func (rec *Recorder) report(ctx context.Context, err error) {
 	defer func() {
 		if recover() != nil {
-			logger.FromContext(ctx).ErrorContext(ctx, "operation failure observer panicked", "kind", "diagnostic")
+			logging.FromContext(ctx).ErrorContext(ctx, "operation failure observer panicked", "kind", "diagnostic")
 		}
 	}()
 	if rec.options.OnError != nil {
@@ -403,7 +403,7 @@ func (rec *Recorder) report(ctx context.Context, err error) {
 	if errors.Is(err, operation.ErrInvalid) {
 		message = "operation event rejected"
 	}
-	logger.FromContext(ctx).ErrorContext(ctx, message, "kind", "diagnostic")
+	logging.FromContext(ctx).ErrorContext(ctx, message, "kind", "diagnostic")
 }
 
 // healthProbe reports the built-in liveness and readiness endpoints, using the

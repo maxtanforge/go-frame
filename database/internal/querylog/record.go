@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/maxtanforge/go-frame/internal/errdetail"
-	framelog "github.com/maxtanforge/go-frame/telemetry/logger"
+	"github.com/maxtanforge/go-frame/internal/logging"
 )
 
 // Recorder emits only a fixed operation name, duration and outcome.
@@ -29,7 +29,7 @@ func (l Recorder) Record(ctx context.Context, operation string, start time.Time,
 	} else if elapsed < l.Slow {
 		return
 	}
-	logger := framelog.FromContextOr(ctx, l.Base)
+	logger := logging.FromContextOr(ctx, l.Base)
 	// Query measures execution until rows are returned, not iteration or Scan.
 	logger.Log(ctx, level, l.Message, "operation", operation, "duration_ms", float64(elapsed)/float64(time.Millisecond), "failed", err != nil && !canceled, "canceled", canceled)
 }

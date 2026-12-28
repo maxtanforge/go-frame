@@ -62,7 +62,7 @@
 | 包 | 能力与边界 |
 |---|---|
 | [`telemetry/trace`](../telemetry/trace/README.md) | 默认雪花请求关联 ID、上游 ID 校验、context 和响应头传播 |
-| [`telemetry/logger`](../telemetry/logger/README.md) | slog 控制台与 JSON 输出、按时间或容量轮转、保留与压缩、日志分流、错误报告和动态级别 |
+| [`telemetry/logger`](../telemetry/logger/README.md) | 传递请求级 slog 对象、生成错误字段。日志运行时负责控制台与 JSON 输出、按时间或容量轮转、保留与压缩、日志分流、错误报告和动态级别 |
 | [`telemetry/redact`](../telemetry/redact/README.md) | 字段遮盖与删除、操作事件快照及修改后重新脱敏 |
 | [`telemetry/operation`](../telemetry/operation/README.md)、[`telemetry/operation/http`](../telemetry/operation/README.md) | 类型化操作事件、输出适配与 HTTP 自动记录 |
 | [`telemetry/metric`](../telemetry/metric/README.md)、[`telemetry/metric/otel`](../telemetry/metric/README.md)、[`telemetry/metric/redis`](../telemetry/metric/README.md) | 请求延迟直方图、HTTP 状态分类计数、进程及连接池指标和 Prometheus 文本导出，按需接入 OTel 或 Redis |

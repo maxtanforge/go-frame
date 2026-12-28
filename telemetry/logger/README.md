@@ -4,6 +4,8 @@
 file before returning. Keep the returned `Runtime`, use `Logger()` for records,
 and call `Close()` at shutdown. `New(Options)` remains a stdout convenience.
 
+用 `logger.IntoContext(ctx, lg)` 传递请求日志。HTTP、认证、SQL 和 Ent 适配器共享这个 `*slog.Logger`，保留已绑定的字段与脱敏处理器。`logger.FromContextOr(ctx, fallback)` 优先使用上下文中的日志对象，缺失时使用显式后备值，两者均为空时使用 `slog.Default()`。适配器不打开或关闭日志文件。
+
 The default format is `console`, for stdout and files alike. It uses the layout `[YYYY-MM-DD HH:mm:ss.SSS] [level] message`, with
 lowercase levels and ordered, inspect-style metadata objects:
 

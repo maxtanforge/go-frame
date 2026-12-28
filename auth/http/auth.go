@@ -14,8 +14,8 @@ import (
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/internal/isnil"
+	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
 )
 
 // Verifier identifies invalid credentials with principal.ErrUnauthenticated.
@@ -197,12 +197,12 @@ func (a *Auth) authenticate(w http.ResponseWriter, r *http.Request, next http.Ha
 	if result.publish != nil {
 		ctx = result.publish(ctx)
 	}
-	handler := logger.FromContext(ctx).Handler().WithAttrs([]slog.Attr{
+	handler := logging.FromContext(ctx).Handler().WithAttrs([]slog.Attr{
 		slog.String("actor_id", p.ID),
 		slog.String("actor_name", p.Name),
 		slog.String("actor_issuer", p.Issuer),
 	})
-	ctx = logger.IntoContext(ctx, slog.New(handler))
+	ctx = logging.IntoContext(ctx, slog.New(handler))
 	r = r.WithContext(ctx)
 	if a.check != nil {
 		if err := a.check(ctx, p); err != nil {

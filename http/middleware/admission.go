@@ -10,7 +10,7 @@ import (
 	"github.com/maxtanforge/go-frame/concurrency"
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/respond"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
+	"github.com/maxtanforge/go-frame/internal/logging"
 )
 
 // AdmissionEvent observes one admission attempt. Duration includes time waiting
@@ -88,7 +88,7 @@ func admissionContextError(ctx context.Context) error {
 func observeAdmission(ctx context.Context, f func(context.Context, AdmissionEvent), event AdmissionEvent) {
 	defer func() {
 		if p := recover(); p != nil {
-			logger.FromContext(ctx).ErrorContext(ctx, "admission observer panic", "panic", p)
+			logging.FromContext(ctx).ErrorContext(ctx, "admission observer panic", "panic", p)
 		}
 	}()
 	f(ctx, event)

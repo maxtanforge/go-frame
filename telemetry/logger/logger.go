@@ -7,8 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"io"
 	"log/slog"
 	"os"
@@ -18,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/telemetry/redact"
 )
 
@@ -195,13 +194,7 @@ func (h stackHandler) WithGroup(name string) slog.Handler {
 // ErrAttrs 错误的结构化字段:error_name(具体类型名)+ error_message。
 // 全库 error 级日志统一用此惯例;配 StackOnError 时堆栈自动携带。
 func ErrAttrs(err error) []slog.Attr {
-	if err == nil {
-		return nil
-	}
-	return []slog.Attr{
-		slog.String("error_name", fmt.Sprintf("%T", err)),
-		slog.String("error_message", errdetail.Message(err)),
-	}
+	return logging.ErrAttrs(err)
 }
 
 func parseLevel(level string) slog.Level {
@@ -217,28 +210,18 @@ func parseLevel(level string) slog.Level {
 	}
 }
 
-type ctxKey struct{}
-
 // IntoContext 把 logger 挂进 ctx。
 func IntoContext(ctx context.Context, l *slog.Logger) context.Context {
-	return context.WithValue(ctx, ctxKey{}, l)
+	return logging.IntoContext(ctx, l)
 }
 
 // FromContext 取 ctx 内 logger;无则默认。
 func FromContext(ctx context.Context) *slog.Logger {
-	return FromContextOr(ctx, nil)
+	return logging.FromContext(ctx)
 }
 
 // FromContextOr prefers a context logger, then fallback, then slog.Default.
 // A nil context is treated as containing no logger.
 func FromContextOr(ctx context.Context, fallback *slog.Logger) *slog.Logger {
-	if ctx != nil {
-		if l, ok := ctx.Value(ctxKey{}).(*slog.Logger); ok && l != nil {
-			return l
-		}
-	}
-	if fallback != nil {
-		return fallback
-	}
-	return slog.Default()
+	return logging.FromContextOr(ctx, fallback)
 }

@@ -16,6 +16,7 @@
 | HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配，httperror 在启动时校验业务哨兵与公开响应；响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
 | 公开接口文档 | http/openapi | 读取已编译的路由快照与显式选择的 httperror 映射，按输入转换策略描述字符串长度，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
 | DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
+| 日志上下文与输出 | internal/logging、telemetry/logger | internal/logging 只共享 slog 上下文和错误字段，依赖标准库与 internal/errdetail。HTTP、认证、SQL 和操作采集器借用日志对象。telemetry/logger 提供业务入口及输出管理，框架内仅 app/startup 接入该运行时 |
 | 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 和 Ent 共享事务收尾逻辑，SQL 核心不导入驱动或 ORM。Redis 与部署配置通过 internal/redisaddr 共用地址检查，两者互不依赖 |
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
@@ -129,7 +130,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 依赖追踪与耗时 | `telemetry.Adapter.TraceDependency`、`Adapter.NewDependency`、`Dependency.Run` | SQL、Redis、缓存、HTTP 使用固定操作名。Run 可按结果记录耗时，HTTP 逻辑跨度与传输层的客户端跨度分开 |
 | HTTP 请求完成与路径保护 | `middleware.RequestEvent.TimedOut`、`router.Options.RedactPath` | 访问和操作记录共用首次完成的时间与请求错误，以该时间判断截止，敏感路径在访问与操作记录中使用路由模板 |
 | 指标方法标签 | `middleware.MetricMethod`、`RequestEvent.MetricMethod` | 标准方法或 `_OTHER`；原始 Method 仅用于日志等非指标场景 |
-| 请求关联与日志 | `trace.IntoContext`、`trace.ValidID`、`logger.FromContext` | 出入站共享格式校验；关联 ID 不是标准分布式 span，也不是可信身份 |
+| 请求关联与日志 | `trace.IntoContext`、`trace.ValidID`、`logger.IntoContext/FromContext/FromContextOr`、`logger.ErrAttrs` | 出入站共享关联 ID 格式校验。日志优先取请求上下文，再取显式后备值，最后取 slog.Default。关联 ID 不能用作身份凭据或标准分布式 span |
 | 标准 HTTP 链路与日志关联 | `telemetry.New`、Adapter.Handler/Transport、`LogHandler` | 显式注入 OpenTelemetry provider，使用 W3C 传播；SDK/exporter 由应用关闭 |
 | 请求延迟指标 | `metric.NewRequestRecorder`、`RequestRecorder.Observe/ObserveHTTP/Prometheus`、`metricotel.NewRequestRecorder` | 零依赖定桶直方图,键控 (路由模板, 标准方法) 上限 512；HTTP 状态计数按服务分六类；文本导出由业务自挂端点;OTLP 双写为可选绑定 |
 | 资源占用指标 | `metric.NewResourceRecorder`、`Snapshot/Prometheus`、`metric.SQLPool`、`metricredis.Pool` | 按抓取采样 Go 堆/GC/goroutine、Windows/Linux 进程 CPU/RSS 和固定名称连接池，不启动采样协程；Redis 驱动在可选子包 |
@@ -165,6 +166,10 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 ```mermaid
 flowchart TD
     startup[业务启动装配] --> router[http/router]
+    startup --> logs[telemetry/logger]
+    logs --> logctx[internal/logging]
+    respond --> logctx
+    querylog[database/internal/querylog] --> logctx
     startup --> binding[http/binding]
     startup --> config[通用配置]
     startup --> settings[组件部署配置]

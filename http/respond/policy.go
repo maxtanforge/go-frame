@@ -7,8 +7,8 @@ import (
 
 	"github.com/maxtanforge/go-frame/auth/principal"
 	"github.com/maxtanforge/go-frame/http/httperror"
+	"github.com/maxtanforge/go-frame/internal/logging"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/validation"
 )
 
@@ -87,7 +87,7 @@ func (f *failure) finish(ctx context.Context) {
 	}
 	defer func() {
 		if recover() != nil {
-			logger.FromContext(ctx).ErrorContext(ctx, "error observer panicked")
+			logging.FromContext(ctx).ErrorContext(ctx, "error observer panicked")
 		}
 	}()
 	f.policy.OnError(ctx, ev)

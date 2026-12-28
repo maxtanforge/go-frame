@@ -11,6 +11,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/maxtanforge/go-frame/database/sqllog"
+	framelog "github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,6 +34,15 @@ func TestSafeExecutor(t *testing.T) {
 	require.Contains(t, logs.String(), `"operation":"exec"`)
 	require.NotContains(t, logs.String(), "private")
 	logs.Reset()
+	var scoped bytes.Buffer
+	requestLogger := slog.New(slog.NewJSONHandler(&scoped, nil)).With("trace_id", "request-42")
+	requestCtx := framelog.IntoContext(t.Context(), requestLogger)
+	m.ExpectExec("private-statement").WillReturnError(cause)
+	_, err = exec.ExecContext(requestCtx, "private-statement")
+	require.ErrorIs(t, err, cause)
+	require.Empty(t, logs.String())
+	require.Contains(t, scoped.String(), `"trace_id":"request-42"`)
+	require.NotContains(t, scoped.String(), "private")
 	m.ExpectQuery("SELECT").WillReturnError(cause)
 	row := exec.QueryRowContext(t.Context(), "SELECT private")
 	require.ErrorIs(t, row.Scan(), cause)

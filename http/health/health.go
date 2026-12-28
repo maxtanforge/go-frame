@@ -8,7 +8,7 @@ import (
 	"github.com/maxtanforge/go-frame/health"
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/respond"
-	"github.com/maxtanforge/go-frame/telemetry/logger"
+	"github.com/maxtanforge/go-frame/internal/logging"
 )
 
 // New borrows a checker. A missing checker is a configuration error, never a healthy response.
@@ -45,10 +45,10 @@ func newHandler(c *health.Checker, endpoint string) http.Handler {
 			var failed []string
 			for _, f := range report.Failures {
 				if f.Optional {
-					logger.FromContext(r.Context()).WarnContext(r.Context(), "optional readiness check failed", "component", f.Name, "error", f.Err)
+					logging.FromContext(r.Context()).WarnContext(r.Context(), "optional readiness check failed", "component", f.Name, "error", f.Err)
 				} else {
 					failed = append(failed, f.Name)
-					logger.FromContext(r.Context()).ErrorContext(r.Context(), "readiness check failed", "component", f.Name, "error", f.Err)
+					logging.FromContext(r.Context()).ErrorContext(r.Context(), "readiness check failed", "component", f.Name, "error", f.Err)
 				}
 			}
 			if report.Status == "draining" {
