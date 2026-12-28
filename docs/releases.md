@@ -11,6 +11,10 @@
 | 版本可用 | 无本地替换的独立工程下载、测试并构建成功，报告中的 `source_commit` 与标签提交一致 |
 | 发布完成 | [Release 工作流](https://github.com/maxtanforge/go-frame/actions/workflows/release.yml) 成功，并能在 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases) 查看该版本 |
 
+## 选择版本号
+
+在 `v0.x` 阶段，按调用方需要评估的变化选择版本。修复已有行为、保持公开契约的补丁可以递增末位，例如 `v0.4.0` 到 `v0.4.1`。新增公共 API、生成器选项或需要业务单独评估的行为变化时，递增次版本并在升级清单说明影响。例如 `v0.5.0` 包含类型枚举、局部更新模块、Ent 仓储生成和公开契约对比。兼容性以具体变更及消费工程验证为准。
+
 ## 发布流程
 
 1. 对齐上述版本及根目录和服务模板 README 的安装命令、[验证说明](verification.md)中的声明。将本次发布的条目从“未发布”移到独立的 `## [vMAJOR.MINOR.PATCH]` 标题下。首个版本标题应与 VERSION 精确一致，不能追加日期或说明，正文不可为空。工作流原样提取该节，发布说明中的仓库链接应指向对应标签。

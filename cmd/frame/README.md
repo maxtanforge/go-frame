@@ -8,6 +8,11 @@ go run ./cmd/frame new --dir .. --module example.org/shop --dry-run shop
 go run ./cmd/frame new --dir .. --module example.org/shop shop
 go run ./cmd/frame module --dir ../shop --style simple orders
 go run ./cmd/frame module --dir ../shop --style domain customers
+```
+
+模板依赖的标签可下载后，在框架根目录检查新工程。若使用未发布的源码，先按[本地联调](../../templates/service/README.md#本地联调)在新工程设置替换，再回到框架根目录执行。
+
+```sh
 go -C ../shop mod tidy
 go run ./cmd/frame check --dir ../shop
 ```
@@ -18,7 +23,10 @@ go run ./cmd/frame check --dir ../shop
 
 ## 业务模块
 
-两种风格都生成需要认证的新增、详情、编辑、删除和列表接口，以及路由测试。默认 `simple` 使用 `model.Entity`。选择 `domain` 时，实体、写入命令、仓储接口、业务校验和用例测试放在 `domain/`，HTTP 错误映射留在模块入口。选择依据见[建模规范](../../docs/modeling.md)。
+两种风格都生成需要认证的新增、详情、编辑、删除和列表接口，以及路由测试。按[业务输入的复杂度](../../docs/modeling.md#什么时候需要-command-和-query)选择。
+
+- 普通 CRUD 使用默认的 `simple`。生成的 `service.go` 声明接口，写入传名称或 ID，列表传 `pagination.Window`。业务实现接口并选择存储方式。
+- 需要独立业务规则和仓储接口时选 `--style domain`。默认 PUT 模块在领域服务内部构造 `WriteCommand`。需要表达局部更新时选 `--patch`，由请求模型区分创建和修改命令。两者的列表都直接接收窗口。
 
 生成器只在已有 Go 工程的 `internal/<模块名>` 里创建代码。模块名以小写字母开头，最长 48 个小写字母或数字。Go 对 `vendor` 子包有特殊的导入规则，服务模块路径和业务模块名都不能包含名为 `vendor` 的完整路径段。预览和写入执行相同的检查，`vendors` 等名称可正常使用。
 
@@ -54,15 +62,17 @@ go -C ../shop test ./internal/products/...
 go run ./cmd/frame module --dir ../shop --style domain --ent Product --read Name,Status,Active,Note --write Name,Status,Active,Note --clear Note --enum 'Status=0|1' --soft-delete --dry-run products
 ```
 
-`--ent` 选用 PATCH，读取当前客户端的实体与创建、更新方法声明。工具不执行业务 Schema。`--read` 和 `--write` 分别列出允许公开和写入的 Go 字段名，两者都必填。ID 固定为字符串输出，不列入白名单。即使数据库新增列，接口也只使用选中的字段。
+`--ent` 选用 PATCH，读取当前客户端的实体与创建、更新方法声明。工具不执行业务 Schema。`--read` 和 `--write` 分别列出允许公开和写入的 Go 字段名，两者都必填。主键固定输出为字符串 `id`。无论 Ent 的主键 JSON 名称是什么，`--read` 和 `--write` 都拒绝显式列出 Go 字段 `ID`。预览和正式生成采用相同检查。新增数据库列不会自动对外公开。
 
 | 参数 | 约束 |
 |---|---|
-| `--ent` | 使用默认 Ent 文件布局、string/int/int64 主键和显式 JSON 标签。字段沿用已有协议名称。基础字段支持字符串、布尔、整数、浮点数及其单层指针。时间、自定义金额、关联和特殊编码需业务编写映射 |
+| `--ent` | 使用默认 Ent 文件布局、string/int/int64 主键和显式 JSON 标签。非主键字段沿用 JSON 名称。基础字段支持字符串、布尔、整数、浮点数及其单层指针。时间、自定义金额、关联和特殊编码需业务编写映射 |
 | `--write` | 字段需有创建 Set 和更新 SetNillable 方法。非指针字段默认创建必传，指针字段创建可省略。检查业务默认值、未选必填列和字段校验 |
 | `--clear` | 仅允许支持 Clear 的可写指针字段，PATCH 的 null 表示清空。创建不接受 null |
 | `--enum` | 如 `'Status=0|1,Level=1|2'`，针对非指针有符号整数生成命名类型、合法值和校验。名称显示由 VO 补充 |
 | `--soft-delete` | 需使用 [SoftDeleteMixin](../../database/ent/README.md#软删除) 和 Ent intercept 特性。`store.New` 在根客户端显式注册一次过滤器和删除 Hook。已经安装同类 Hook 的项目不要重复安装。未选择时采用客户端自身的删除行为 |
+
+生成器保留所选字段的 `,string` 编码，忽略存储模型上的 `omitempty` 和 `omitzero`。例如 `Amount *int64` 声明 `json:"amount,string,omitempty"` 时，创建和 PATCH 接收 `{"amount":"9007199254740993"}`，拒绝未加引号的数字。响应以字符串返回数值，`"0"` 不会丢失。只有加入 `--clear` 的可空字段才允许 PATCH 用 `null` 清空。OpenAPI 按字符串和实际可空性描述该字段。见[生成模块验收](../../examples/database/ent/testdata/catalog/store_test.go)。
 
 生成的 `store/mapper_gen.go` 包含静态赋值，`store.Store` 实现读写与事务协作。`Store.WithTx` 传入事务内 Store 和同一个 Ent 客户端，其他仓储借用该客户端。回调结束后不能保留这两个对象。生成器只写入新目录。新增字段时先预览另一个模块，审查后合入所需差异。
 

@@ -12,9 +12,10 @@
 |---|---|
 | 第一次运行服务 | [快速开始](../README.md#快速开始) |
 | 新建业务服务 | [生成服务与两种模块](../cmd/frame/README.md) · [独立服务模板](../templates/service/README.md) · [业务装配顺序](business-integration.md) |
-| 离线检查接口 | [路由清单、文档导出和基线检查](../templates/service/README.md#离线检查接口) |
-| 装配业务路由 | [公开与认证入口](../http/router/README.md) · [服务模板接入业务模块](../templates/service/README.md#显式注入业务依赖) |
-| 实现业务功能 | [建模与分层](modeling.md) · [可运行示例](../examples/README.md) · [使用 AI 开发业务服务](ai-coding.md) |
+| 离线检查接口 | [路由清单、文档导出、差异分类和基线检查](../templates/service/README.md#离线检查接口) |
+| 装配业务路由 | [分组权限](business-integration.md#一组接口的权限怎么放) · [同端口分流](business-integration.md#前端和-api-共用端口) · [服务模板接入业务模块](../templates/service/README.md#显式注入业务依赖) |
+| 选择模块结构 | [何时使用 Command 和 Query](modeling.md#什么时候需要-command-和-query) · [可运行示例](../examples/README.md) · [使用 AI 开发业务服务](ai-coding.md) |
+| 简化业务接口 | [字段校验](business-integration.md#字段校验放在哪里) · [列表与导出](business-integration.md#列表与导出如何共用筛选条件) · [新增与编辑](business-integration.md#新增与编辑) |
 | 选择包、查导入名 | [能力目录与导入约定](packages.md) |
 | 查公共能力及限制 | [能力与边界](reference.md) |
 | 修改框架 | [协作约定](../AGENTS.md) · [设计取舍](design.md) · [架构与公共入口](architecture.md) · [命名规范](naming.md) |
@@ -23,15 +24,17 @@
 
 ## v0.5.0 升级清单
 
-从 v0.4.0 升级可保留原有调用。标签可用后执行 `go get github.com/maxtanforge/go-frame@v0.5.0`、`go mod tidy` 和 `go test ./...`。更早版本请同时核对下方清单。
+从 v0.4.0 升级时，可以先保留现有 DTO、路由和仓储。标签发布前按[本地联调](../templates/service/README.md#本地联调)验证。发布后按[固定版本安装](../README.md#在已有-go-模块中使用)操作，检查 `go list -m` 输出中没有本地替换路径。从更早版本升级时，继续核对下方对应版本的行为变化。
 
-- [类型枚举](../validation/tags/README.md#类型枚举)由业务值类型声明。按需启用 `IncludeEnums`。需要兼容旧文本格式的字段显式选择 [`input:"text"`](../http/request/README.md#类型化文本输入)。
-- [Ent 生成模块](../cmd/frame/README.md#从-ent-生成模块)需要已生成的客户端和字段白名单。生成后补充资源授权、字段规则和事务边界。启用软删除前先迁移表结构并检查唯一约束。
-- [接口差异分类](../http/openapi/README.md#对比公开契约)只分析导出的接口。已有项目需同步模板的 `openapi diff` 命令，`check` 仍然拒绝所有非版本差异。
+| 业务场景 | 可选改动 | 回归重点 |
+|---|---|---|
+| 查询与分页 | [`MapValues` 和 `MapSliceValues`](../pagination/README.md#转换记录)直接接收单值 VO 构造函数。转换可能失败时保留 `Map` 和 `MapSlice`。 | 核对空记录返回 `[]`、分页总数和下一页标记。 |
+| 状态筛选 | 用[类型枚举](../validation/tags/README.md#类型枚举)共用候选值。旧客户端传名称时，按字段选择[文本解析](../http/request/README.md#类型化文本输入)。 | 分别验证数字、文本、空串和非法值。`IncludeEnums` 控制候选值公开范围。 |
+| 新增和编辑 | [局部更新示例](business-integration.md#新增与编辑)区分新增默认值与编辑缺省。`ValuePtr()` 可传给 Ent 的 `SetNillableXxx`。 | 仅修改备注时保留原状态。分别覆盖显式零值、清空和字段缺失。 |
+| 新建模块 | [`--patch`](../cmd/frame/README.md#局部更新)生成局部更新入口。[`--ent`](../cmd/frame/README.md#从-ent-生成模块)按读、写、清空白名单生成仓储。 | 核对资源授权、事务和公开字段。启用[软删除](../database/ent/README.md#软删除)前检查迁移、唯一约束和已有 Hook。 |
+| 对外接口 | 用 [`openapi.Compare`](../http/openapi/README.md#对比公开契约) 或[模板命令](../templates/service/README.md#接口变化分类)比较升级前后的导出结果。 | 两次导出使用相同的操作清单和选项。单独回归未导出的下载、上传和自定义业务校验。 |
 
-- [局部更新模块](../cmd/frame/README.md#局部更新)仅在新建模块时显式选择。工作区模板验证覆盖认证路由、创建默认值、编辑缺省、可空备注、状态枚举和 OpenAPI。业务自行实现存储、资源授权和事务。
-- [可选字段](../optional/README.md)的 `ValuePtr` 可以直接传给 Ent 的 SetNillable 方法。对可清空字段先决定 null 的业务含义。
-- [分页](../pagination/README.md#转换记录)的 `MapValues` 和 `MapSliceValues` 适用于单值转换。可能失败的转换继续用 `Map` 和 `MapSlice`。
+升级依赖不会改写已有工程的源码。需要 `api openapi diff` 时，同步模板的命令解析和文档生成逻辑，或在自己的检查工具中调用 `openapi.Compare`。
 
 ## v0.4.0 升级清单
 

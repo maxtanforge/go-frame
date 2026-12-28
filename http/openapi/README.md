@@ -1,6 +1,6 @@
 # 按操作 ID 生成 OpenAPI
 
-[服务模板](../../templates/service/README.md#离线检查接口)提供 `api openapi export` 和 `api openapi check`。两条命令都从已编译的路由策略读取公开操作，使用与路由清单相同的必填和 `null` 判定规则。文档对比属于模板工具，报告变动不代表发生破坏性变更。
+[服务模板](../../templates/service/README.md#离线检查接口)通过 `api openapi export` 导出已选操作。`api openapi diff` 调用 [`openapi.Compare`](#对比公开契约) 列出变化，`api openapi check` 用相同规则检查基线，发现差异就返回失败。新增兼容接口也会触发检查。
 
 `openapi.Generate` 读取已编译的 DTO 路由，在启动或构建时返回 [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html) JSON。路由器可用 `*router.Declared` 或 `*router.Authenticated`。只会输出显式选择的接口。生成失败时不返回部分文档。
 

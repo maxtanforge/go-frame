@@ -2,7 +2,7 @@
 
 Frame 提供可组合的 Go 基础能力，业务代码由业务仓库维护。
 AI 编写代码时，以所选框架版本的源码、能力文档和可执行示例为依据；历史规划不代表可调用 API。
-没有工程或功能骨架生成器、通用接口扫描或内置 OpenAPI 导出；templates/service 仅作可编译的工程参考。
+用[开发命令](../cmd/frame/README.md)生成新工程或业务模块，先加 `--dry-run` 检查文件清单。已有模块按原有结构增量修改。框架根据显式注册的 DTO 路由导出 [OpenAPI](../http/openapi/README.md)。
 
 ## 先确定上下文
 
@@ -12,14 +12,14 @@ AI 编写代码时，以所选框架版本的源码、能力文档和可执行�
 
 先选一个与本次用例最接近的[可执行示例](../examples/README.md)，再从[能力目录](packages.md)进入所用包的 README。新建服务从独立模板起步，认证与公开路由由业务显式声明。
 
-代码沿用业务工程的 feature 目录。依赖构造与资源关闭归 bootstrap，HTTP 和持久化适配各自映射 DTO 与存储实体。具体文件归属见[建模指南](modeling.md)，完整接线见[业务装配](business-integration.md)。
+代码沿用业务工程的 feature 目录。简单 CRUD 直接传值，按业务语义选择[独立命令和查询](modeling.md#什么时候需要-command-和-query)。单字段校验优先用标签，列表复用绑定后的 `pagination.Window`。依赖构造与资源关闭归 bootstrap，HTTP 和持久化适配各自映射 DTO 与存储实体。具体文件归属见[建模指南](modeling.md)，完整接线见[业务装配](business-integration.md)。
 
 ## 接口必须写清的行为
 
 AI 实现前，应明确方法/路径、输入来源、成功响应、公开错误和认证要求。
 在业务测试中验证这些行为，不只检查代码能编译。
 
-- 默认值只作用于缺失输入，显式 false、0、空字符串不能被默认值覆盖。
+- 缺失输入可以触发默认值，显式 `false` 和 `0` 应保留。使用 `empty=omit` 或 `null=omit` 时，对应输入也按缺失处理。创建默认值与编辑时的保留规则分开验证。
 - PATCH 区分未传、null 和具体值；只写白名单业务字段，操作者与审计字段从可信上下文取得。
 - 领域时间使用 time.Time，对外按约定输出毫秒；雪花 ID 对 JSON 客户端输出十进制字符串。
 - Page 使用 current/size/total/pages/records；无总数查询使用 Slice，不伪造 total。
@@ -27,8 +27,8 @@ AI 实现前，应明确方法/路径、输入来源、成功响应、公开错�
 - 自定义组合条件由业务校验实现；依赖查询、权限与事务不写成通用标签规则。
 - context 传到 SQL、Redis、外部 HTTP 和后台处理；独立业务错误不能被停机取消掩盖。
 
-普通 HTTP 用强类型 binding 或 respond.Adapter；XML、文件和流式输出按各自协议处理。
-公开路由明确登记，其余默认认证；平台公开回调还需要业务验签。
+新接口用 `router.Meta` 声明路由，通过 `endpoint.NewGroup` 绑定处理方法。已有显式路由可继续用 `binding` 或 `respond.Adapter`。XML、文件和流式输出按各自协议处理。
+需要认证时使用 `router.NewAuthenticated`，显式登记公开路由。平台公开回调还需要业务验签。
 
 ## 如何验证
 
@@ -61,9 +61,8 @@ go build -buildvcs=false ./...
 > 对修改涉及的正常及失败路径运行测试，再运行本工程 vet/build。
 > 报告实际修改、执行命令及未验证项，不把跳过的实库或平台检查说成通过。
 
-## OpenAPI 的取舍
+## 核对 OpenAPI 与实际接口
 
-OpenAPI 由业务层定义和维护，不纳入 Frame 建设范围；框架不提供导出适配、接口 DSL 或文档托管。
-当业务出现前后端分仓、多端客户端、对外 API 或 SDK 需求时，由业务选择契约工具并维护可验证的接口描述。
-Frame 保持现有请求绑定、校验和响应能力，不为文档生成调整核心路由和 DTO。
-AI 生成的契约仍需核对实际请求/响应、认证和错误行为，不能靠静态文档代替业务测试。
+1. 用 `OperationIDs` 选择可导出的接口。通过 `openapi.Generate` 获取 JSON，确需托管时再挂载 `openapi.NewHandler` 返回的处理器。文档访问权限由业务配置。
+2. 改动前保留基线，改动后运行[模板的 `openapi diff` 和 `openapi check`](../templates/service/README.md#离线检查接口)。已有服务也可直接调用 `openapi.Compare`。审查通过后再更新基线。
+3. 核对实际请求、响应、认证和错误映射。对于自定义校验、资源范围和未导出的接口，保留有代表性的业务测试。

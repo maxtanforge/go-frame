@@ -16,4 +16,6 @@
 
 [写入测试](write_test.go)还检查字符串和数字双向转换及 OpenAPI 的 required 列表。[日期测试](validation_test.go)覆盖闰日、默认日期、起止顺序与后台任务共用校验。
 
+[类型枚举测试](enum_test.go)将 `GET /reports/v1/status?status=draft` 解析为状态 0，无法识别的名称或已移除的状态返回 400。查询按文本输入，局部更新使用数字。启用 `IncludeEnums` 后只为数字字段导出 `[0,1]`，查询仍声明为字符串。
+
 在仓库根目录运行 `go test ./examples/http/validation -count=1 -v`，无需启动外部服务。

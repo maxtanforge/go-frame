@@ -98,7 +98,7 @@ tidy/test/vet/build 与综合认证测试。选择 race 时同时将 `--race` �
 
 runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译时需要已缓存的工具依赖或可访问的模块代理。消费验收的依赖预热方式见[独立消费工程验收](#独立消费工程验收)。
 
-当前版本为 `v0.5.0`。发布前核对[更新日志](../CHANGELOG.md)，发布后用新标签执行[远程消费验收](#独立消费工程验收)。版本声明与标签检查见[发布一致性](#发布一致性)。
+源码当前版本为 `v0.5.0`。发布前核对[更新日志](../CHANGELOG.md)，使用工作区模式验证候选代码。标签发布后再用新标签执行[远程消费验收](#独立消费工程验收)，核对下载来源和提交。版本声明与标签检查见[发布一致性](#发布一致性)。
 
 ## 独立服务模板
 
@@ -245,4 +245,4 @@ go test ./http/endpoint -run '^Test(QueryHandler|DTOValidation)AllocationBudget$
 
 ## Ent 生成模块
 
-独立 SQLite 套件的 `TestEntScaffold` 在临时目录编译根模块锁定的 Ent 工具，生成带拦截器的客户端及业务模块。验证需要根仓库源码和已缓存或可下载的 Go 工具依赖。它用真实 SQLite 连接验证缺省、零值、null、查询投影、软删除、清理和共享事务的回滚，不覆盖 MySQL 或 PostgreSQL 的部署迁移。
+独立 SQLite 套件的 `TestEntScaffold` 在临时目录编译根模块锁定的 Ent 工具，生成带拦截器的客户端及业务模块。验证需要根仓库源码和已缓存或可下载的 Go 工具依赖。它通过认证路由和真实 SQLite 连接验证 `,string` 大整数往返、OpenAPI 类型、缺省、零值、null、查询投影、软删除、清理和共享事务的回滚，不覆盖 MySQL 或 PostgreSQL 的部署迁移。

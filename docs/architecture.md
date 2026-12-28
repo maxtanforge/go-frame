@@ -145,7 +145,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
-| 生成模块 | `frame module --style simple`、`--style domain`、`--style domain --patch`、`--style domain --ent` | 创建尚不存在的模块目录，实体按所选风格放入 model 或 domain，装配交给业务入口 |
+| 生成模块 | `frame module --style simple`、`--style domain`、`--style domain --patch`、`--style domain --ent` | 创建新模块目录，实体按所选风格放入 model 或 domain。Ent 字段按 JSON 名称检查冲突，DTO 与 VO 共享 `,string` 编码，主键单独映射。装配交给业务入口 |
 | 独立业务工程 | `frame new`、`templates/service` | 从模板清单创建服务并更新 module 和导入路径。生成服务与模块均支持 `--dry-run` |
 | 工程与工具检查 | `frame check`、`frame version` | 执行目标工程测试和 vet，或显示工具构建版本 |
 | 路由与文档检查 | 模板的 `api routes`、`api routes check`、`api openapi export`、`api openapi check`、`api openapi diff` | 离线编译相同路由，内部清单与允许公开的操作分开。严格比较和差异分类共用基线解析 |
@@ -193,9 +193,9 @@ flowchart TD
     startup --> ent[database/ent]
 ```
 
-HTTP 方法、路径、Public 与 Operation 由 router.Route 拥有；输入名称、类型、默认值和规则由来源 DTO 拥有；业务 Command/Query/Result 拥有业务含义。Route.Bind/Collect 在启动时组合这些声明，构造失败返回错误，不挂载部分声明。显式类型化注册为主入口；示例组合助手不另建公共 API。
+HTTP 方法、路径和操作 ID 可在请求 DTO 的 `router.Meta` 上声明。`endpoint.Group` 在启动时组合路由、访问策略和输入规则。已有显式路由可用 `Route.Bind` 和 `router.Collect`。构造失败返回错误，不挂载部分声明。用例接收简单值、筛选条件与分页窗口，或按需定义[业务命令和查询](modeling.md#什么时候需要-command-和-query)。
 
-request.Prepared、tags.Prepared 和 binding handler 在启动时准备并复用；DTO、FieldState、validation.Context、Issue 和操作记录按请求创建。path/query/body 使用独立 DTO，路径先于第二来源；可收集问题按来源顺序合并，硬错误或取消阻止后续阶段。默认值仅应用于缺失字段，不覆盖显式零值。
+`request.Prepared`、`tags.Prepared` 和绑定处理器在启动时准备并复用。DTO、字段状态、校验上下文、字段问题和操作记录按请求创建。显式组合绑定可使用独立 DTO。Meta 路由可以在同一请求类型中声明路径字段和 `Body`。先解析路径，再处理第二来源，按来源顺序合并字段问题。遇到终止错误或请求取消时停止后续处理。默认值仅作用于归一化后缺失的字段，保留显式零值。
 
 业务用例接收已验证主体和业务参数。公共纯值规则可同时被 DTO 与 Ent Schema 引用；响应字段、持久化更新和授权由业务显式决定。需要先记录父资源再读正文时，使用 Prepared/Adapter 编排输入时序。业务层的拆分及示例见[建模指南](modeling.md)和[业务装配](business-integration.md)。
 

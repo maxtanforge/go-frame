@@ -165,4 +165,4 @@ go test ./examples/database/ent -run '^TestIntegrationPostgresPageSnapshot$' -co
 
 [商品查询](service.go)的分页与滚动导出共享关键词、时间区间和启用状态。`start` 和 `end` 使用 Unix 毫秒，结束时间不包含在内。排序白名单附加 ID 保持稳定。
 
-[独立生成测试](../transactions/sqlitetest/scaffold_test.go)复制 [Product Schema](testdata/catalog/product.go) 到临时模块，调用 Ent 和 frame 工具生成模块，再用 [SQLite 测试](testdata/catalog/store_test.go)验证列白名单、空值更新、投影分页与软删除回滚。运行 `go -C examples/database/transactions/sqlitetest test -run TestEntScaffold -count=1`。
+[独立生成测试](../transactions/sqlitetest/scaffold_test.go)复制 [Product Schema](testdata/catalog/product.go) 到临时模块，调用 Ent 和 frame 工具生成模块，再用 [SQLite 测试](testdata/catalog/store_test.go)验证列白名单、空值更新、投影分页与软删除回滚。生成的认证接口还会通过创建、详情和 PATCH 核对 `,string` 大整数、显式零值、清空和 OpenAPI 描述。运行 `go -C examples/database/transactions/sqlitetest test -run TestEntScaffold -count=1`。

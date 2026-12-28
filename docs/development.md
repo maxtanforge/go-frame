@@ -40,9 +40,9 @@ Unix 上开发监督器收到终端挂断信号后进入正常停止流程，向
 
 ## 独立服务起点
 
-[服务模板](../templates/service/README.md) 提供独立 module、配置和显式 bootstrap 参考。
-由业务或 AI 复制并调整模块和导入路径、选择具体框架版本；不提供工程或功能生成器。
-开发重启使用 cmd/frame dev，业务的 run/version/config 命令保持独立。
+在框架根目录使用 [`frame new`](../cmd/frame/README.md) 从[服务模板](../templates/service/README.md)创建独立模块。生成器按指定的 module 路径调整导入。已有项目可用 `frame module --dry-run` 预览新模块，按需选择简单 CRUD、领域分层、局部更新或 Ent 仓储。
+
+模板固定框架依赖版本。标签发布前使用[本地联调](../templates/service/README.md#本地联调)，再运行[离线接口检查](../templates/service/README.md#离线检查接口)。开发重启使用 `frame dev`，业务自身保留 `run`、`version` 和 `config` 等运行命令。
 
 ## 独立消费工程验收
 

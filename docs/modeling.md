@@ -1,6 +1,24 @@
 # Schema、入参校验与数据库映射
 
-Frame 推荐 Ent 的 Schema 与生成客户端工作流。Ent 为可选数据访问扩展，SQL 连接层保持独立。CRUD 由业务使用生成的 Ent 客户端实现。
+先按用例选择输入和输出类型，再决定是否引入独立的 `domain` 包。以下分工也适用于直接使用 SQL 的项目。选择 Ent 时，Schema、生成客户端和数据迁移由业务工程维护。
+
+## 什么时候需要 Command 和 Query
+
+普通 CRUD 从 `router.go`、`handler.go`、`service.go` 和 `model/` 开始。请求 DTO 放 `model/dto.go`，响应 VO 放 `model/vo.go`。需要持久化时再引入仓储实现。`Command` 和 `Query` 都是 Go 参数类型，无须为每个接口单独建类型或文件。
+
+| 场景 | 建议传给 Service 的输入 | 何时拆分 |
+|---|---|---|
+| 详情、删除、改名 | `id` 或 `id, name` | ID 需要业务校验时可使用具名类型 |
+| 仅由 HTTP 调用的简单写入 | 少量参数，或 DTO 中可直接复用的一组可写字段 | 新增有默认值、编辑要保留原值或清空字段时，分别表达创建与修改意图 |
+| 普通列表 | 筛选值和已绑定的 `pagination.Window` | 列表与导出共享筛选条件时提取 `Filter`，分页窗口只传给列表 |
+| 审批、跨模块写入 | 表达业务动作的 `Command` | 同一操作由 HTTP、任务或消息触发时，各入口构造同一命令 |
+| 多条件报表、异步导出 | 经过解析的日期、金额等组成的 `Query` | 任务需要保存或重放查询条件时，独立维护可持久化的业务字段 |
+
+同一轻量模块内，只有一个 HTTP 入口且输入含义完全一致时，Service 可以直接接收已校验的 DTO。参数很少时直接传值更简单。[默认脚手架](../cmd/frame/README.md#业务模块)的新增只收名称，删除只收 ID，列表只收窗口。若 `ToCommand` 或 `ToQuery` 只复制字段，先检查两边可见范围和默认值是否一致，再决定能否省去转换。
+
+已有独立 `domain` 包时，由 Handler 或 DTO 方法把输入转换成业务值，保持 `domain` 不导入 HTTP 模型。命令和查询可以与使用它的用例同放在 `service.go`，增多后再拆文件。操作者、租户和最终可见范围由服务端确定。即使字段名相同，也不要从请求直接填入这些值。
+
+具体写法见[字段校验](business-integration.md#字段校验放在哪里)和[列表与导出](business-integration.md#列表与导出如何共用筛选条件)。
 
 ## 职责划分
 
@@ -16,18 +34,20 @@ Frame 推荐 Ent 的 Schema 与生成客户端工作流。Ent 为可选数据访
 
 ## 业务 Entity、VO 与 DTO
 
-按业务语义选择类型，按业务模块组织文件：
+同一个模块按业务语义组织类型，文件位置可随模块规模调整。
 
 | 类型 | 用途 | 建议位置 |
 |---|---|---|
 | Ent 实体 | 数据库字段、关联和查询对象 | 业务工程的 `internal/ent`，保持生成器布局 |
 | 业务实体 | 有身份和生命周期的 Category、Book、Transaction 等模型 | 轻量模块用 `model/entity.go`，领域模块用 `domain/entity.go` |
 | VO（Value Object） | 金额、记账日等无独立身份的业务值及规则 | 单域的 `value.go`；跨域确实复用时建立业务值包 |
-| 命令、查询条件 | Service 输入，使用业务类型 | `command.go` / `query.go`，简单模块可留在 service.go |
+| 命令、查询条件 | 按需定义的业务输入 | 先与用例同文件，需要时拆出 `command.go` / `query.go` |
 | 查询投影 | 详情、统计等用例需要的字段组合 | `query_result.go`，简单模块可留在 model.go |
 | 请求、响应 DTO | HTTP 字段、输入状态和公开输出表示 | 所属功能的 `model/dto.go` / `model/vo.go` |
 
 本表的 Value Object 指业务值对象。示例中的 `XxxVO` 指响应视图，放在功能内的 `model/vo.go`。请求 DTO 与响应 VO 只携带协议需要的字段。
+
+下面是[分类模块](../examples/applications/api/internal/category/handler.go)的例子。它需要复用业务规则、校验资源归属并在事务中更新记录，因此使用独立的 `domain` 包。
 
 ```text
 internal/category/
@@ -48,9 +68,7 @@ internal/category/
   store/            # Ent 持久化与事务
 ```
 
-服务模板、CRUD 脚手架和[分类 API](../examples/applications/api/README.md)都把 `router.go`、`handler.go` 和 `model` 放在功能目录下。小功能的业务规则可以放在 `service.go` 中。分类模块需要由 HTTP、后台任务和 Ent Schema 复用纯业务规则，因此单独放入仅依赖标准库的 `domain` 包。仓储接口跟随使用它的用例，具体实现放入 `store`。
-
-模块目录已经说明业务对象，主实体类型固定为 `Entity`。轻量 CRUD 可用 `frame module --style simple`，在 `model/entity.go` 定义 `model.Entity`，与 DTO 和 VO 分文件。需要后台任务复用业务规则、独立事务或隔离 HTTP 依赖时，使用 `--style domain`，只在 `domain/entity.go` 定义 `domain.Entity`。领域层不导入 HTTP 模型。两种结构都由 Handler 显式映射 VO。例如 `category` 模块的 [domain.Entity](../examples/applications/api/internal/category/domain/entity.go) 保留所有者和系统标记，供用例检查权限与状态。仓储将 Ent 生成的 `Category` 转成业务实体，Handler 再映射为 `model.CategoryVO`。编辑请求使用独立的 [PatchCommand](../examples/applications/api/internal/category/domain/command.go) 表达保留、设置和清除。
+仓储接口跟随使用它的用例，具体实现放入 `store`。轻量模块使用 `model.Entity`，领域模块使用 `domain.Entity`。选择其中一处维护业务实体即可。分类模块的 [domain.Entity](../examples/applications/api/internal/category/domain/entity.go) 保留所有者和系统标记，供用例检查权限与状态。Handler 通过 `model.CategoryVO` 明确选择公开字段。
 
 业务不变量应保护非 HTTP 调用。比如交易金额的精度和范围，除了请求格式检查，Service 从同步、AI 或后台任务接收值时也必须得到相同保护。可复用纯值规则或值对象，但不能只依赖 HTTP 的 v 标签；构造函数也需要明确 Go 零值的有效性。交易正金额、余额、统计汇总和预算阈值未必共享同一个范围，不宜合并为万能 Money。
 
@@ -66,7 +84,7 @@ PATCH 从 DTO 转成业务命令时必须保留语义。普通 *T 只有两种�
 | 跳点 | 所在文件 | 命名 | 固定规则 |
 |---|---|---|---|
 | Ent 实体 → 业务模型 | `store` 私有函数 | `snapshot` | 返回独立值快照，不共享实体指针；nullable 列转值 + 布尔（`*string` → `Note` + `HasNote`）；数字 ID 经值对象构造函数 |
-| 请求 DTO → 业务命令 | Handler 或请求 DTO 方法 | `ToCreate`、`ToPatch` | 绑定层解析一次。创建时补后备值，编辑时按原始存在性生成命令 |
+| 请求 DTO → 业务输入 | Handler 或请求 DTO 方法 | 直接传值，复杂写入可用 `ToCreate`、`ToPatch` | 绑定层解析一次。创建时补默认值，编辑时保留字段存在性 |
 | 业务模型 → 响应 DTO | Handler 私有函数或 `model/vo.go` | `public`、`NewDetailVO` | 只选择公开字段。分页可直接传 `pagination.MapValues(page, model.NewDetailVO)` |
 
 ### 带状态的局部更新

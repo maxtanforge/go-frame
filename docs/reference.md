@@ -9,7 +9,7 @@
 | 包 | 能力与边界 |
 |---|---|
 | [`app`](../app/README.md) | 资源生命周期、命名服务组合、可取消后台任务、按成员排空与启动回滚、模块注册与依赖顺序、服务实例所有权检查 |
-| [`app/command`](../app/command/README.md)、[`cmd/frame`](../cmd/frame/README.md) | 服务 `run/version/config` 命令分发。开发工具提供热重启、版本查询、工程测试与 vet、服务生成和两种 CRUD 结构，domain 可通过 `--patch` 选择局部更新。模板独立提供路由检查与 OpenAPI 导出、对比。`frame module --style domain --ent` 从指定读写列生成仓储和模型 |
+| [`app/command`](../app/command/README.md)、[`cmd/frame`](../cmd/frame/README.md) | 服务 `run/version/config` 命令分发。开发工具提供热重启、版本查询、工程测试与 vet、服务生成和两种 CRUD 结构，domain 可通过 `--patch` 选择局部更新。模板独立提供路由检查与 OpenAPI 导出、对比。`frame module --style domain --ent` 从指定读写列生成仓储和模型，保留 `,string` 编码，主键 `ID` 单独处理 |
 | [`app/resource`](../app/resource/README.md) | 延迟创建、可选探活、探活前后检查取消与截止时间、带 context 的清理和部分初始化回滚 |
 | [`app/startup`](../app/startup/README.md) | 配置映射与 Run 日志生命周期，启动取消时避免新开日志和执行业务回调 |
 | [`app/config`](../app/config/README.md)、[`app/config/redis`](../app/config/README.md) | 可选服务配置组件、Redis 地址预检与 TLS 选项映射。SQL 池选项由业务显式组装，解码时派生省略的空闲连接数 |

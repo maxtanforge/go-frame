@@ -24,7 +24,7 @@ go list -m github.com/maxtanforge/go-frame
 go test ./...
 ```
 
-当前模板固定 `v0.5.0`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
+当前模板固定 `v0.5.0`。从候选分支创建工程时，先确认对应标签可下载，否则按[本地联调](#本地联调)验证。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
 
 ## 离线检查接口
 
@@ -33,15 +33,21 @@ go test ./...
 ```sh
 go run ./cmd/api routes --config config.yaml
 go run ./cmd/api routes check --config config.yaml
-go run ./cmd/api openapi export --config config.yaml > openapi.json
-go run ./cmd/api openapi check openapi.json --config config.yaml
+go run ./cmd/api openapi export --config config.yaml > baseline.json
+```
+
+在改动前导出并保留基线。修改 DTO 或升级依赖后，在相同配置下运行以下命令。已有基线时直接比较，避免用当前结果覆盖旧文件。
+
+```sh
+go run ./cmd/api openapi diff baseline.json --config config.yaml
+go run ./cmd/api openapi check baseline.json --config config.yaml
 ```
 
 `routes` 输出按路径和方法排序的内部检查清单，包含公开性、资源检查、命名中间件执行顺序、操作 ID、必填字段和路由级慢请求阈值。省略阈值表示继承。不要把内部清单当作公开接口。新增依赖时，保留可离线构造的声明，不能把探活当成编译的先决条件。
 
 `routes check` 编译完整路由并严格检查所选公开响应。导出范围由 [inspect.go](internal/bootstrap/inspect.go) 中的 `OperationIDs` 明确指定，默认只包含 `greeting.create`。
 
-`openapi check` 后先写基线文件路径，再写配置选项。文件名以 `-` 开头时，请写成 `./-baseline.json`，避免与选项混淆。基线必须是 UTF-8 编码的单份 JSON 文档，不能重复声明同一对象键。`info.version` 必须是非空白字符串。对比时忽略 JSON 排版、对象键顺序和合法的 `info.version` 值变化，其他差异都会使检查失败。差异须人工评估，新增接口也会触发检查。
+`openapi diff` 和 `openapi check` 后先写基线文件路径，再写配置选项。文件名以 `-` 开头时，请写成 `./-baseline.json`，避免与选项混淆。基线必须是 UTF-8 编码的单份 JSON 文档，不能重复声明同一对象键。`info.version` 必须是非空白字符串。对比时忽略 JSON 排版、对象键顺序和合法的 `info.version` 值变化，其他差异都会使检查失败。差异须人工评估，新增接口也会触发检查。
 
 ### 接口变化分类
 

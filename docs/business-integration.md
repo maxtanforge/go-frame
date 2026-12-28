@@ -32,6 +32,73 @@ func routes(h *Handler, audit func(http.Handler) http.Handler) (router.Group, er
 
 可运行的 [最小接口](../examples/basic/internal/greeting/http.go) 为保留原有 URL 显式关闭版本。新模块默认 v1。更多输入规则见 [请求解码](../http/request/README.md)。
 
+### 一组接口的权限怎么放
+
+同一模块的所有操作都需要管理员权限时，用 `g.RequireAuth().Use(requireAdmin)` 配置整组，再调用 `g.BindMethods(h.Create, h.Edit, h.Remove)`。需要提供普通用户可读、管理员可写的同前缀接口时，按权限分别注册。
+
+```go
+g := endpoint.NewGroup("/items").RequireAuth()
+if err := g.BindMethods(h.List, h.Detail); err != nil {
+    return router.Group{}, err
+}
+if err := g.Use(requireAdmin).BindMethods(h.Create, h.Edit, h.Remove); err != nil {
+    return router.Group{}, err
+}
+return g.Build()
+```
+
+`Use` 影响后续绑定和之后派生的子组。若只有一个例外，使用 `g.With(requireAdmin).Bind(h.Remove)`，该策略只允许绑定一个方法。把组交给 `router.NewAuthenticated`。以同一份格式错误的请求验证处理顺序，未认证返回 401，已认证但无权限由权限中间件返回 403，通过权限检查后才由绑定层返回 400。示例中的 `requireAdmin` 是业务提供的 HTTP 中间件函数。
+
+## 字段校验放在哪里
+
+先用字段标签表达单字段约束。下面的详情接口只需要一个非空编号，绑定成功后直接传 `in.ID` 给 Service，无需再写 `Validate` 或 `DetailQuery`。
+
+```go
+type DetailReq struct {
+    router.Meta `method:"GET" path:"/detail" operationId:"item.detail"`
+    ID string `query:"id" input:"trim" v:"required" msg:"请填写商品编号"`
+}
+```
+
+| 规则 | 放置位置 |
+|---|---|
+| 去空格、字符串转数字、空串策略 | DTO 的 `input`，多个接口行为一致时复用[组级输入规则](../http/request/README.md#为一组接口配置输入规则) |
+| 非空、范围、枚举、数组元素 | [`v` 标签](../validation/tags/README.md)，如 `required,max=80`、`enum`、`dive,required`。必传且允许 0 或 false 时用 `present` |
+| 起止日期顺序、至少修改一项 | DTO 的 `Validate(*validation.Context)`。跨字段比较前先用 `c.Valid` 检查参与字段，空补丁用 `c.AnyPresent` 判断 |
+| 权限、状态迁移、与已存记录合并后的约束 | Service 在可信身份和当前数据下判断，必要时放进事务，覆盖非 HTTP 调用 |
+
+`msg` 设置字段通用提示。若只想改必填文案，去掉字段上的 `msg`，在 `tags.Options.Messages` 中配置 `ID.required`，保留类型转换失败的提示。嵌套字段使用完整的 Go 字段路径。
+
+迁移旧接口时，先比对缺失、null、空白、零值、非法类型以及多个字段同时失败的响应。字段规则先于自定义校验汇总，移动规则可能改变客户端看到的首条提示。字符串 `max` 按 Unicode 码点计数，若旧协议按 UTF-16 码元计数，应保留原长度规则。显式 `input` 会覆盖整个组级字段策略，需同时核对重复查询键和自定义转换。
+
+## 列表与导出如何共用筛选条件
+
+只有一个关键词时，列表方法可直接接收 `keyword` 和 `window`。筛选条件增多且需要导出时，把共同字段留在 `model/dto.go`，只给列表嵌入 `pagination.Input`。
+
+```go
+type ItemFilter struct {
+    Keyword string `query:"keyword" input:"trim,empty=omit" v:"max=80"`
+    Active  *bool  `query:"active"`
+}
+
+type PageReq struct {
+    router.Meta `method:"GET" path:"/page" operationId:"item.page"`
+    ItemFilter
+    pagination.Input
+}
+
+type ExportReq struct {
+    router.Meta `method:"GET" path:"/export" operationId:"item.export"`
+    ItemFilter
+}
+```
+
+- 列表在 Handler 调用 `w, err := in.Window()`，处理错误后将 `in.ItemFilter` 和 `w` 传给轻量模块的 Service。`Active == nil` 表示不限状态，传入 `false` 表示只查停用项。
+- [分页策略](../pagination/README.md)在绑定时统一应用。Service 和仓储复用 `w`，避免取出 `Current`、`Size` 后又套用另一组默认值和上限。后台调用先处理缺省值，再通过同一 `Policy.Bind` 构造分页输入。
+- 全量导出复用筛选条件和权限检查，按业务限制分批读取。导出不沿用页面的页码和每页条数。若业务要求只导出本页，则显式传入窗口。
+
+独立领域模块可将共同字段转换为 `domain.Filter`。当两个结构的字段名、顺序、类型和可见范围完全一致，仅标签不同，可直接写 `domain.Filter(in.ItemFilter)`。需要解析业务值、裁剪字段或合并权限时逐项构造。更多取舍见[建模指南](modeling.md#什么时候需要-command-和-query)。
+
 ## 新增与编辑
 
 同一资源的新增和编辑可以复用一组允许写入的字段。参考[请求 DTO](../examples/http/validation/dto.go) 和[请求测试](../examples/http/validation/write_test.go)，在路由组上用 `BindMethods(h.Create, h.Edit)` 选择方法。路径参数和 JSON 同时出现时，将正文字段放入 `Body`。
@@ -45,14 +112,24 @@ func routes(h *Handler, audit func(http.Handler) http.Handler) (router.Group, er
 
 [日期测试](../examples/http/validation/validation_test.go)覆盖日期格式、日历有效性、默认日期和起止顺序。跨字段比较由 DTO 的 `Validate` 实现。配置组级转换前先核对[作用范围](../http/request/README.md#为一组接口配置输入规则)。
 
+### 从请求值到写入命令
+
+以商品为例，创建时省略启用状态可以默认启用。编辑只传备注时，即使原商品已停用也应保持停用。默认值放在创建 DTO 或创建命令构造处，避免共享字段上的 `d` 在编辑时补入值。
+
+| 编辑请求 | 业务意图 | 写入方式 |
+|---|---|---|
+| `{}` | 所有字段保持原值 | 若不接受空补丁，在 DTO 校验时拒绝 |
+| `{"active":false}` | 显式停用 | `Active.ValuePtr()` 保留 `false`，可传给 `SetNillableActive` |
+| `{"note":null}` | 清空允许为空的备注 | 对 `nullable:"true"` 的字段检查 `Present && Null`，调用 `ClearNote()` |
+| `{"note":""}` | 写入空串 | 前提是该字段允许空串且未设置 `empty=omit` |
+
+[商品写入](../examples/database/ent/service.go)展示了 `ValuePtr()` 与显式清空的配合。缺失和 null 都会得到 nil 指针，不能仅靠指针决定是否清空。编辑起止时间等关联字段时，先在事务中读取当前记录，合并本次变化再校验。并发写入时用锁定读或版本条件保护判断依据。
+
+旧客户端按名称筛选、新接口按数字更新时，可参考[同一状态类型的两种输入](../examples/http/validation/enum_test.go)。查询字段用 `input:"trim,empty=omit,text"` 解析名称，JSON 字段保留数字类型，两处都用 `v:"enum"`。原接口若允许整数前缀或按特定单位计算长度，应保留相应业务规则并回归错误文案。
+
 ## 装配顺序
 
-业务代码采用 feature/service/store 分工，入口显式持有配置、日志、连接池与后台服务。
-以下是一条推荐接入路径；可执行例子保留在各自包，按需组合，不强迫每个业务引入所有驱动。
-
-企业项目的开发规范可以作为接入参考：统一入口声明、用例输入输出、错误码、数据访问和缓存键，比单纯增加组件更能减少重复工作。依赖仍显式装配，业务规则、公开接口与事务范围由应用决定。
-
-目标是统一基础架构体系：业务主要实现规则和用例，框架承担连接生命周期、输入机制、事务收尾和通用诊断。启动层显式创建和注入 SQL、Redis、ID、时钟、日志等依赖；用例接收自身定义的最小能力接口。具体接线见 [事务消费示例](../examples/database/transactions/README.md)，其双写仓储共用 `database.Executor`，明确区分业务命令与 HTTP DTO。
+入口持有配置、日志、连接池与后台服务，按需注入用例。简单模块可从 [`simple` 脚手架](../cmd/frame/README.md#业务模块)提供的 Service 接口开始。多个仓储需要共享一笔事务时，参考[事务消费示例](../examples/database/transactions/README.md)中的 `database.Executor`。
 
 | 阶段 | 装配与验证 |
 |---|---|
@@ -216,7 +293,9 @@ Prepared JSON 使用声明式字段绑定，不能假定会执行 DTO 的自定�
 | 需求 | 可运行参考 | 业务需要明确的内容 |
 |---|---|---|
 | 查询与过滤 | [Ent Service.Find / List](../examples/database/ent/service.go) | 原生 predicate、权限与可见范围；HTTP 响应由适配层选择公开字段 |
-| 分页与排序 | 同一示例的 NewSorter / QueryPage | 排序字段白名单和稳定的唯一排序；Count 与列表不是自动一致性快照 |
+| 分页与排序 | 同一示例的 NewSorter / QueryPage | 排序字段用白名单。按更新时间倒序时追加唯一 ID 作为次排序键。需要一致快照时明确事务隔离级别。 |
+| 分页响应 | [单值转换](../pagination/README.md#转换记录) | `pagination.MapValues(page, model.NewItemVO)` 保留分页信息，调用方仍须处理返回的 error。转换可能失败时继续用 `pagination.Map`。 |
+| 部分列查询 | [Ent 投影分页](../database/ent/README.md#查询组合与投影) | `QueryPageSelect` 只给记录查询增加投影，VO 只读取已选择的列。分页和导出复用同一份权限范围和筛选条件。 |
 | PATCH | 同一示例的 Service.Patch | 省略保持、null 清空、零值写入；仅显式声明的字段参与更新 |
 | 跨操作事务 | 同一示例的 Create / Patch / Delete 与 writeEvent | 所有写入使用 tx 或 tx.Client()，不能在回调中改用根客户端 |
 | 错误分类 | 同一示例的 ErrorClassifier 与 mapNotFound | 业务决定公开代码；原始 cause 保留，未知存储错误不能伪装成输入错误 |
@@ -225,6 +304,12 @@ Prepared JSON 使用声明式字段绑定，不能假定会执行 DTO 的自定�
 事务成功后才能使关联缓存失效；缓存删除失败不意味着数据库事务可以回滚。需要可靠跨副本失效时，由业务选择持久化事件或其他一致性机制。SQL 事务不会覆盖 Redis 写入，也不自动提供跨存储原子性。
 
 缓存接线与业务键、TTL 和故障政策见 [cache 业务用法](../cache/README.md#业务键与失败政策)。已有 [toolkit.Cached](../examples/infrastructure/toolkit/coordination.go) 展示显式读穿透，缓存后端错误和回填失败直接返回，不自动降级。需要回源优先的业务应自行声明并观察降级政策。
+
+## 前端和 API 共用端口
+
+用 [`site.New`](../http/site/README.md) 将 `/api` 及其子路径交给 API 处理器。保留未知 API 的 404 和错误方法的 405，避免把错误请求送到页面入口。若认证或来源检查包装了声明式路由器，显式传入 `Match: routes.MatchesPath`，让前缀外的探针也走 API。使用原生处理器时可传入自己的精确匹配函数。
+
+[同仓示例](../examples/applications/portal/README.md)展示了静态资源与开发代理。上线前分别检查页面、缺失资源、`/readyz`、未知 API 和 WebSocket 握手。预压缩资源选择、缓存策略与页面回退由站点处理器负责。WebSocket 来源校验与连接排空由服务负责。
 
 ## 从真实业务边界选择组合
 
@@ -264,9 +349,9 @@ HTTP 或 route 测试文件名不代表测试多余。例如注销命令是否�
 身份审计、操作日志和路由指标。专项示例仍供按需选择组件。系统任务应显式提供系统 actor，
 HTTP 身份不能作为后台默认身份；用例不必引入令牌或 HTTP 类型。
 
-独立工程参考服务模板，由业务或 AI 调整 module 和导入路径，明确选择框架版本／提交。
+独立工程可通过 [`frame new`](../cmd/frame/README.md) 生成。手工复制模板时同步调整 module 和导入路径，并核对框架版本。
 先检查代码和部署配置，再由业务工程解析依赖。
 开发重启和配置检查见 [开发指南](development.md)，开发工具见 [CLI](../cmd/frame/README.md)。
 
 使用 AI 编写业务时，按[AI coding 指南](ai-coding.md)选择对应版本的 API 与示例，
-明确接口语义，再用业务测试验证；无需依赖功能骨架生成器或先建立 OpenAPI 模型。
+明确接口语义，再用业务测试验证。需要导出接口时，从已注册的路由中选择公开操作。
