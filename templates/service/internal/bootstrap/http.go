@@ -9,7 +9,6 @@ import (
 
 	"example.com/service/internal/greeting"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/health"
 	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/request"
@@ -22,7 +21,7 @@ import (
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 )
 
-func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowflake, deps dependencies) (chi.Router, error) {
+func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowflake, deps dependencies, extra ...router.Route) (http.Handler, error) {
 	resolver, err := request.NewClientIPResolver(s.TrustedProxies)
 	if err != nil {
 		return nil, err
@@ -38,12 +37,8 @@ func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowf
 	}
 	opts := router.Options{
 		Timeout: s.Framework.HTTP.Timeout, Health: checker, QuietHealth: true,
-		Trace: []trace.Option{trace.WithSnowflake(ids)},
-		Middleware: []func(http.Handler) http.Handler{
-			resolver.Middleware,
-			operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Disabled}),
-			recorder.Middleware,
-		},
+		Trace:      []trace.Option{trace.WithSnowflake(ids)},
+		Middleware: []func(http.Handler) http.Handler{resolver.Middleware},
 	}
 	var requests *metric.RequestRecorder
 	if s.MetricsEnabled {
@@ -57,7 +52,11 @@ func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowf
 			}
 		}
 	}
-	routes := router.New(lg, opts)
+	routes, err := composeFeatures(s)
+	if err != nil {
+		return nil, err
+	}
+	routes = append(routes, extra...)
 	if requests != nil {
 		var pools []metric.PoolSource
 		if deps.Database != nil {
@@ -70,27 +69,27 @@ func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowf
 		if err != nil {
 			return nil, err
 		}
-		routes.Get("/metrics", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-			_, _ = io.WriteString(w, requests.Prometheus()+resources.Prometheus())
+		routes = append(routes, router.Route{
+			Method: http.MethodGet, Path: "/metrics",
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+				_, _ = io.WriteString(w, requests.Prometheus()+resources.Prometheus())
+			}),
 		})
 	}
-	if err := composeFeatures(s, routes); err != nil {
+	api, err := router.NewDeclared(lg, router.DeclaredOptions{
+		Router: opts, Routes: routes, Operations: recorder,
+	})
+	if err != nil {
 		return nil, err
 	}
-	return routes, nil
+	// Start with recording off. A declared operation can opt in after matching.
+	return operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Disabled})(api), nil
 }
 
-func composeFeatures(s settings, routes chi.Router) error {
+func composeFeatures(s settings) ([]router.Route, error) {
 	// Greeting requires no infrastructure. New features receive their concrete
 	// dependencies here; see README for database/cache injection.
 	service := greeting.Service{Prefix: s.Greeting.Prefix}
-	declarations, err := greeting.Routes(service)
-	if err != nil {
-		return err
-	}
-	for _, declaration := range declarations {
-		routes.With(operationhttp.With(declaration.Operation)).Method(declaration.Method, declaration.Path, declaration.Handler)
-	}
-	return nil
+	return greeting.Routes(service)
 }

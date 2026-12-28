@@ -290,6 +290,9 @@ func TestHandler(t *testing.T) {
 		out := httptest.NewRecorder()
 		logs.Reset()
 		h.ServeHTTP(out, req)
+		if tc.path == "/greetings" && !strings.Contains(logs.String(), "operation_id=greeting.create") {
+			t.Errorf("missing declared operation in access log: %s", logs.String())
+		}
 		if tc.path == "/unknown" && (!strings.Contains(logs.String(), "request completed") || strings.Contains(logs.String(), "operation completed")) {
 			t.Errorf("unexpected ordinary request logs: %s", logs.String())
 		}
@@ -302,6 +305,22 @@ func TestHandler(t *testing.T) {
 		}
 		if out.Code != tc.status || !strings.Contains(out.Body.String(), tc.contains) {
 			t.Fatalf("%s: %d %s", tc.path, out.Code, out.Body.String())
+		}
+	}
+}
+
+func TestHandlerRejectsInvalidComposition(t *testing.T) {
+	loaded, err := loadSettings(nil, func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	lg := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, route := range []router.Route{
+		{Method: "GET", Path: "/private", RequireAuth: true, Handler: http.NotFoundHandler()},
+		{Method: "POST", Path: "/greetings", Handler: http.NotFoundHandler()},
+	} {
+		if _, err := handler(loaded.Value, lg, nil, nil, dependencies{}, route); err == nil {
+			t.Fatalf("accepted invalid declaration %s", route.Path)
 		}
 	}
 }
@@ -325,22 +344,27 @@ func TestHandlerParameterCaptureRequiresExplicitPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			var logs bytes.Buffer
-			routes, err := handler(settings.Value, slog.New(slog.NewJSONHandler(&logs, nil)), checker, ids, dependencies{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			var extra []router.Route
 			path := "/greetings?tag=one&tag=two&password=private"
 			if tc.enabled {
-				routes.With(operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Enabled, Request: operationhttp.RequestOptions{
-					Query: operationhttp.Enabled, Params: operationhttp.Enabled, Body: operationhttp.Enabled,
-					QueryFields: []string{"tag"}, ParamsFields: []string{"id"}, BodyFields: []string{"name"},
-				}})).Post("/capture/{id}", func(_ http.ResponseWriter, r *http.Request) {
-					_, err := io.Copy(io.Discard, r.Body)
-					if err != nil {
-						t.Fatal(err)
-					}
+				extra = append(extra, router.Route{
+					Method: http.MethodPost, Path: "/capture/{id}",
+					Operation: operationhttp.Metadata{Mode: operationhttp.Enabled, Request: operationhttp.RequestOptions{
+						Query: operationhttp.Enabled, Params: operationhttp.Enabled, Body: operationhttp.Enabled,
+						QueryFields: []string{"tag"}, ParamsFields: []string{"id"}, BodyFields: []string{"name"},
+					}},
+					Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+						_, err := io.Copy(io.Discard, r.Body)
+						if err != nil {
+							t.Fatal(err)
+						}
+					}),
 				})
 				path = "/capture/42?tag=one&tag=two&password=private"
+			}
+			routes, err := handler(settings.Value, slog.New(slog.NewJSONHandler(&logs, nil)), checker, ids, dependencies{}, extra...)
+			if err != nil {
+				t.Fatal(err)
 			}
 			req := httptest.NewRequest("POST", path, strings.NewReader(`{"name":"Ada","email":"private"}`))
 			if !tc.enabled {
