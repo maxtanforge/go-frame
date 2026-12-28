@@ -238,7 +238,7 @@ func TestInspectionDoesNotStartRuntime(t *testing.T) {
 	// Deliberately unusable dependencies and log paths: inspection must not open them.
 	env := map[string]string{"DATABASE_URL": "postgres://user:secret@127.0.0.1:1/service", "DATABASE_DRIVER": "postgres", "REDIS_ADDR": "127.0.0.1:1", "REDIS_PASSWORD": "private-password", "LOG_OUTPUT": "file", "LOG_DIR": filepath.Join(t.TempDir(), "never-created")}
 	lookup := func(key string) (string, bool) { v, ok := env[key]; return v, ok }
-	for _, args := range [][]string{{"version"}, {"config", "check", "--config", "../../config.yaml"}, {"config", "explain", "--config", "../../config.yaml"}} {
+	for _, args := range [][]string{{"version"}, {"config", "check", "--config", "../../config.yaml"}, {"config", "explain", "--config", "../../config.yaml"}, {"routes", "--config", "../../config.yaml"}, {"routes", "check", "--config", "../../config.yaml"}, {"openapi", "export", "--config", "../../config.yaml"}} {
 		var out bytes.Buffer
 		if err := Execute(context.Background(), args, &out, lookup, command.BuildInfo{Version: "test-version"}); err != nil {
 			t.Fatalf("%v: %v", args, err)

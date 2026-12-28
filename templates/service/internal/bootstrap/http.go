@@ -22,6 +22,15 @@ import (
 )
 
 func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowflake, deps dependencies, extra ...router.Route) (http.Handler, error) {
+	api, err := compileRoutes(s, lg, checker, ids, deps, extra...)
+	if err != nil {
+		return nil, err
+	}
+	// Recording starts disabled. Matched operations can opt in.
+	return operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Disabled})(api), nil
+}
+
+func compileRoutes(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowflake, deps dependencies, extra ...router.Route) (*router.Declared, error) {
 	resolver, err := request.NewClientIPResolver(s.TrustedProxies)
 	if err != nil {
 		return nil, err
@@ -77,14 +86,10 @@ func handler(s settings, lg *slog.Logger, checker *health.Checker, ids *id.Snowf
 			}),
 		})
 	}
-	api, err := router.NewDeclared(lg, router.DeclaredOptions{
+	return router.NewDeclared(lg, router.DeclaredOptions{
 		Router: opts, Routes: routes, Operations: recorder,
 	})
-	if err != nil {
-		return nil, err
-	}
-	// Start with recording off. A declared operation can opt in after matching.
-	return operationhttp.With(operationhttp.Metadata{Mode: operationhttp.Disabled})(api), nil
+
 }
 
 func composeFeatures(s settings) ([]router.Route, error) {

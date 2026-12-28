@@ -19,6 +19,9 @@ import (
 // Execute keeps inspection commands outside the runtime and never exits.
 // Run failures are logged by startup.Run; callers use errors for exit status.
 func Execute(ctx context.Context, args []string, out io.Writer, lookup func(string) (string, bool), build command.BuildInfo) error {
+	if len(args) > 0 && (args[0] == "routes" || args[0] == "openapi") {
+		return inspect(ctx, args, out, lookup, build.Version)
+	}
 	return command.Execute(ctx, args, command.Options{Build: build, Out: out,
 		Check: func(_ context.Context, args []string, explain bool) error {
 			loaded, err := loadSettings(args, lookup)

@@ -12,6 +12,8 @@ SQL/Redis 默认关闭，认证按业务需要显式接入。业务按功能聚�
 
 ## 创建业务工程
 
+推荐在框架源码根目录运行 `go run ./cmd/frame new --dir .. --module example.org/shop shop`。生成器已写好 module 和 Go 源码导入路径，直接从第 3 步开始。以下手动步骤也可用于已有项目。
+
 1. 使用 Go 1.27.5 或更高兼容版本，从所选标签复制整个 `templates/service` 目录到业务仓库。该目录有自己的 `go.mod`。
 2. 把 `go.mod` 中的 `example.com/service` 和 `cmd/api`、`internal` 源文件中的同名导入前缀替换为业务模块路径。
 3. 在业务仓库根目录执行以下命令，核对版本并运行模板测试。开发未发布的框架代码时改用[本地联调](#本地联调)。
@@ -23,6 +25,21 @@ go test ./...
 ```
 
 当前模板固定 `v0.3.3`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
+
+## 离线检查接口
+
+在生成的服务根目录执行。命令加载同一份配置，复用启动时的路由编译过程，不连接数据库、Redis，不监听端口，也不创建日志文件。
+
+```sh
+go run ./cmd/api routes --config config.yaml
+go run ./cmd/api routes check --config config.yaml
+go run ./cmd/api openapi export --config config.yaml > openapi.json
+go run ./cmd/api openapi check openapi.json --config config.yaml
+```
+
+`routes` 输出按路径和方法排序的内部检查清单，包含公开性、资源检查、命名中间件执行顺序、操作 ID、必填字段和路由级慢请求阈值。省略阈值表示继承。不要把内部清单当作公开接口。新增依赖时，保留可离线构造的声明，不能把探活当成编译的先决条件。
+
+`routes check` 编译完整路由并严格检查所选公开响应。导出范围由 [inspect.go](internal/bootstrap/inspect.go) 中的 `OperationIDs` 明确指定，默认只包含 `greeting.create`。对比基线时忽略 JSON 排版、对象键顺序和 `info.version`，其他差异都会使检查失败。差异须人工评估，新增接口也会触发检查。
 
 ## 装配接口与依赖
 
