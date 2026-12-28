@@ -15,6 +15,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/internal/bindplan"
 	"github.com/maxtanforge/go-frame/http/request"
 	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/pagination"
 	"github.com/maxtanforge/go-frame/validation"
 	"github.com/maxtanforge/go-frame/validation/tags"
@@ -36,13 +37,14 @@ func addParams(c *router.Contract, source request.Source, prefix string, fields 
 			Rules: f.Rules, Input: f.Input, Optional: f.Optional, StringEncoded: f.StringEncoded,
 			Default: f.Default, HasDefault: f.HasDefault,
 		}
-		pointerNull := f.Type.Kind() == reflect.Pointer && !strings.Contains(f.Input, "null=")
-		if pointerNull && param.HasDefault {
-			explicit := param
-			explicit.HasDefault = false
-			pointerNull = !explicit.Required()
+		if source == request.JSON {
+			// The schema compiler already validated this effective input declaration.
+			in, _ := dtofields.ParseInput(f.Input)
+			param.Nullable = in.AllowsNull(dtofields.FieldPresence{
+				Rules: f.Rules, Optional: f.Optional, HasDefault: f.HasDefault,
+				Nullable: f.Nullable || f.Type.Kind() == reflect.Pointer,
+			})
 		}
-		param.Nullable = source == request.JSON && !param.Required() && (f.Nullable || pointerNull || strings.Contains(f.Input, "null=omit"))
 		c.Parameters = append(c.Parameters, param)
 		if len(f.Children) > 0 {
 			addParams(c, source, name+".", f.Children)

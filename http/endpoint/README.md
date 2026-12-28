@@ -1,5 +1,7 @@
 # 用请求 DTO 声明路由
 
+编译 JSON 参数时，路由清单和 OpenAPI 共用 `null` 判定。`null=omit` 按字段缺失处理，可触发默认值。默认值本身不代表字段能直接接收 `null`。可在[服务模板](../../templates/service/README.md#离线检查接口)中用 `api routes check` 检查装配结果。
+
 `endpoint` 在启动时检查显式传入的控制器指针或方法。一个模块通常保留 router.go、handler.go 和 model 下的 dto.go、vo.go。存储接口留给业务用例，具体实现放 store。可运行接线见 [portal](../../examples/applications/portal/internal/report/router.go)。
 
 ```go

@@ -62,6 +62,26 @@ func ParseInput(raw string) (Input, bool) {
 	return in, true
 }
 
+// FieldPresence describes how an input value is treated by decoding and validation.
+// Nullable means the field itself can represent an explicit JSON null.
+type FieldPresence struct {
+	Rules                          string
+	Optional, HasDefault, Nullable bool
+}
+
+// AllowsNull distinguishes null converted to absence from an explicit null.
+// Only absence can trigger a default before the required rule runs.
+func (in Input) AllowsNull(p FieldPresence) bool {
+	switch in.Null {
+	case "reject":
+		return false
+	case "omit":
+		return !Required(p.Rules, p.Optional, p.HasDefault)
+	default:
+		return p.Nullable && !Required(p.Rules, p.Optional, false)
+	}
+}
+
 // EmptyMode describes what happens to a blank input. If omission is followed
 // by a presence check, the effective wire constraint is rejection.
 func (in Input) EmptyMode(required bool) string {

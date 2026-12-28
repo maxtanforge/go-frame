@@ -72,7 +72,7 @@ func inputSchema(p router.Parameter, in dtofields.Input, includeEnums bool) (obj
 		inputConstraints(s, rules, includeEnums)
 	}
 	required := p.Required()
-	nullable := p.Nullable || in.Null == "omit" && !required
+	nullable := in.AllowsNull(dtofields.FieldPresence{Rules: p.Rules, Optional: p.Optional, HasDefault: p.HasDefault, Nullable: p.Nullable})
 	if in.Accept == "json" {
 		if nullable {
 			return object{}, nil
