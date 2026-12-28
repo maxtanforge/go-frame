@@ -1,5 +1,17 @@
 package @name@
-import("testing";"context";"net/http/httptest";"strings";"github.com/maxtanforge/go-frame/pagination";"github.com/maxtanforge/go-frame/http/endpoint")
+import (
+ "context"
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "testing"
+
+ auth "github.com/maxtanforge/go-frame/auth/http"
+ "github.com/maxtanforge/go-frame/auth/principal"
+ "github.com/maxtanforge/go-frame/http/endpoint"
+ "github.com/maxtanforge/go-frame/http/router"
+ "github.com/maxtanforge/go-frame/pagination"
+)
 type stub struct{Service}
 func(stub)List(_ context.Context,window pagination.Window)(pagination.Page[Item],error){
  return pagination.NewPage([]Item{{ID:"42",Name:"example"}},window,21)
@@ -11,6 +23,7 @@ func TestRoutes(t *testing.T){
  if err!=nil{t.Fatal(err)}
  if len(group.Routes)!=5{t.Fatal("expected five routes")}
  for _,r:=range group.Routes{if !r.RequireAuth||r.Contract==nil{t.Fatal(r.Path)}}
+ if _,err:=router.NewDeclared(nil,router.DeclaredOptions{Groups:[]router.Group{group}});err==nil{t.Fatal("expected authenticated router requirement")}
 }
 
 func TestList(t *testing.T){
@@ -18,11 +31,25 @@ func TestList(t *testing.T){
  if err:=Register(g,stub{});err!=nil{t.Fatal(err)}
  group,err:=g.Build()
  if err!=nil{t.Fatal(err)}
- for _,route:=range group.Routes{
- if route.Contract.OperationID!="@name@.list"{continue}
- for _,tc:=range []struct{query string;status int}{{"?current=2",200},{"?size=0",400}}{
+ api,err:=router.NewAuthenticated(nil,router.AuthenticatedOptions{
+ Router: router.Options{DisableHealthMount:true},
+ Groups: []router.Group{group},
+ Verifier: auth.VerifyFunc(func(_ context.Context,token string)(principal.Principal,error){
+ if token!="test"{return principal.Principal{},principal.ErrUnauthenticated}
+ return principal.Principal{ID:"42",Issuer:"test"},nil
+ }),
+ })
+ if err!=nil{t.Fatal(err)}
+ for _,route:=range api.Policies(){
+ if route.Contract==nil||route.Contract.OperationID!="@name@.list"{continue}
+ if route.Public {t.Fatal("list must require authentication")}
+ for _,tc:=range []struct{query,authorization string;status int}{
+ {"?current=2","",401},{"?current=2","Bearer invalid",401},{"?current=2","Bearer test",200},{"?size=0","Bearer test",400},
+ }{
  w:=httptest.NewRecorder()
- route.Handler.ServeHTTP(w,httptest.NewRequest("GET",route.Path+tc.query,nil))
+ req:=httptest.NewRequest(http.MethodGet,route.Path+tc.query,nil)
+ if tc.authorization!="" {req.Header.Set("Authorization",tc.authorization)}
+ api.ServeHTTP(w,req)
  if w.Code!=tc.status || w.Code==200 && (!strings.Contains(w.Body.String(),`"current":2`)|| !strings.Contains(w.Body.String(),`"id":"42"`)){t.Fatal(w.Code,w.Body.String())}
  }
  return
