@@ -74,6 +74,8 @@ go run ./cmd/frame module --dir ../shop --style domain --ent Product --read Name
 
 生成器保留所选字段的 `,string` 编码，忽略存储模型上的 `omitempty` 和 `omitzero`。例如 `Amount *int64` 声明 `json:"amount,string,omitempty"` 时，创建和 PATCH 接收 `{"amount":"9007199254740993"}`，拒绝未加引号的数字。响应以字符串返回数值，`"0"` 不会丢失。只有加入 `--clear` 的可空字段才允许 PATCH 用 `null` 清空。OpenAPI 按字符串和实际可空性描述该字段。见[生成模块验收](../../examples/database/ent/testdata/catalog/store_test.go)。
 
+生成的 PATCH 按主键调用 Ent 的 `UpdateOneID`，只回读主键。重复提交相同值仍成功，即使数据库报告零行变更。目标不存在时返回 404。启用 `--soft-delete` 时，已删除的记录也返回 404，允许读取归档记录的上下文不会放宽更新条件。
+
 生成的 `store/mapper_gen.go` 包含静态赋值，`store.Store` 实现读写与事务协作。`Store.WithTx` 传入事务内 Store 和同一个 Ent 客户端，其他仓储借用该客户端。回调结束后不能保留这两个对象。生成器只写入新目录。新增字段时先预览另一个模块，审查后合入所需差异。
 
 生成的路由要求认证。业务接入前仍需落实资源范围、数据访问授权、约束与脱敏。涉及多行或合并状态校验时，在业务事务中加入锁或版本条件。示例见 [SQLite 工程验收](../../examples/database/transactions/sqlitetest/scaffold_test.go)。
