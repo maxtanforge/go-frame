@@ -19,6 +19,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
@@ -218,7 +219,7 @@ func (g *Group) compile(m reflect.Value) (router.Route, error) {
 			if result != nil {
 				return nil, respond.Failure(ctx, "contract", errors.New("endpoint: unexpected result"))
 			}
-			if status == 204 && ctx.Err() == nil {
+			if status == http.StatusNoContent && errdetail.ContextError(ctx) == nil {
 				w.WriteHeader(status)
 			}
 			return nil, nil

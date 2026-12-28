@@ -8,9 +8,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/maxtanforge/go-frame/http/binding"
 	"github.com/maxtanforge/go-frame/http/endpoint"
+	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/optional"
@@ -47,6 +50,44 @@ func (c *controller) Update(_ context.Context, req *update) error {
 }
 func (c *controller) List(_ context.Context, req *list) ([]int, error) { return []int{req.Page}, nil }
 func (c *controller) Ignore()                                          {}
+
+type pendingDeadline struct {
+	context.Context
+	at time.Time
+}
+
+func (c pendingDeadline) Deadline() (time.Time, bool) { return c.at, true }
+
+func TestNoContentDeadlineBeforeTimerCallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := endpoint.NewGroup("/items").Intercept(func(next endpoint.Handler) endpoint.Handler {
+			return func(ctx context.Context, in any) (any, error) {
+				out, err := next(ctx, in)
+				time.Sleep(2 * time.Second)
+				return out, err
+			}
+		})
+		require.NoError(t, g.Bind(new(controller)))
+		group, err := g.Build()
+		require.NoError(t, err)
+		var event middleware.RequestEvent
+		r, err := router.NewDeclared(nil, router.DeclaredOptions{
+			Groups: []router.Group{group},
+			Router: router.Options{OnRequest: func(_ context.Context, e middleware.RequestEvent) { event = e }},
+		})
+		require.NoError(t, err)
+		ctx := pendingDeadline{Context: context.Background(), at: time.Now().Add(time.Second)}
+		req := httptest.NewRequestWithContext(ctx, http.MethodPatch, "/items/v1/12", strings.NewReader(`{"sort":0}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Trace-ID", "deadline-test")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		require.True(t, event.TimedOut)
+		require.Equal(t, http.StatusGatewayTimeout, rec.Code)
+		require.Equal(t, rec.Code, event.Status)
+	})
+}
+
 func TestTree(t *testing.T) {
 	c := new(controller)
 	wrap := func(name string) func(http.Handler) http.Handler {

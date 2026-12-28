@@ -22,6 +22,21 @@ type brokenBody struct {
 
 func (b *brokenBody) Read(p []byte) (int, error) { return b.read(p) }
 func (b *brokenBody) Close() error               { b.closed.Add(1); return nil }
+
+func TestFileHeadSkipsReadAndClosesBody(t *testing.T) {
+	b := &brokenBody{read: func([]byte) (int, error) {
+		t.Fatal("HEAD must not read the file")
+		return 0, io.ErrUnexpectedEOF
+	}}
+	rec := httptest.NewRecorder()
+	err := respond.WriteFile(rec, httptest.NewRequest(http.MethodHead, "/", nil), respond.File{Name: "data.txt", Body: b})
+	require.NoError(t, err)
+	require.Equal(t, int32(1), b.closed.Load())
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Header().Get("Content-Disposition"), "data.txt")
+	require.Empty(t, rec.Body.String())
+}
+
 func TestFileFailureBoundary(t *testing.T) {
 	for _, part := range []string{"", "sent"} {
 		b := &brokenBody{read: func(p []byte) (int, error) { return copy(p, part), io.ErrUnexpectedEOF }}

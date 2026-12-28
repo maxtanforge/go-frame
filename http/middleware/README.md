@@ -1,6 +1,6 @@
 # 访问日志与协作截止
 
-`http/middleware` 提供请求完成观测、协作式超时与并发准入,不提供速率配额、CORS 或压缩。组合入口通常
+`http/middleware` 提供请求完成观测、协作式超时、并发准入与单进程限流，不提供 CORS 或压缩。组合入口通常
 是 [router](../router/README.md) 与 `router.Options.Middleware`;本包也可独立装配。
 
 ```go
@@ -24,15 +24,15 @@ r.Group(func(g chi.Router) {
 - `MetricMethod` 是九个标准方法之一或 `_OTHER`;原始方法保留在 `Method` 与日志里,不进指标标签。
 - `Status == 0` 表示取消或中止前没有任何提交;hijacked 连接不算已提交。
 - `Canceled` 只反映请求 context 取消,单独的业务操作取消不算;`Aborted` 表示 panic 中止。
-- 完成日志按状态分级:5xx 或中止为 ERROR,其余为 INFO。纯客户端取消不是服务错误,访问日志
+- 请求超时、中止或返回 5xx 时，完成日志使用 ERROR 级别，其余使用 INFO。纯客户端取消不是服务错误,访问日志
   仍是唯一完成记录(见 [respond](../respond/README.md) 的取消语义)。
 
 标签纪律:指标标签只允许 `Route` 与 `MetricMethod`;禁止 trace_id、用户 ID、完整 URL 或原始
-自定义方法。访问日志不记录 query、body、认证头;日志字段由请求上下文 logger 承接。
+自定义方法。若调用方上下文和路由选取的 trace ID 不同，访问日志只写入最终选取的 ID，`OnRequest` 使用同一 ID 的请求日志对象。访问日志不记录 query、body、认证头;日志字段由请求上下文 logger 承接。
 
 `AccessOptions.RedactPath` 在分发前选择敏感请求。匹配时访问日志和 `OnRequest` 的 `Path` 使用路由模板，未匹配路由使用 `<unmatched>` 或已匹配的挂载模板。下游操作记录同时省略路径参数。查询和正文继续使用各自的采集规则。
 
-`RequestEvent.TimedOut` 标记处理器完成前发生的请求超时，已提交的状态码原样保留。
+`RequestEvent.TimedOut` 在处理器完成时检查请求截止时间，即使取消信号尚未送达也能标记超时。已提交的状态码原样保留。
 
 `QuietHealth` 静默 `/healthz`、`/readyz` 上正常完成并返回 2xx/3xx 的 GET 和 HEAD 访问日志。同路径的其他方法和已提交响应后取消或中止的探针照常记录，`OnRequest` 始终执行。
 挂载在子路由前缀下按路由相对路径匹配,不因挂载而失效。

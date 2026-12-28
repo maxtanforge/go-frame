@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/maxtanforge/go-frame/auth/principal"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/internal/requestmeta"
 	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
@@ -70,9 +71,10 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := requestmeta.Ensure(r.Context())
+			ctx, changed := requestmeta.EnsureState(r.Context())
 			if opts.RedactPath != nil && opts.RedactPath(r) {
 				ctx = requestmeta.WithRedactedPath(ctx)
+				changed = true
 			}
 			l := base
 			if id := trace.FromContext(ctx); id != "" {
@@ -80,16 +82,16 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 			}
 			if logger.FromContextOr(ctx, nil) != l {
 				ctx = logger.IntoContext(ctx, l)
+				changed = true
 			}
-			r = r.WithContext(ctx)
+			if changed {
+				r = r.WithContext(ctx)
+			}
 			start := time.Now()
 			path := requestmeta.Path(r)
 			rw := &accessWriter{ResponseWriter: w}
 			defer func() {
-				finished, finishErr := requestmeta.Finished(r.Context())
-				if finished.IsZero() {
-					finished = time.Now()
-				}
+				completion := requestmeta.Finish(r.Context(), time.Now())
 				failure := recover()
 				if failure != nil {
 					defer func() { panic(failure) }()
@@ -109,27 +111,35 @@ func AccessLog(base *slog.Logger, opts AccessOptions) func(http.Handler) http.Ha
 				}
 				status := rw.Status()
 				path = requestmeta.LogPath(r.Context(), path, route)
-				canceled := errors.Is(finishErr, context.Canceled)
-				timedOut := errors.Is(finishErr, context.DeadlineExceeded)
-				if status == 0 && finishErr == nil && failure == nil && !rw.Hijacked() {
+				canceled := errors.Is(completion.Err, context.Canceled)
+				timedOut := errors.Is(completion.Err, context.DeadlineExceeded)
+				if status == 0 && completion.Err == nil && failure == nil && !rw.Hijacked() {
 					status = http.StatusOK
 				}
-				event := RequestEvent{Method: r.Method, MetricMethod: MetricMethod(r.Method), Route: route, Path: path, Status: status, Bytes: rw.BytesWritten(), Duration: finished.Sub(start), Canceled: canceled, Aborted: failure != nil, TimedOut: timedOut}
+				event := RequestEvent{Method: r.Method, MetricMethod: MetricMethod(r.Method), Route: route, Path: path, Status: status, Bytes: rw.BytesWritten(), Duration: completion.At.Sub(start), Canceled: canceled, Aborted: failure != nil, TimedOut: timedOut}
 				op := requestmeta.Operation(r.Context())
 				event.OperationID, event.Module, event.Version = op.ID, op.Module, op.Version
 				completionCtx := r.Context()
-				id := requestmeta.TraceID(completionCtx)
+				id, bound := requestmeta.Trace(completionCtx, base)
+				// A parent context may carry a different trace. Emit only the
+				// selected request ID, either as a binding or an explicit attribute.
+				if id != "" {
+					l = base
+				}
 				actor, hasActor := requestmeta.Actor(completionCtx)
 				if opts.OnRequest != nil {
 					if id != "" {
-						l = base.With("trace_id", id)
+						l = bound
+						if l == nil {
+							l = base.With("trace_id", id)
+						}
 						completionCtx = logger.IntoContext(trace.IntoContext(completionCtx, id), l)
 					}
 					if hasActor {
 						completionCtx = principal.IntoContext(completionCtx, actor)
 					}
 				}
-				successful := status >= 200 && status < 400 && failure == nil && finishErr == nil && !rw.Hijacked()
+				successful := status >= 200 && status < 400 && failure == nil && completion.Err == nil && !rw.Hijacked()
 				threshold := opts.Policy.SlowThreshold
 				if op.SlowThreshold > 0 {
 					threshold = op.SlowThreshold
@@ -209,8 +219,9 @@ func Deadline(timeout time.Duration) func(http.Handler) http.Handler {
 			ctx, cancel := context.WithTimeout(r.Context(), timeout)
 			defer cancel()
 			defer func() {
-				if ctx.Err() != nil {
-					requestmeta.Finish(ctx, time.Now())
+				at := time.Now()
+				if errdetail.ContextErrorAt(ctx, at) != nil {
+					requestmeta.Finish(ctx, at)
 				}
 			}()
 			next.ServeHTTP(w, r.WithContext(ctx))

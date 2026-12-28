@@ -37,7 +37,8 @@ type incompleteFile struct{ cause error }
 func (e *incompleteFile) Error() string { return e.cause.Error() }
 func (e *incompleteFile) Unwrap() error { return e.cause }
 
-// WriteFile consumes and closes f. Errors after commitment never append JSON.
+// WriteFile consumes and closes f. HEAD validates metadata and closes without reading.
+// Errors after commitment never append JSON.
 func WriteFile(w http.ResponseWriter, r *http.Request, f File) error {
 	return writeFile(w, r, f, nil)
 }
@@ -79,7 +80,7 @@ func writeFile(w http.ResponseWriter, r *http.Request, f File, generate func(con
 	if disposition == "" {
 		return errors.New("respond: invalid file name")
 	}
-	if err = r.Context().Err(); err != nil {
+	if err = requestContextError(r.Context()); err != nil {
 		return err
 	}
 	commit := func() {
@@ -88,18 +89,18 @@ func writeFile(w http.ResponseWriter, r *http.Request, f File, generate func(con
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(http.StatusOK)
 	}
+	if r.Method == http.MethodHead {
+		commit()
+		return nil
+	}
 	if generate != nil {
-		if r.Method == http.MethodHead {
-			commit()
-			return nil
-		}
 		dst := &downloadWriter{ctx: r.Context(), out: w, commit: commit}
 		err = generate(r.Context(), dst)
 		if dst.err != nil && !errors.Is(err, dst.err) {
 			err = errors.Join(err, dst.err)
 		}
 		if err == nil {
-			err = r.Context().Err()
+			err = requestContextError(r.Context())
 		}
 		if err != nil {
 			if dst.started {
@@ -126,13 +127,10 @@ func writeFile(w http.ResponseWriter, r *http.Request, f File, generate func(con
 	if n == 0 && err != io.EOF { //nolint:errorlint // Only an exact EOF denotes a clean end of stream.
 		return err
 	}
-	if e := r.Context().Err(); e != nil {
+	if e := requestContextError(r.Context()); e != nil {
 		return e
 	}
 	commit()
-	if r.Method == http.MethodHead {
-		return nil
-	}
 	defer func() {
 		if err != nil {
 			err = &incompleteFile{cause: err}
@@ -156,7 +154,7 @@ func writeFile(w http.ResponseWriter, r *http.Request, f File, generate func(con
 	_, err = io.CopyBuffer(w, f.Body, buf)
 	// Close triggered by cancellation can cause a blocked Read to return EOF.
 	if err == nil && !stop() {
-		return r.Context().Err()
+		return requestContextError(r.Context())
 	}
 	return err
 }
@@ -172,7 +170,7 @@ type downloadWriter struct {
 
 func (w *downloadWriter) Write(p []byte) (int, error) {
 	if w.err == nil {
-		w.err = w.ctx.Err()
+		w.err = requestContextError(w.ctx)
 	}
 	if w.err != nil || len(p) == 0 {
 		return 0, w.err

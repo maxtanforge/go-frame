@@ -175,12 +175,12 @@ type state struct {
 	bodyPresent              bool
 }
 
-func ensure(ctx context.Context) (context.Context, *state) {
+func ensure(ctx context.Context) (context.Context, *state, bool) {
 	if s, ok := ctx.Value(contextKey{}).(*state); ok {
-		return ctx, s
+		return ctx, s, false
 	}
 	s := &state{}
-	return context.WithValue(ctx, contextKey{}, s), s
+	return context.WithValue(ctx, contextKey{}, s), s, true
 }
 
 // With supplies route metadata to the surrounding recorder. It does not create
@@ -194,7 +194,7 @@ func With(m Metadata) func(http.Handler) http.Handler {
 				respond.WriteError(w, r, validationErr)
 				return
 			}
-			ctx, s := ensure(r.Context())
+			ctx, s, created := ensure(r.Context())
 			s.mu.Lock()
 			if m.Action != "" {
 				s.metadata.Action = m.Action
@@ -214,7 +214,10 @@ func With(m Metadata) func(http.Handler) http.Handler {
 			s.metadata.Request = mergeRequest(s.metadata.Request, m.Request)
 			captureRequest(r, s)
 			s.mu.Unlock()
-			next.ServeHTTP(w, r.WithContext(ctx))
+			if created {
+				r = r.WithContext(ctx)
+			}
+			next.ServeHTTP(w, r)
 		})
 	}
 }
@@ -262,7 +265,7 @@ func SetFields(ctx context.Context, fields map[string]any) error {
 // and cancellations keep their distinct outcomes.
 func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, s := ensure(requestmeta.Ensure(r.Context()))
+		ctx, s, _ := ensure(requestmeta.Ensure(r.Context()))
 		s.mu.Lock()
 		if s.active {
 			s.mu.Unlock()
@@ -278,9 +281,7 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 		start := time.Now()
 		path := requestmeta.Path(r)
 		defer func() {
-			finished := time.Now()
-			requestmeta.Finish(ctx, finished)
-			finished, finishErr := requestmeta.Finished(ctx)
+			completion := requestmeta.Finish(ctx, time.Now())
 			failure := recover()
 			if failure != nil {
 				defer func() { panic(failure) }()
@@ -311,11 +312,12 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 			}
 			e.Request = request
 			route := "<unmatched>"
-			if rc := chi.RouteContext(ctx); rc != nil && rc.RoutePattern() != "" {
-				route = rc.RoutePattern()
-			}
 			if m.Route != "" {
 				route = m.Route
+			} else if rc := chi.RouteContext(ctx); rc != nil {
+				if pattern := rc.RoutePattern(); pattern != "" {
+					route = pattern
+				}
 			}
 			e.Method = r.Method
 			if !operation.TextValid(e.Method, 32) {
@@ -336,7 +338,7 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 			e.Description = m.Description
 			e.TraceID = trace.FromContext(ctx)
 			e.Timestamp = start.UTC().UnixMilli()
-			e.DurationMS = float64(finished.Sub(start)) / float64(time.Millisecond)
+			e.DurationMS = float64(completion.At.Sub(start)) / float64(time.Millisecond)
 			e.Status = rw.Status()
 			e.Outcome = operation.Completed
 			switch {
@@ -344,9 +346,9 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 				e.Outcome = operation.Aborted
 			case rw.Hijacked():
 				e.Outcome = operation.Hijacked
-			case errors.Is(finishErr, context.Canceled):
+			case errors.Is(completion.Err, context.Canceled):
 				e.Outcome = operation.Canceled
-			case errors.Is(finishErr, context.DeadlineExceeded):
+			case errors.Is(completion.Err, context.DeadlineExceeded):
 				e.Outcome = operation.Failed
 			case e.Status == 401 || e.Status == 403:
 				e.Outcome = operation.Denied

@@ -4,26 +4,29 @@ package requestmeta
 
 import (
 	"context"
-	"github.com/maxtanforge/go-frame/auth/principal"
+	"log/slog"
 	"maps"
 	"sync"
 	"time"
+
+	"github.com/maxtanforge/go-frame/auth/principal"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 )
 
 type key struct{}
 type State struct {
-	mu             sync.Mutex
-	traceID        string
-	actor          principal.Principal
-	set            bool
-	quietProbe     bool
-	finished       time.Time
-	finishErr      error
-	route          string
-	routeDepth     int
-	operation      OperationInfo
-	params         map[string]string
-	paramsTooLarge bool
+	mu                     sync.Mutex
+	traceID                string
+	traceBase, traceLogger *slog.Logger
+	actor                  principal.Principal
+	set                    bool
+	quietProbe             bool
+	completion             Completion
+	route                  string
+	routeDepth             int
+	operation              OperationInfo
+	params                 map[string]string
+	paramsTooLarge         bool
 }
 
 // PublishTraceID makes the router's selected ID available to its outer completion observer.
@@ -32,16 +35,35 @@ func PublishTraceID(ctx context.Context, id string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.traceID = id
+		s.traceBase, s.traceLogger = nil, nil
 	}
 }
 
-func TraceID(ctx context.Context) string {
+// PublishTraceLogger shares only the trace-bound logger, before authentication
+// adds actor fields. The observer may have a different base logger.
+func PublishTraceLogger(ctx context.Context, base, bound *slog.Logger) {
 	if s, ok := ctx.Value(key{}).(*State); ok {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.traceID
+		s.traceBase, s.traceLogger = base, bound
 	}
-	return ""
+}
+
+func Trace(ctx context.Context, base *slog.Logger) (string, *slog.Logger) {
+	if s, ok := ctx.Value(key{}).(*State); ok {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if base == s.traceBase {
+			return s.traceID, s.traceLogger
+		}
+		return s.traceID, nil
+	}
+	return "", nil
+}
+
+func TraceID(ctx context.Context) string {
+	id, _ := Trace(ctx, nil)
+	return id
 }
 
 // PublishRoute records the route a gate matched before chi dispatch, so
@@ -114,36 +136,41 @@ func Params(ctx context.Context) (map[string]string, bool) {
 	return nil, false
 }
 
-// Finish records the first handler completion before observation/serialization.
-func Finish(ctx context.Context, at time.Time) {
-	if s, ok := ctx.Value(key{}).(*State); ok {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.finished.IsZero() {
-			s.finished = at
-			s.finishErr = ctx.Err()
-		}
-	}
+// Completion is the timestamp and request error observed at handler return.
+type Completion struct {
+	At  time.Time
+	Err error
 }
 
-// Finished supplies the completion shared by operation and access observations.
-func Finished(ctx context.Context) (time.Time, error) {
-	if s, ok := ctx.Value(key{}).(*State); ok {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if !s.finished.IsZero() {
-			return s.finished, s.finishErr
-		}
+// Finish records and returns the first handler completion. Access and
+// operation observers share both its timestamp and cancellation outcome.
+func Finish(ctx context.Context, at time.Time) Completion {
+	s, ok := ctx.Value(key{}).(*State)
+	if !ok {
+		return Completion{At: at, Err: errdetail.ContextErrorAt(ctx, at)}
 	}
-	return time.Time{}, ctx.Err()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.completion.At.IsZero() {
+		s.completion = Completion{At: at, Err: errdetail.ContextErrorAt(ctx, at)}
+	}
+	return s.completion
 }
 
 func Ensure(ctx context.Context) context.Context {
-	if _, ok := ctx.Value(key{}).(*State); ok {
-		return ctx
-	}
-	return context.WithValue(ctx, key{}, &State{})
+	ctx, _ = EnsureState(ctx)
+	return ctx
 }
+
+// EnsureState reports whether a new context was created. Callers can avoid
+// copying the HTTP request when an outer layer already installed the state.
+func EnsureState(ctx context.Context) (context.Context, bool) {
+	if _, ok := ctx.Value(key{}).(*State); ok {
+		return ctx, false
+	}
+	return context.WithValue(ctx, key{}, &State{}), true
+}
+
 func Publish(ctx context.Context, p principal.Principal) bool {
 	s, ok := ctx.Value(key{}).(*State)
 	if !ok || p.Validate() != nil {

@@ -38,11 +38,22 @@ func Only(err, sentinel error) bool {
 
 // ContextError includes a deadline whose timer callback has not run yet.
 func ContextError(ctx context.Context) error {
+	return ContextErrorAt(ctx, time.Time{})
+}
+
+// ContextErrorAt compares the deadline with the observed completion time.
+// A zero value checks the current time only when a deadline is set.
+func ContextErrorAt(ctx context.Context, at time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
-		return context.DeadlineExceeded
+	if d, ok := ctx.Deadline(); ok {
+		if at.IsZero() {
+			at = time.Now()
+		}
+		if !at.Before(d) {
+			return context.DeadlineExceeded
+		}
 	}
 	return nil
 }

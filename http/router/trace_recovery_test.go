@@ -14,6 +14,7 @@ import (
 	"github.com/maxtanforge/go-frame/http/middleware"
 	"github.com/maxtanforge/go-frame/http/respond"
 	"github.com/maxtanforge/go-frame/http/router"
+	"github.com/maxtanforge/go-frame/telemetry/logger"
 	"github.com/maxtanforge/go-frame/telemetry/trace"
 	"github.com/stretchr/testify/require"
 )
@@ -128,6 +129,43 @@ func TestTraceFailureCompletesWithinRequestBoundary(t *testing.T) {
 	require.True(t, probe.bounded)
 	require.Len(t, events, 1)
 	require.Equal(t, w.Code, events[0].Status)
+}
+
+func TestAccessLogUsesOnlySelectedTraceID(t *testing.T) {
+	var logs bytes.Buffer
+	r := router.New(slog.New(slog.NewJSONHandler(&logs, nil)), router.Options{})
+	r.Get("/ok", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	ctx := trace.IntoContext(t.Context(), "parent-id")
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/ok", nil)
+	req.Header.Set(trace.HeaderTraceID, "request-id")
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	require.Equal(t, 1, strings.Count(logs.String(), `"trace_id":`), logs.String())
+	require.Contains(t, logs.String(), `"trace_id":"request-id"`)
+	require.NotContains(t, logs.String(), "parent-id")
+}
+
+func TestCompletionReusesRequestLogger(t *testing.T) {
+	var logs bytes.Buffer
+	var requestLogger, observerLogger *slog.Logger
+	r := router.New(slog.New(slog.NewJSONHandler(&logs, nil)), router.Options{
+		OnRequest: func(ctx context.Context, _ middleware.RequestEvent) {
+			observerLogger = logger.FromContext(ctx)
+			observerLogger.InfoContext(ctx, "observed")
+		},
+	})
+	r.Get("/ok", func(w http.ResponseWriter, r *http.Request) {
+		requestLogger = logger.FromContext(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	})
+	for _, id := range []string{"first", "second"} {
+		logs.Reset()
+		req := httptest.NewRequest(http.MethodGet, "/ok", nil)
+		req.Header.Set(trace.HeaderTraceID, id)
+		r.ServeHTTP(httptest.NewRecorder(), req)
+		require.NotNil(t, requestLogger)
+		require.Same(t, requestLogger, observerLogger)
+		require.Equal(t, 2, strings.Count(logs.String(), `"trace_id":"`+id+`"`))
+	}
 }
 
 func TestSuccessfulCompletionUsesSelectedTraceID(t *testing.T) {

@@ -2,6 +2,7 @@ package respond
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,6 +33,35 @@ func TestElapsedDeadlineBeforeCancellationPublished(t *testing.T) {
 		Adapter(handler)(rec, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
 		require.Equal(t, http.StatusGatewayTimeout, rec.Code)
 		require.NotContains(t, rec.Body.String(), "late-")
+	}
+}
+
+func TestDownloadDeadlineBeforeCommit(t *testing.T) {
+	for _, mode := range []string{"reader", "generated", "empty"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := unpublishedDeadline{Context: context.Background(), at: time.Now().Add(time.Second)}
+				rec := httptest.NewRecorder()
+				Adapter(func(w http.ResponseWriter, r *http.Request) (any, error) {
+					if mode == "reader" {
+						time.Sleep(2 * time.Second)
+						return nil, WriteFile(w, r, File{Name: "data", Body: http.NoBody})
+					}
+					f := GeneratedFile{Name: "data", Write: func(_ context.Context, dst io.Writer) error {
+						time.Sleep(2 * time.Second)
+						if mode == "empty" {
+							return nil
+						}
+						_, err := io.WriteString(dst, "too late")
+						return err
+					}}
+					return nil, f.Send(w, r)
+				})(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil))
+				require.Equal(t, http.StatusGatewayTimeout, rec.Code)
+				require.Empty(t, rec.Header().Get("Content-Disposition"))
+				require.NotContains(t, rec.Body.String(), "too late")
+			})
+		})
 	}
 }
 

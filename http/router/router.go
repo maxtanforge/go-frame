@@ -68,7 +68,8 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 	r.Use(func(next http.Handler) http.Handler {
 		recovered := respond.Recoverer(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(req.Context(), lg)))
+			ctx := requestmeta.Ensure(req.Context())
+			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(ctx, lg)))
 		})
 	})
 	writeTraceError := func(w http.ResponseWriter, req *http.Request, err error) {
@@ -94,7 +95,11 @@ func New(lg *slog.Logger, opts Options) chi.Router {
 			id := trace.FromContext(ctx)
 			requestmeta.PublishTraceID(ctx, id)
 			handler := lg.Handler().WithAttrs([]slog.Attr{slog.String("trace_id", id)})
-			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(ctx, slog.New(handler))))
+			bound := slog.New(handler)
+			if opts.OnRequest != nil {
+				requestmeta.PublishTraceLogger(ctx, lg, bound)
+			}
+			recovered.ServeHTTP(w, req.WithContext(logger.IntoContext(ctx, bound)))
 		})
 	})
 	for _, m := range opts.Middleware {
