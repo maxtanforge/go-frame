@@ -13,8 +13,8 @@
 | 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、快照与独立的变更路径副本；按声明约束省略值，保持部署模型独立 |
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配所有权，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
-| HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配；响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
-| 公开接口文档 | http/openapi | 只读取已编译的路由快照，按输入转换策略描述字符串长度，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
+| HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配，httperror 在启动时校验业务哨兵与公开响应；响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
+| 公开接口文档 | http/openapi | 读取已编译的路由快照与显式选择的 httperror 映射，按输入转换策略描述字符串长度，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
 | DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
 | 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 和 Ent 共享事务收尾逻辑，SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
@@ -67,10 +67,10 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 身份与单资源授权 | `auth.Bearer`、`auth.ResolveIdentity`、`WithIdentity`、`Identity[T]`、`AccessFunc` | 一次验证，独立资源策略不产生用户身份 |
 | DTO 与错误 | `request.PrepareType`、`Group.RejectUnknown`、`request.Options.WithDefaults`、`request.Options.RejectUnknown`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明。严格解码先报告具体字段错误，再报告未知键。业务映射错误，框架负责输出和错误观察。HEAD 只校验下载元数据并释放文件流 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |
-| 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
+| 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`httperror.NewMapper`、`Mapper.MapError/Rules`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
 | 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs`、`tags.Options.WithDefaults` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。带校验方法的子对象和 `optional.Field[T]` 使用具名字段。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
 | 部分更新字段 | `optional.Field[T]`、`Field.ValueOr`、嵌入字段的 `present` | 未传、null、具体值分离；业务决定可写列与可空规则 |
-| 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
+| 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/BusinessErrors/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
 | 分页与公开目录 | `endpoint.Group.Pagination`、`request.Schema.Pagination`、`router.Declared.Describe`、`Authenticated.Describe` | 请求与目录共享策略。公开描述按操作 ID 选择，内部快照保留规则与类型 |
 | 同端口分流 | `site.New`、`MatchesPath` | API、探针、站点分别交给原处理器，保留错误方法语义 |
 
@@ -201,7 +201,7 @@ request.Prepared、tags.Prepared 和 binding handler 在启动时准备并复用
 | 无总数分页 | current、size、has_more、records，使用独立 Slice |
 | 字段错误 | 内部保留完整 Issues，HTTP 只输出首条公开消息和 null data |
 | 预算与 schema | 原始 ErrLimit 和 binding 标签校验工作量超限返回安全 400；JSON 结构或正文超限返回 413；静态/运行时 ErrSchema 属内部错误 |
-| 业务错误 | httperror.Error 显式分离公开消息与内部 cause；MapError 只映射业务回调，nil 映射不吞错，未知内部原因不公开 |
+| 业务错误 | httperror.Error 显式分离公开消息与内部 cause，Mapper 按声明顺序匹配并保留完整原始错误，OpenAPI 按操作列出公开码和消息；MapError 只映射业务回调，nil 映射不吞错，未知内部原因不公开 |
 | 子操作超时 | 保留显式 HTTP 错误，否则内部 500；自定义校验的子取消/超时不公开 joined 内部诊断 |
 | 请求取消/超时 | 请求自身取消不追加写出；请求自身超时在未提交时为 504，已提交不追加包络 |
 | 特殊输出 | XML、文件和流式输出使用专用入口，不强制 JSON 信封 |

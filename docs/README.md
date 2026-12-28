@@ -71,7 +71,7 @@
 
 ## 交付与验证边界
 
-框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。用 [portal](../examples/applications/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
+框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。[报表写入示例](../examples/http/validation/api.go)展示响应与文档如何共享业务错误码，文档不会自动枚举或注册业务错误。用 [portal](../examples/applications/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
 
 | 想确认什么 | 验收入口 |
 |---|---|

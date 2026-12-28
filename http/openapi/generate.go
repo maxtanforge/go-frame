@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/maxtanforge/go-frame/http/router"
 	"github.com/maxtanforge/go-frame/internal/dtofields"
 	"github.com/maxtanforge/go-frame/internal/isnil"
@@ -31,6 +32,9 @@ type Options struct {
 	APIKeyHeader string
 	// ErrorEnvelope documents respond.WriteError as the default failure body.
 	ErrorEnvelope bool
+	// BusinessErrors publishes selected mappings per operation under
+	// x-business-errors. Requires ErrorEnvelope and a non-HEAD operation.
+	BusinessErrors map[string]*httperror.Mapper
 	// IncludeEnums publishes simple oneof choices from selected DTO fields.
 	IncludeEnums bool
 	// StrictResponses rejects selected JSON responses with unspecified
@@ -97,6 +101,14 @@ func Generate(api Catalog, o Options) ([]byte, error) {
 			return nil, errors.New("openapi: invalid file media type or selection")
 		}
 	}
+	business := make(map[string][]httperror.Rule, len(o.BusinessErrors))
+	for id, mapper := range o.BusinessErrors {
+		rules := mapper.Rules()
+		if !o.ErrorEnvelope || len(rules) == 0 || !slices.Contains(o.OperationIDs, id) {
+			return nil, errors.New("openapi: business errors require a selected operation, rules and error envelope")
+		}
+		business[id] = rules
+	}
 	dynamic := map[string]bool{}
 	for _, id := range o.AllowDynamicResponses {
 		if !o.StrictResponses || dynamic[id] || !slices.Contains(o.OperationIDs, id) {
@@ -132,6 +144,9 @@ func Generate(api Catalog, o Options) ([]byte, error) {
 			components["securitySchemes"] = schemes
 			op["security"] = security
 		}
+		if method == "head" && len(business[d.OperationID]) > 0 {
+			return nil, fmt.Errorf("openapi: HEAD operation %s cannot return business error bodies", d.OperationID)
+		}
 		if o.ErrorEnvelope && method != "head" {
 			if components["schemas"] == nil {
 				components["schemas"] = object{"Error": envelope(scalar("null"), object{"type": "boolean", "const": false})}
@@ -148,6 +163,7 @@ func Generate(api Catalog, o Options) ([]byte, error) {
 			for _, status := range statuses {
 				responses[strconv.Itoa(status)] = object{"description": http.StatusText(status), "content": content}
 			}
+			addBusinessErrors(responses, content, business[d.OperationID])
 		}
 		if o.StrictResponses && builder.reason != "" && !dynamic[d.OperationID] {
 			incomplete = append(incomplete, fmt.Errorf("openapi: %s %s %s: %s", d.OperationID, d.Method, d.Path, builder.reason))
@@ -174,6 +190,25 @@ func Generate(api Catalog, o Options) ([]byte, error) {
 		document["components"] = components
 	}
 	return json.Marshal(document)
+}
+
+func addBusinessErrors(responses, content object, rules []httperror.Rule) {
+	if len(rules) == 0 {
+		return
+	}
+	byStatus := make(map[int][]object)
+	for _, r := range rules {
+		byStatus[r.Status] = append(byStatus[r.Status], object{"code": r.Code, "message": r.Message})
+	}
+	for status, codes := range byStatus {
+		description := http.StatusText(status)
+		if description == "" {
+			description = "Request failed"
+		}
+		responses[strconv.Itoa(status)] = object{
+			"description": description, "content": content, "x-business-errors": codes,
+		}
+	}
 }
 
 var placeholder = regexp.MustCompile(`\{[A-Za-z_][A-Za-z0-9_-]*\}`)

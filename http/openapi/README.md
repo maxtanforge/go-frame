@@ -76,3 +76,7 @@ mux.Handle("GET /openapi.json", doc)
 使用 `json:",string"` 时只描述传输类型，解码后的数值范围不转换为字符串长度。`dive,present` 和 `dive,required` 会从指针元素的允许类型中排除 `null`。显式设置 `Options.IncludeEnums` 后才导出简单 oneof 候选值，带引号或条件规则不展开，请先确认这些候选值适合公开。
 
 `ErrorEnvelope` 为非 HEAD 操作补充 400、500 和 default 响应，有请求体时增加 413、415，受保护操作增加 401、403。框架不会推断业务错误码。
+
+`Options.BusinessErrors` 通过操作 ID 指定 [httperror.Mapper](../httperror/README.md)。开启 `ErrorEnvelope` 后，每个涉及的状态码复用统一错误模型，`x-business-errors` 按声明顺序列出该状态的公开 `code` 和 `message`。相同状态的框架错误仍可能返回其他错误码。未选择的操作、HEAD、空映射器或未启用统一错误响应都会使生成失败。
+
+文档声明不会安装运行时映射。仅为确实可能返回这些错误的操作指定映射器。见[报表示例](../../examples/http/validation/api.go)及其[请求和文档一致性测试](../../examples/http/validation/api_test.go)。

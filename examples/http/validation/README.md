@@ -1,5 +1,7 @@
 # 新增、编辑与日期校验
 
+[NewWriteAPI](api.go) 用同一份规则配置响应和 OpenAPI。创建或重命名时，服务返回 `ErrNameTaken`，客户端收到 HTTP 409 和业务码 40901。[请求测试](api_test.go)逐个接口核对文档，还覆盖缺失字段与未知内部错误。
+
 [示例代码](dto.go)展示如何用同一组可写字段表达新增、编辑、默认值和空值语义。`ReportFields` 只声明字段和标签，`EditReq.Validate` 负责判断是否至少修改一项。需要独立校验的子对象使用具名字段。
 
 [路由组](router.go)通过 `WriteRoutes` 注册新增和编辑，通过 `PeriodRoute` 绑定日期范围。测试直接构造请求，无需数据库。
