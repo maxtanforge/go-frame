@@ -41,7 +41,7 @@ func Register(r chi.Router, s Service) error {
 			if err != nil {
 				return nil, err
 			}
-			out, err := pagination.Map(page, func(p *ent.Product) (productResponse, error) { return response(p), nil })
+			out, err := pagination.MapValues(page, response)
 			return &out, err
 		}, inputOptions)),
 		router.Route{Method: "GET", Path: "/products/{id}"}.Bind(binding.Path(func(ctx context.Context, in *detailInput) (*productResponse, error) {

@@ -36,3 +36,9 @@ func MapSlice[A, B any](s Slice[A], convert func(A) (B, error)) (Slice[B], error
 	}
 	return Slice[B]{Current: s.Current, Size: s.Size, HasMore: s.HasMore, Records: rows}, nil
 }
+
+// MapSliceValues is MapSlice for a converter that always returns a value.
+// A nil converter returns ErrNilMapper.
+func MapSliceValues[A, B any](s Slice[A], convert func(A) B) (Slice[B], error) {
+	return MapSlice(s, valueMapper(convert))
+}

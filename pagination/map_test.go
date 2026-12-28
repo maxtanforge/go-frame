@@ -37,3 +37,33 @@ func TestMapPage(t *testing.T) {
 	require.Zero(t, got)
 	require.Equal(t, 2, calls)
 }
+
+func TestMapValues(t *testing.T) {
+	page := pagination.Page[int]{Current: 2, Size: 2, Total: 7, Pages: 4, Records: []int{3, 4}}
+	got, err := pagination.MapValues(page, strconv.Itoa)
+	require.NoError(t, err)
+	require.Equal(t, pagination.Page[string]{Current: 2, Size: 2, Total: 7, Pages: 4, Records: []string{"3", "4"}}, got)
+	page.Records = nil
+	got, err = pagination.MapValues(page, strconv.Itoa)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, got.Records)
+	require.EqualValues(t, 7, got.Total)
+	got, err = pagination.MapValues[int, string](page, nil)
+	require.ErrorIs(t, err, pagination.ErrNilMapper)
+	require.Zero(t, got)
+}
+
+func TestMapSliceValues(t *testing.T) {
+	input := pagination.Slice[int]{Current: 3, Size: 2, HasMore: true, Records: []int{5, 6}}
+	got, err := pagination.MapSliceValues(input, func(v int) int { return v * 2 })
+	require.NoError(t, err)
+	require.Equal(t, pagination.Slice[int]{Current: 3, Size: 2, HasMore: true, Records: []int{10, 12}}, got)
+	got.Records[0] = 0
+	require.Equal(t, 5, input.Records[0])
+	got, err = pagination.MapSliceValues[int, int](input, nil)
+	require.ErrorIs(t, err, pagination.ErrNilMapper)
+	require.Zero(t, got)
+	empty, err := pagination.MapSliceValues(pagination.Slice[int]{}, strconv.Itoa)
+	require.NoError(t, err)
+	require.Equal(t, []string{}, empty.Records)
+}

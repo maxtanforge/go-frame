@@ -23,7 +23,7 @@ func Register(r chi.Router, s Service, actor audit.Actor) {
 		if err != nil {
 			return nil, listHTTPError(err)
 		}
-		return pagination.MapSlice(result, func(row Record) (recordResponse, error) { return toRecordResponse(row), nil })
+		return pagination.MapSliceValues(result, toRecordResponse)
 	}))
 	r.Post("/records", respond.Adapter(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		input, err := request.DecodeJSON[struct {

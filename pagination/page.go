@@ -44,6 +44,19 @@ func Map[A, B any](page Page[A], convert func(A) (B, error)) (Page[B], error) {
 	return Page[B]{Current: page.Current, Size: page.Size, Total: page.Total, Pages: page.Pages, Records: rows}, nil
 }
 
+// MapValues is Map for a converter that always returns a value.
+// A nil converter still returns ErrNilMapper, even for an empty page.
+func MapValues[A, B any](page Page[A], convert func(A) B) (Page[B], error) {
+	return Map(page, valueMapper(convert))
+}
+
+func valueMapper[A, B any](convert func(A) B) func(A) (B, error) {
+	if convert == nil {
+		return nil
+	}
+	return func(v A) (B, error) { return convert(v), nil }
+}
+
 func mapRecords[A, B any](records []A, convert func(A) (B, error)) ([]B, error) {
 	if convert == nil {
 		return nil, ErrNilMapper
