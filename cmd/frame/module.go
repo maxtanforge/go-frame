@@ -54,6 +54,9 @@ func generateModuleTo(args []string, out io.Writer) (err error) {
 	if manifest.Module == nil {
 		return errors.New("go.mod has no module")
 	}
+	if err := validateImportPrefix(manifest.Module.Mod.Path + "/internal/" + name); err != nil {
+		return err
+	}
 	target := filepath.Join("internal", name)
 	var files []moduleFile
 	parts := []string{"router", "handler", "dto", "vo", "router_test", "entity", "service"}

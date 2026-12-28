@@ -2,11 +2,39 @@ package main
 
 import (
 	"bytes"
-	"github.com/stretchr/testify/require"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
+
+func TestScaffoldsRejectVendoredImportsBeforeWriting(t *testing.T) {
+	template := filepath.Join("..", "..", "templates", "service")
+	for _, path := range []string{"vendor", "example.org/vendor/shop", "example.org/team/vendor"} {
+		t.Run(path, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, preview := range []string{"--dry-run", "--dry-run=false"} {
+				args := []string{preview, "--dir", dir, "--template", template, "--module", path, "shop"}
+				require.Error(t, generateProject(args, io.Discard))
+				require.NoDirExists(t, filepath.Join(dir, "shop"))
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+path+"\n"), 0644))
+			require.Error(t, generateModuleTo([]string{"--dir", dir, "orders"}, io.Discard))
+			require.NoDirExists(t, filepath.Join(dir, "internal"))
+		})
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.org/vendors\n"), 0644))
+	for _, style := range []string{"simple", "domain"} {
+		for _, preview := range []string{"--dry-run", "--dry-run=false"} {
+			require.Error(t, generateModuleTo([]string{preview, "--dir", dir, "--style", style, "vendor"}, io.Discard))
+			require.NoDirExists(t, filepath.Join(dir, "internal"))
+		}
+	}
+	require.NoError(t, generateModuleTo([]string{"--dir", dir, "vendors"}, io.Discard))
+}
 
 func TestNewService(t *testing.T) {
 	dir := t.TempDir()

@@ -20,7 +20,9 @@ go run ./cmd/frame check --dir ../shop
 
 两种风格都生成需要认证的新增、详情、编辑、删除和列表接口，以及路由测试。默认 `simple` 使用 `model.Entity`。选择 `domain` 时，实体、写入命令、仓储接口、业务校验和用例测试放在 `domain/`，HTTP 错误映射留在模块入口。选择依据见[建模规范](../../docs/modeling.md)。
 
-生成器只在已有 Go 工程的 `internal/<模块名>` 里创建代码。模块名以小写字母开头，最长 48 个小写字母或数字。业务方实现存储和授权，按[服务模板](../../templates/service/README.md)显式注入 Service、调用 Register，再将构建的组交给 `router.NewAuthenticated`。生成器不修改业务入口、数据库或 go.mod。
+生成器只在已有 Go 工程的 `internal/<模块名>` 里创建代码。模块名以小写字母开头，最长 48 个小写字母或数字。Go 对 `vendor` 子包有特殊的导入规则，服务模块路径和业务模块名都不能包含名为 `vendor` 的完整路径段。预览和写入执行相同的检查，`vendors` 等名称可正常使用。
+
+业务方实现存储和授权，按[服务模板](../../templates/service/README.md)显式注入 Service、调用 Register，再将构建的组交给 `router.NewAuthenticated`。生成器不修改业务入口、数据库或 go.mod。
 
 ## 开发进程管理
 

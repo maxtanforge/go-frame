@@ -32,6 +32,18 @@ var serviceFiles = []string{
 	"internal/greeting/model/dto.go", "internal/greeting/model/vo.go",
 }
 
+// Generated imports always append a subpackage. Go strips vendor prefixes
+// when resolving such imports, even for a module path ending in vendor.
+func validateImportPrefix(prefix string) error {
+	if err := module.CheckImportPath(prefix); err != nil {
+		return err
+	}
+	if strings.Contains("/"+prefix+"/", "/vendor/") {
+		return errors.New("generated import paths cannot contain a vendor directory")
+	}
+	return nil
+}
+
 func generateProject(args []string, out io.Writer) (err error) {
 	flags := flag.NewFlagSet("new", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -52,7 +64,7 @@ func generateProject(args []string, out io.Writer) (err error) {
 	if *path == "" {
 		*path = name
 	}
-	if err := module.CheckImportPath(*path); err != nil {
+	if err := validateImportPrefix(*path); err != nil {
 		return err
 	}
 	if *path == frameworkPath {
