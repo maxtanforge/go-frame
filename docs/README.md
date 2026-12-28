@@ -21,9 +21,9 @@
 | 本地开发和验收 | [开发与独立消费](development.md) · [验证命令](verification.md) · [实库与部署演练](integration-testing.md) |
 | 部署或发版 | [运行约束](operations.md) · [版本发布](releases.md) · [更新日志](../CHANGELOG.md) |
 
-## v0.4.0 升级预览
+## v0.4.0 升级清单
 
-本节面向从 `v0.3.3` 升级的服务，描述尚未发布的开发分支。发布前按[本地联调](../templates/service/README.md#本地联调)接入，使用 `go list -m github.com/maxtanforge/go-frame` 确认替换路径。正式安装仍以 [VERSION](../VERSION) 和[标签下载验收](releases.md)为准。
+从 `v0.3.3` 升级时，在业务模块执行 `go get github.com/maxtanforge/go-frame@v0.4.0`、`go mod tidy` 和 `go test ./...`。使用 `go list -m github.com/maxtanforge/go-frame` 确认解析到目标版本，并核对下列行为变化。
 
 ### 先核对已有行为
 
