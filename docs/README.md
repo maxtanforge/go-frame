@@ -12,6 +12,7 @@
 |---|---|
 | 第一次运行服务 | [快速开始](../README.md#快速开始) |
 | 新建业务服务 | [独立服务模板](../templates/service/README.md) · [业务装配顺序](business-integration.md) |
+| 装配业务路由 | [公开与认证入口](../http/router/README.md) · [服务模板接入业务模块](../templates/service/README.md#显式注入业务依赖) |
 | 实现业务功能 | [建模与分层](modeling.md) · [可运行示例](../examples/README.md) · [使用 AI 开发业务服务](ai-coding.md) |
 | 选择包、查导入名 | [能力目录与导入约定](packages.md) |
 | 查公共能力及限制 | [能力与边界](reference.md) |
@@ -31,9 +32,11 @@
 | `examples/ent`、`examples/records`、`examples/transactions` | `examples/database/ent`、`examples/database/sql`、`examples/database/transactions` |
 | `examples/configured`、`examples/observability`、`examples/background`、`examples/toolkit` | `examples/infrastructure/` 下的 `configuration`、`observability`、`background`、`toolkit` |
 
-## v0.3.2 升级清单
+## v0.3.3 升级清单
 
-从 v0.3.0 或 v0.3.1 升级时，在业务模块中执行 `go get github.com/maxtanforge/go-frame@v0.3.2`、`go mod tidy` 和 `go test ./...`。从 v0.2.x 升级还需核对[上一版迁移项](#v030-接入)。
+在业务模块中执行 `go get github.com/maxtanforge/go-frame@v0.3.3`、`go mod tidy` 和 `go test ./...`。从 v0.3.2 升级时，重点回归 `optional.Field[T]` 的声明位置、严格解码的首条错误、OpenAPI 必填与长度约束，以及文件下载的 HEAD 和超时响应。
+
+从 v0.3.1 或更早版本升级时，还需核对下表。从 v0.2.x 升级请先阅读[迁移说明](#v030-接入)。
 
 | 检查项 | 升级后需要验证的行为 |
 |---|---|
@@ -61,7 +64,7 @@
 | [Redis](../lock/redis/README.md) | 为锁、缓存分配不同且无冒号的命名空间 | 切换前处理存量租约，避免新旧锁名同时生效 |
 | [日志](../telemetry/logger/README.md) | 仅输出到 stdout 时移除文件轮转和分流配置 | 验证启动配置。启用文件分流时检查访问与操作日志去向 |
 | [操作事件](../telemetry/operation/README.md) | 按接口显式开启需要的 query、路径参数或 JSON 正文，设置字段白名单 | 检查默认不采集、敏感字段遮盖和修改事件后的重新脱敏 |
-| [上传与下载](../http/binding/README.md) | 暂存回调使用 `binding.StagedFile`，下载处理函数返回 [`respond.File`](../http/respond/README.md) 值 | 暂存路径仅在回调内使用。客户端收到 200 后仍须检查读完正文时的错误 |
+| [上传与下载](../http/binding/README.md) | 暂存回调使用 `binding.StagedFile`，下载处理函数返回 [`respond.File`](../http/respond/README.md) 值 | 暂存路径仅在回调内使用。HEAD 校验元数据后关闭文件流，不读取正文。GET 收到 200 后仍须检查读完正文时的错误 |
 
 升级后在业务模块内运行 `go test ./...`。完整变更见[更新日志](../CHANGELOG.md)。从 v0.2.6 跨版本升级还需把 `budget.Do(ctx, fn)` 改为 `budget.Execute(ctx, fn)`，并按 [trace](../telemetry/trace/README.md) 检查自定义请求 ID 生成器的 context 签名。
 

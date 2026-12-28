@@ -22,7 +22,7 @@ go list -m github.com/maxtanforge/go-frame
 go test ./...
 ```
 
-当前模板固定 `v0.3.2`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
+当前模板固定 `v0.3.3`。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
 
 ## 装配接口与依赖
 
@@ -75,7 +75,7 @@ go test ./...
 
 ```sh
 go mod edit -dropreplace=github.com/maxtanforge/go-frame
-go get github.com/maxtanforge/go-frame@v0.3.2
+go get github.com/maxtanforge/go-frame@v0.3.3
 go mod tidy
 go list -m github.com/maxtanforge/go-frame
 go test ./...
@@ -127,7 +127,9 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 监听端口、SQL/Redis 连接或日志文件；解释命令输出脱敏配置及来源，检查不代表连通性测试。
 
 `POST /greetings` 接受 `{"name":"Ada"}`，返回框架 JSON 信封，其中业务数据为
-`{"message":"Hello, Ada"}`；空白名称返回 400，多传字段会被忽略。`GET /healthz` 检查存活，
+`{"message":"Hello, Ada"}`。空白名称返回 400。问候路由显式设置 `IgnoreUnknown: true`，即使使用默认拒绝多余字段的旧版框架，也会忽略未声明的 JSON 字段。
+
+`GET /healthz` 检查存活，
 `GET /readyz` 包含已启用的依赖检查。
 
 - `cmd/api`：进程入口、退出码和构建信息。
@@ -153,7 +155,9 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 资源启动与探测成功后，最后一个 `compose` 启动钩子调用 `resolve`，取得
 `dependencies.Database`（`*database.DB`）和 `dependencies.Cache`（`*redis.Pool`）。
 未配置的依赖为 nil；配置了却尚未启动或已经关闭的依赖会返回错误。
-随后 `composeFeatures` 创建业务服务，调用功能 HTTP 包的 `Routes(service)`，由它通过 `Group.Bind` 绑定 DTO 处理函数，调用 `BuildNamed` 编译整组声明，将 `group.Routes` 交给现有挂载逻辑；构造失败携带模块、方法、路径和原始原因，所有钩子完成后 HTTP 服务才开始监听。普通 router 不执行 `Public` 认证策略，操作元数据由 bootstrap 显式接入中间件。认证服务应汇总声明后交给 `NewAuthenticated`。
+随后 `composeFeatures` 构造业务服务并收集 `Routes(service)` 返回的完整路由声明。bootstrap 汇总业务路由和可选的 `/metrics`，交给 `router.NewDeclared` 一次编译。声明中的中间件、标签和操作 ID 会随路由一起生效。重复路由或要求认证的声明会阻止公开服务启动。所有钩子完成后 HTTP 服务才开始监听。
+
+接入生成的 CRUD 模块时，在 bootstrap 调用 `orders.Register` 并将根组 `Build` 的结果传给 `router.NewAuthenticated` 的 `Groups`，已有声明仍通过 `Routes` 传入。生成模块的测试会检查未提供凭据、凭据无效、已认证和输入错误四种请求。不要单独取出 `route.Handler` 挂载，认证与路由级中间件由路由器在编译声明时组装。
 
 `config check` 验证配置加载和静态约束。模板的 bootstrap 测试另外覆盖离线路由装配和资源回滚，可通过框架仓库的 `scripts/verify-service.ps1` 执行。真实连接、探活和端口监听在目标环境启动时验证。
 
@@ -167,7 +171,7 @@ go run ./cmd/api config check --config config.yaml --set greeting.prefix=Welcome
 释放未被接纳的资源。Cleanup 逐项逆序关闭、汇总错误和 panic，不让某个失败中断后续
 回收；业务服务仍只接收具体依赖，不接收 Cleanup 或整个 dependencies。
 
-greeting 的 HTTP 适配通过 `binding.Options{MapError: httpError}` 配置业务错误转换，回调只返回用例错误。mapper 不处理解码和字段校验错误，也不能吞掉原始原因或改变取消语义。
+greeting 的 `Handler.Greet` 调用 `httpError` 将用例错误转换为公开错误。解码与字段校验失败时不会调用该方法。需要跨接口映射时，在 `router.Options.Errors` 配置统一策略。
 组装错误与资源启动错误一样触发逆序回滚，不会开始接收请求。
 
 新增需要数据库的业务时，从 `handler` 向 `composeFeatures` 传入所需依赖，先检查

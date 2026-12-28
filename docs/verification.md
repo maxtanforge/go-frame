@@ -98,7 +98,7 @@ tidy/test/vet/build 与综合认证测试。选择 race 时同时将 `--race` �
 
 runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译时需要已缓存的工具依赖或可访问的模块代理。消费验收的依赖预热方式见[独立消费工程验收](#独立消费工程验收)。
 
-当前版本为 `v0.3.2`。发布前核对[更新日志](../CHANGELOG.md)，发布后用新标签执行[远程消费验收](#独立消费工程验收)。版本声明与标签检查见[发布一致性](#发布一致性)。
+当前版本为 `v0.3.3`。发布前核对[更新日志](../CHANGELOG.md)，发布后用新标签执行[远程消费验收](#独立消费工程验收)。版本声明与标签检查见[发布一致性](#发布一致性)。
 
 ## 独立服务模板
 
@@ -135,8 +135,9 @@ JSON 验收报告写入 stdout，步骤进度写入 stderr；模式、解析版�
 go run ./scripts/consumer --repo . --mode workspace --process --budget 10m
 ```
 
-进程检查验证健康、就绪与请求输入输出。通过业务 bootstrap 的 context 取消进行关闭检查；
-这种证据与操作系统信号关闭、Windows 强制终止分别记录，不能相互替代。
+进程检查验证健康、就绪与请求输入输出。模板的 `/greetings` 显式忽略多余字段，模板测试和进程检查都要求带有额外字段的合法请求成功。`http/request` 的测试单独验证框架默认策略。
+
+进程检查通过取消业务 bootstrap 的 context 验证关闭行为。操作系统信号关闭和 Windows 强制终止分别记录，三者不能相互替代。
 
 远程消费要求具体已推送版本或提交，并显式允许网络下载：
 
@@ -179,6 +180,7 @@ go test ./concurrency ./telemetry/logger ./http/router ./http/endpoint -run '^$'
 | Map/sequential、workers_1、workers_8 | 处理固定 256 个整数；回调仅做乘法，用于衡量调度和分配开销，不代表网络 I/O 加速比 |
 | AuthenticatedDeclaredPublicRoute | 认证路由器中的公开路由，返回 204，包含创建 `httptest.NewRecorder` 和访问日志，不执行凭据验证 |
 | JSONRoute/Chi、JSONRoute/Protected | 相同 JSON 处理函数和可复用写入器，日志丢弃。受保护路由用固定验证器，不含实际凭据校验或数据库耗时 |
+| JSONRoute/ProtectedWithLogsAndMetrics | 复用相同认证和响应逻辑，增加访问与操作事件的 JSON 格式化和本地请求指标记录。日志写入 `io.Discard`，不计网络、落盘或采集器耗时 |
 | Limiter/parallel_capacity_* | 并发申请、立即释放一个许可；无业务工作和等待队列长度保证 |
 | LogWrite/discard | 并发 JSON slog 编码后写入 io.Discard；预热一次排除时区初始化 |
 | LogWrite/file | 相同记录写入临时目录的受管理文件，包含锁竞争、系统调用和偶发轮转；关闭压缩，保留一个归档 |
@@ -208,6 +210,7 @@ Linux 上运行脚本才是 Linux 执行验证。在 Windows 上设置 GOOS=linu
 go test ./http/endpoint -run '^$' -bench BenchmarkQueryHandler -benchmem -count=3
 go -C examples/database/transactions/sqlitetest test ./... -count=5
 go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261218190411-d2ce13eaf1d9
+./scripts/api-diff.ps1 -CheckLibrary
 ./scripts/api-diff.ps1 -Base v0.2.7 -CheckLibrary
 ```
 
@@ -229,8 +232,10 @@ go test ./http/endpoint -run '^Test(QueryHandler|DTOValidation)AllocationBudget$
 
 分配次数测试预热后执行 100 次。分配次数下降时，总字节数仍可能上升，因此 CI 同时检查小 DTO 的 `B/op`。共享运行器的耗时只供观察。工具链或请求流程变动时，先核对重复测量结果及分配来源，再决定是否调整上限。
 
+不指定 `-Base` 时，脚本在已合入 HEAD 的本地标签里按版本号选择最高的 `v主版本.次版本.补丁`，排除预发布标签。运行前确认已获取完整标签和提交历史。缺少匹配标签时脚本报错，可显式指定基线。第二次比较保留 `v0.2.7` 的历史约束。
+
 比较脚本要求 apidiff 在 PATH 内，也可用 -ApiDiff 传可执行文件绝对路径。脚本从本地 Git 标签导出源码，与当前工作目录分别生成模块 API，在临时目录保留结果。默认仅输出差异。传入 `-CheckLibrary` 时，正式库的不兼容导出变化会使脚本失败。示例差异继续输出，分页构造方式、Redis 命名空间等行为兼容性需单独核对。
 
-推送 dev 或对 dev、main 发起 PR 时，[候选版本检查](../.github/workflows/verify.yml) 运行 Linux race、独立 SQLite、模板生成和 v0.2.7 API 比较。完整 verify 包含独立 SQLite，快速 Changed 模式跳过。`./scripts/verify.ps1 -Consumer` 或 `sh scripts/verify.sh --consumer` 还会在临时服务副本内生成 orders 并验证。固定版本模板验证不运行本地生成器。
+推送 dev 或对 dev、main 发起 PR 时，[候选版本检查](../.github/workflows/verify.yml) 运行 Linux race、独立 SQLite、模板生成、最近已合入的稳定标签和 `v0.2.7` 两次 API 比较。完整 verify 包含独立 SQLite，快速 Changed 模式跳过。`./scripts/verify.ps1 -Consumer` 或 `sh scripts/verify.sh --consumer` 还会在临时服务副本内生成 orders 并验证。固定版本模板验证不运行本地生成器。
 
 从仓库根目录运行 `go test ./http/openapi ./examples/applications/portal` 验证文档选择、分页、转换、表单、文件及路由。执行 `go test ./http/middleware ./app ./telemetry/otel ./examples/http/protocols ./examples/http/upload` 覆盖流量、模块依赖、调用链路和暂存文件清理。独立 SQLite 模块另测重复请求、事务回滚及游标导出。
