@@ -1,0 +1,12 @@
+package domain
+
+import ("context"; "github.com/maxtanforge/go-frame/pagination")
+
+// Repository is implemented by the storage adapter. Enforce ownership on each access.
+type Repository interface {
+ List(context.Context,pagination.Window)(pagination.Page[Entity],error)
+ Find(context.Context,string)(Entity,error)
+ Create(context.Context,WriteCommand)(string,error)
+ Update(context.Context,string,WriteCommand)error
+ Delete(context.Context,string)error
+}

@@ -1,0 +1,38 @@
+package domain
+import ("context";"strings";"errors";"github.com/maxtanforge/go-frame/pagination")
+
+type Service struct{ repository Repository }
+func New(repository Repository)(*Service,error) {
+ if repository==nil{return nil,errors.New("@name@: repository required")}
+ return &Service{repository:repository},nil
+}
+
+func check(ctx context.Context,id string)error{
+ if err:=ctx.Err();err!=nil{return err}
+ if strings.TrimSpace(id)==""{return ErrInvalid}
+ return nil
+}
+func(s *Service) List(ctx context.Context,window pagination.Window)(pagination.Page[Entity],error){
+ if err:=ctx.Err();err!=nil{return pagination.Page[Entity]{},err}
+ if err:=window.Validate();err!=nil{return pagination.Page[Entity]{},ErrInvalid}
+ return s.repository.List(ctx,window)
+}
+func(s *Service) Create(ctx context.Context,name string)(string,error){
+ if err:=ctx.Err();err!=nil{return "",err}
+ cmd,err:=command(name);if err!=nil{return "",err}
+ return s.repository.Create(ctx,cmd)
+}
+func(s *Service) Name(ctx context.Context,id string)(string,error){
+ if err:=check(ctx,id);err!=nil{return "",err}
+ row,err:=s.repository.Find(ctx,id);if err!=nil{return "",err}
+ return row.Name,nil
+}
+func(s *Service) Update(ctx context.Context,id,name string)error{
+ if err:=check(ctx,id);err!=nil{return err}
+ cmd,err:=command(name);if err!=nil{return err}
+ return s.repository.Update(ctx,id,cmd)
+}
+func(s *Service) Delete(ctx context.Context,id string)error{
+ if err:=check(ctx,id);err!=nil{return err}
+ return s.repository.Delete(ctx,id)
+}

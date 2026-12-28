@@ -1,0 +1,9 @@
+package @name@
+import("context"; "@module@/internal/@name@/@entity@";"github.com/maxtanforge/go-frame/pagination")
+type Service interface{
+ List(ctx context.Context,window pagination.Window)(pagination.Page[@entity@.Entity],error)
+ Create(ctx context.Context,name string)(string,error)
+ Name(ctx context.Context,id string)(string,error)
+ Update(ctx context.Context,id,name string)error
+ Delete(ctx context.Context,id string)error
+}

@@ -16,8 +16,8 @@ try {
     $selected = go -C $repoRoot env GOROOT
     if ($LASTEXITCODE -ne 0 -or -not $selected) { throw 'Cannot select the Go toolchain.' }
     $env:Path = (Join-Path $selected 'bin') + [IO.Path]::PathSeparator + $oldPath
-    $null = New-Item -ItemType Directory -Path $workDir
-    Copy-Item -Path (Join-Path $repoRoot 'templates/service/*') -Destination $workDir -Recurse -Force
+    go -C $repoRoot run ./cmd/frame new --dir $tempRoot --module example.org/verified (Split-Path -Leaf $workDir)
+    if ($LASTEXITCODE -ne 0) { throw 'Service generation failed.' }
     Push-Location $workDir
     $pushed = $true
     # Verification only: the source template never receives a local replace.
@@ -33,6 +33,8 @@ try {
     if (-not $PinnedBuild) {
         go -C $repoRoot run ./cmd/frame module --dir $workDir orders
         if ($LASTEXITCODE -ne 0) { throw 'CRUD module generation failed.' }
+        go -C $repoRoot run ./cmd/frame module --dir $workDir --style domain customers
+        if ($LASTEXITCODE -ne 0) { throw 'Domain module generation failed.' }
     }
     # Warm the dependency graph (test deps of dependencies included) with the
     # default environment; every verification step below still runs offline.
@@ -75,5 +77,5 @@ try {
     if ((Split-Path -Parent $resolved).TrimEnd('\') -ne $tempRoot.TrimEnd('\') -or (Split-Path -Leaf $resolved) -notmatch '^go-frame-service-[0-9a-f]{32}$') {
         throw 'Refusing cleanup outside the owned temporary service directory.'
     }
-    if (Test-Path -LiteralPath $resolved) { Remove-Item -LiteralPath $resolved -Recurse -Force }
+    if ($pushed -and (Test-Path -LiteralPath $resolved)) { Remove-Item -LiteralPath $resolved -Recurse -Force }
 }

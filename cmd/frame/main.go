@@ -26,8 +26,10 @@ func main() {
 		return
 	}
 
-	if len(os.Args) > 1 && os.Args[1] == "module" {
-		err := generateModule(os.Args[2:])
+	if len(os.Args) > 1 && os.Args[1] != "dev" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		err := runTool(ctx, os.Args[1], os.Args[2:], os.Stdout)
 		if errors.Is(err, flag.ErrHelp) {
 			if err := printUsage(os.Stdout); err != nil {
 				os.Exit(1)
@@ -35,7 +37,7 @@ func main() {
 			return
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "frame module:", err)
+			fmt.Fprintln(os.Stderr, "frame "+os.Args[1]+":", err)
 			os.Exit(1)
 		}
 		return
@@ -64,7 +66,7 @@ func main() {
 }
 
 func printUsage(w io.Writer) error {
-	_, err := fmt.Fprintln(w, "usage: frame dev [--dir directory] [--package package] [--interval 500ms] [--debounce 300ms] [--stop-timeout 12s] [-- app arguments]\n       frame module [--dir service] name")
+	_, err := fmt.Fprintln(w, "usage: frame dev [--dir directory] [--package package] [--interval 500ms] [--debounce 300ms] [--stop-timeout 12s] [-- app arguments]\n       frame new [--dir parent] [--module import-path] [--template templates/service] [--dry-run] name\n       frame module [--dir service] [--style simple|domain] [--dry-run] name\n       frame check [--dir service]\n       frame version")
 	return err
 }
 func parseDev(args []string) (dev.Options, error) {

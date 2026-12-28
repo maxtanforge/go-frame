@@ -1,0 +1,14 @@
+package @name@
+import ("errors";"context";"net/http";"@module@/internal/@name@/domain";"github.com/maxtanforge/go-frame/http/httperror")
+
+var _ Service=(*domain.Service)(nil)
+
+// mapError maps only known business failures. Keep the original cause private.
+func mapError(err error)error {
+ switch {
+ case errors.Is(err,context.Canceled),errors.Is(err,context.DeadlineExceeded):return err
+ case errors.Is(err,domain.ErrInvalid):return &httperror.Error{Status:http.StatusBadRequest,Message:"参数无效",Err:err}
+ case errors.Is(err,domain.ErrNotFound):return &httperror.Error{Status:http.StatusNotFound,Message:"记录不存在",Err:err}
+ default:return err
+ }
+}

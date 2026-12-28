@@ -1,55 +1,47 @@
-# Frame development CLI
+# 框架开发命令
 
-Build with `go build -o frame.exe ./cmd/frame`. This tool supervises local
-development; service structure is maintained in the business repository using
-[the reference template](../../templates/service/README.md).
+在框架仓库根目录使用 Go 1.27.5 或兼容版本执行。下列命令把新工程放在仓库同级目录，已有目录不会被覆盖。
 
-## Development supervisor
+```sh
+go run ./cmd/frame version
+go run ./cmd/frame new --dir .. --module example.org/shop --dry-run shop
+go run ./cmd/frame new --dir .. --module example.org/shop shop
+go run ./cmd/frame module --dir ../shop --style simple orders
+go run ./cmd/frame module --dir ../shop --style domain customers
+go -C ../shop mod tidy
+go run ./cmd/frame check --dir ../shop
+```
 
-From the repository root, run `go run ./cmd/frame dev`. The default package is
-`./examples/infrastructure/configuration`, with application arguments
-`run --config examples/infrastructure/configuration/config.yaml --watch-config`.
+`frame new` 从当前目录下的 `templates/service` 按清单读取源码、示例配置和文档。独立运行二进制时用 `--template` 指向可信模板目录。可在服务名后传 `--module`。省略时使用服务目录名。配置和默认服务名使用目录名，框架仓库内的文档链接固定到模板声明的版本。目标父目录必须存在。模板自带框架版本，新建命令不联网，执行 `go mod tidy` 时才解析依赖。
 
-Use `--dir`, `--package`, `--interval` (500ms), `--debounce` (300ms), and
-`--stop-timeout` (12s) to configure the supervisor. Application arguments follow
-`--`; even an empty `--` disables the sample arguments. Explicit `--package`
-also disables sample arguments. Paths are relative to `--dir`.
+`frame new` 和 `frame module` 都可以加 `--dry-run`，只列出相对路径。写入使用独占创建，失败时按相反顺序清理此次创建的条目。`frame check` 在指定工程依次运行 `go test -count=1 ./...` 和 `go vet ./...`，沿用当前 Go 工作区和环境配置，只对你信任的项目执行。`frame version` 显示二进制的模块版本及 Go 版本，本地构建可能显示 `(devel)`。
 
-The supervisor hashes `.go`, `go.mod`, and `go.sum` files recursively, including
-test sources, with limits of 10,000 matching files and 16 MiB of source content.
-Directory traversal also caps 100,000 total entries and 64 directory levels,
-reads entries in batches, and checks cancellation between batches and files.
-It skips symlinks and `.git`, `.frame-dev`, `logs`, `bin`, `vendor`, and
-`node_modules` directories. YAML/config-only edits do not rebuild the process.
-Scan failures retain the current app and retry at the next scan interval.
+## 业务模块
 
-Builds run serially. Each successful, current build replaces the old process;
-failed or stale builds retain it. An app that fails to start or exits waits for
-the next source change rather than entering a restart loop. There is no
-automatic rollback after a replacement starts. Each supervisor run owns a
-unique directory under `.frame-dev`, cleaned on normal shutdown. Abruptly killing
-the supervisor can leave that directory behind. Existing run directories are
-never cleaned by another supervisor.
+两种风格都生成需要认证的新增、详情、编辑、删除和列表接口，以及路由测试。默认 `simple` 使用 `model.Entity`。选择 `domain` 时，实体、写入命令、仓储接口、业务校验和用例测试放在 `domain/`，HTTP 错误映射留在模块入口。选择依据见[建模规范](../../docs/modeling.md)。
 
-On Windows, builds and apps run inside separate kill-on-close Job Objects. A
-private stdin-gated helper is assigned to its job before executing the program,
-so descendants inherit containment. Restart/shutdown uses forced termination;
-Windows graceful drain hooks are not promised. The internal `__frame_child`
-entry point is not a user command. On supported Unix systems, process groups
-receive SIGINT and then SIGKILL within the stop budget. SIGINT/SIGTERM cancel
-the supervisor. Unix SIGKILL of the supervisor cannot run cleanup handlers.
-Replacement waits for the Windows job to report zero active processes or the
-Unix process group to disappear. A timeout prevents replacement. Unreaped Unix
-zombies can conservatively cause a drain timeout; native Unix behavior must be
-validated on the target platform.
+生成器只在已有 Go 工程的 `internal/<模块名>` 里创建代码。模块名以小写字母开头，最长 48 个小写字母或数字。业务方实现存储和授权，按[服务模板](../../templates/service/README.md)显式注入 Service、调用 Register，再将构建的组交给 `router.NewAuthenticated`。生成器不修改业务入口、数据库或 go.mod。
 
-Child output goes directly to the supplied stdout/stderr (terminal by default).
-No shell evaluates user flags or application arguments.
+## 开发进程管理
 
-## 按需生成业务模块
+从框架根目录运行 `go run ./cmd/frame dev`。默认构建 `./examples/infrastructure/configuration`，使用参数 `run --config examples/infrastructure/configuration/config.yaml --watch-config` 启动示例。需要独立二进制时执行 `go build -o frame.exe ./cmd/frame`。
 
-从框架根目录执行 `go run ./cmd/frame module --dir ../myservice orders`。目标必须已有 go.mod，名称以小写字母开头，仅含小写英文字母或数字。生成 internal/orders 下的 router.go、handler.go、model/dto.go、model/vo.go 和路由测试。
+| 选项 | 行为 |
+|---|---|
+| `--dir` | 源码根目录，也是应用工作目录。相对路径以此为准 |
+| `--package` | 指定要构建的 main 包，显式指定后不再使用示例参数 |
+| `--interval`、`--debounce` | 默认每 500 ms 扫描一次，变更稳定 300 ms 后构建 |
+| `--stop-timeout` | 等待进程退出的预算，默认 12 秒 |
+| `--` | 后面的参数原样传给应用。即使没有后续参数也停用示例参数 |
 
-实现 Service 后显式调用 Register。生成的组要求认证，不自动注册、不写数据库、不修改 go.mod。已存在的模块目录会报错。若写入过程中出现磁盘错误，检查并处理新建目录中的部分文件后再运行。
+监督器递归检查 `.go`、`go.mod` 和 `go.sum`，包含测试源码。最多读取 10,000 个匹配文件和 16 MiB 源码，遍历上限为 100,000 个条目和 64 层目录。按批次读取，在文件与批次间检查取消。跳过符号链接和 `.git`、`.frame-dev`、`logs`、`bin`、`vendor`、`node_modules` 目录。只修改 YAML 等配置不会触发构建。扫描失败保留当前进程，在下一轮重试。
+
+构建串行执行。只有最新且成功的构建才替换旧进程。构建失败或过期时旧进程继续服务。新进程启动失败或主动退出后，等待下一次源码变更，不自动回滚或反复重启。每次运行在 `.frame-dev` 下创建独立目录，正常退出时仅清理自己的目录。强制结束进程可能留下临时文件。
+
+Windows 使用关闭时终止成员的 Job Object 分别管理构建与应用进程。内部辅助程序先加入 Job 再通过标准输入获准启动子进程，后代继承相同的进程约束。重启和关闭使用强制终止，不能据此验证优雅退出。内部 `__frame_child` 不供用户调用。替换前必须确认 Job 中没有活动进程。
+
+支持的 Unix 系统先向进程组发送 SIGINT，预算耗尽后发送 SIGKILL。SIGINT 或 SIGTERM 会取消监督器，SIGKILL 无法运行清理程序。替换前必须确认进程组消失，超时即取消本次替换。未回收的僵尸进程可能导致等待超时，需在目标系统验证。子进程直接使用调用者的标准输出和错误流，参数不经 shell 解释。
+
+## 路由绑定与测试
 
 脚手架用 `BindMethods` 显式注册创建、详情、更新、删除和列表五条路由。处理方法和 DTO 的分工见[分类示例](../../examples/applications/api/README.md)。列表 DTO 嵌入 pagination.Input，Service.List 接收已验证的 Window，Handler 使用 Map 输出公开 VO。生成的测试覆盖路由认证声明、正常分页和非法大小。

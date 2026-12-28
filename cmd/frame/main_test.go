@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-func TestUsageOnlyAdvertisesDevelopment(t *testing.T) {
+func TestUsageListsTools(t *testing.T) {
 	var output bytes.Buffer
 	if err := printUsage(&output); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(output.String(), "new service") || !strings.Contains(output.String(), "frame dev") {
+	if !strings.Contains(output.String(), "frame new") || !strings.Contains(output.String(), "frame dev") {
 		t.Fatalf("unexpected usage: %s", output.String())
 	}
 }

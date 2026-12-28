@@ -5,6 +5,7 @@ import (
  "net/http/httptest"
  "strings"
  "testing"
+ @testimport@
 
  auth "github.com/maxtanforge/go-frame/auth/http"
  "github.com/maxtanforge/go-frame/auth/principal"
@@ -13,8 +14,8 @@ import (
  "github.com/maxtanforge/go-frame/pagination"
 )
 type stub struct{Service}
-func(stub)List(_ context.Context,window pagination.Window)(pagination.Page[Item],error){
- return pagination.NewPage([]Item{{ID:"42",Name:"example"}},window,21)
+func(stub)List(_ context.Context,window pagination.Window)(pagination.Page[@entity@.Entity],error){
+ return pagination.NewPage([]@entity@.Entity{{ID:"42",Name:"example"}},window,21)
 }
 func TestRoutes(t *testing.T){
  g:=endpoint.NewGroup("/api")

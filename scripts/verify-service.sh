@@ -27,9 +27,8 @@ cleanup() {
         *) echo 'Refusing cleanup outside the owned temporary service directory.' >&2 ;;
     esac
 }
+GOWORK=off go -C "$repo_root" run ./cmd/frame new --dir "$temp_root" --module example.org/verified "$(basename "$work_dir")"
 trap cleanup EXIT HUP INT TERM
-mkdir -- "$work_dir"
-cp -R -- "$repo_root/templates/service/." "$work_dir/"
 cd -- "$work_dir"
 export GOWORK=off
 # Verification only: the source template never receives a local replace.
@@ -40,6 +39,7 @@ if [ "$pinned" = true ]; then
 else
     frame_go mod edit "-replace=github.com/maxtanforge/go-frame=$repo_root"
     go -C "$repo_root" run ./cmd/frame module --dir "$work_dir" orders
+    go -C "$repo_root" run ./cmd/frame module --dir "$work_dir" --style domain customers
 fi
 # Warm the dependency graph (test deps of dependencies included) with the
 # default environment; every verification step below still runs offline.

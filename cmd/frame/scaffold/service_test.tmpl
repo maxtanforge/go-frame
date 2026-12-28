@@ -1,0 +1,14 @@
+package domain
+import ("context";"errors";"testing")
+
+type capture struct { Repository; name string }
+func(r *capture) Create(_ context.Context,cmd WriteCommand)(string,error){r.name=cmd.Name;return "42",nil}
+
+func TestCreate(t *testing.T){
+ r:=&capture{}
+ s,err:=New(r);if err!=nil{t.Fatal(err)}
+ if _,err=s.Create(t.Context()," "); !errors.Is(err,ErrInvalid){t.Fatal(err)}
+ ctx,cancel:=context.WithCancel(t.Context());cancel()
+ if _,err=s.Create(ctx,"ignored"); !errors.Is(err,context.Canceled)||r.name!=""{t.Fatal(err)}
+ if id,err:=s.Create(t.Context()," Ada ");err!=nil||id!="42"||r.name!="Ada"{t.Fatal(id,err,r.name)}
+}

@@ -1,0 +1,10 @@
+package domain
+import "strings"
+
+type WriteCommand struct { Name string }
+
+func command(name string)(WriteCommand,error) {
+ name=strings.TrimSpace(name)
+ if name=="" {return WriteCommand{},ErrInvalid}
+ return WriteCommand{Name:name},nil
+}

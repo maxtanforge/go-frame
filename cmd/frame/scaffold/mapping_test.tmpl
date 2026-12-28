@@ -1,0 +1,22 @@
+package @name@
+
+import (
+ "context"
+ "errors"
+ "fmt"
+ "net/http"
+ "testing"
+
+ "@module@/internal/@name@/domain"
+ "github.com/maxtanforge/go-frame/http/httperror"
+)
+
+func TestBusinessErrors(t *testing.T) {
+ err:=fmt.Errorf("private cause: %w",domain.ErrNotFound)
+ mapped:=mapError(err)
+ var public *httperror.Error
+ if !errors.As(mapped,&public)||public.Status!=http.StatusNotFound||!errors.Is(mapped,err)||public.Message!="记录不存在"{t.Fatal(mapped)}
+ for _,other:=range []error{errors.New("storage failure"),errors.Join(err,context.Canceled),errors.Join(err,context.DeadlineExceeded)}{
+  if errors.As(mapError(other),&public){t.Fatal("unexpected public mapping")}
+ }
+}
