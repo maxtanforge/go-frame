@@ -162,6 +162,9 @@ func TestInspectCommands(t *testing.T) {
 	if err := os.WriteFile(path, bytes.ReplaceAll(out.Bytes(), []byte(`"test"`), []byte(`"previous"`)), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := run("openapi", "diff", path); err != nil || strings.TrimSpace(out.String()) != "[]" {
+		t.Fatalf("invalid diff: %v %s", err, out.String())
+	}
 	if err := run("openapi", "check", path); err != nil {
 		t.Fatal(err)
 	}

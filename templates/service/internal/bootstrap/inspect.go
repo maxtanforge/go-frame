@@ -1,16 +1,13 @@
 package bootstrap
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
-	"reflect"
 	"strings"
 
 	"github.com/maxtanforge/go-frame/health"
@@ -62,12 +59,12 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 		}
 	} else {
 		if len(rest) == 0 {
-			return errors.New("expected openapi export or openapi check <file>")
+			return errors.New("expected openapi export, check <file> or diff <file>")
 		}
 		action, rest = rest[0], rest[1:]
 		switch action {
 		case "export":
-		case "check":
+		case "check", "diff":
 			// A misplaced configuration flag may carry a secret. Never pass it
 			// to ReadFile, whose path errors include the entire argument.
 			if len(rest) == 0 || rest[0] == "" || strings.HasPrefix(rest[0], "-") {
@@ -122,6 +119,16 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 		if err != nil {
 			return err
 		}
+		if action == "diff" {
+			changes, err := openapi.Compare(previous, doc)
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return json.NewEncoder(out).Encode(changes)
+		}
 		if err = compareDocuments(previous, doc); err != nil {
 			return err
 		}
@@ -136,28 +143,12 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 // Ignore formatting, object order and the service build version. Any other
 // change needs review, including additions that may be backward compatible.
 func compareDocuments(previous, current []byte) error {
-	var normalized [2]map[string]any
-	for i, raw := range [][]byte{previous, current} {
-		if !jsontext.Value(raw).IsValid() {
-			return errors.New("invalid OpenAPI JSON")
-		}
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.UseNumber()
-		if err := decoder.Decode(&normalized[i]); err != nil {
-			return err
-		}
-		info, ok := normalized[i]["info"].(map[string]any)
-		if !ok {
-			return errors.New("missing OpenAPI info")
-		}
-		version, ok := info["version"].(string)
-		if !ok || strings.TrimSpace(version) == "" {
-			return errors.New("expected a nonempty OpenAPI info.version string")
-		}
-		delete(info, "version")
+	changes, err := openapi.Compare(previous, current)
+	if err != nil {
+		return err
 	}
-	if !reflect.DeepEqual(normalized[0], normalized[1]) {
-		return errors.New("OpenAPI document changed; review the exported contract")
+	if len(changes) > 0 {
+		return fmt.Errorf("OpenAPI document changed (%s), review the exported contract", changes[0].Kind)
 	}
 	return nil
 }
