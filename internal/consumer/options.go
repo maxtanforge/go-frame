@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -17,6 +16,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/semver"
 )
 
 const framework = "github.com/maxtanforge/go-frame"
@@ -28,7 +30,14 @@ type Options struct {
 	Budget                      time.Duration
 }
 
-var concrete = regexp.MustCompile(`^(?:[a-fA-F0-9]{7,40}|v[01]\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$`)
+var commitPrefix = regexp.MustCompile(`^[a-fA-F0-9]{7,40}$`)
+
+// A remote selector can be a full semantic version or a Git abbreviation.
+// The module path has no major version suffix. Do not accept shorthand v1 or v1.2.
+func validVersion(v string) bool {
+	major := semver.Major(v)
+	return (major == "v0" || major == "v1") && strings.Count(v, ".") >= 2 && semver.IsValid(v)
+}
 
 func (o Options) Validate() error {
 	if o.Mode != "workspace" && o.Mode != "remote" {
@@ -41,10 +50,10 @@ func (o Options) Validate() error {
 		return errors.New("repo is required")
 	}
 	b, err := os.ReadFile(filepath.Join(o.Repo, "go.mod"))
-	if err != nil || !strings.Contains(string(b), "module "+framework) {
+	if err != nil || modfile.ModulePath(b) != framework {
 		return errors.New("repo must contain the framework module")
 	}
-	if o.Mode == "remote" && (!o.Network || !concrete.MatchString(o.Version)) {
+	if o.Mode == "remote" && (!o.Network || (!validVersion(o.Version) && !commitPrefix.MatchString(o.Version))) {
 		return errors.New("remote requires network opt-in and a concrete version or commit")
 	}
 	if o.Mode == "workspace" && o.Version != "" {
@@ -282,4 +291,21 @@ func outsideRepository(path, repo string) bool {
 	return relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-func validCommit(hash string) bool { return len(hash) == 40 && concrete.MatchString(hash) }
+func validCommit(hash string) bool { return len(hash) == 40 && commitPrefix.MatchString(hash) }
+
+func checkRevision(requested, resolved, hash string) error {
+	if !validCommit(hash) {
+		return errMissingOrigin
+	}
+	if !validVersion(resolved) {
+		return errRevisionMismatch
+	}
+	if commitPrefix.MatchString(requested) {
+		if !strings.EqualFold(hash[:len(requested)], requested) {
+			return errRevisionMismatch
+		}
+	} else if !validVersion(requested) || semver.Canonical(requested) != semver.Canonical(resolved) {
+		return errRevisionMismatch
+	}
+	return nil
+}

@@ -14,6 +14,7 @@ import (
 )
 
 var errMissingOrigin = errors.New("remote commit metadata unavailable")
+var errRevisionMismatch = errors.New("downloaded revision differs from request")
 
 type Step struct {
 	Name       string `json:"name"`
@@ -50,6 +51,9 @@ func (r *runner) step(name string, f func() error) error {
 		s.Reason = "command_or_check_failed"
 		if errors.Is(err, errMissingOrigin) {
 			s.Reason = "remote_commit_unavailable"
+		}
+		if errors.Is(err, errRevisionMismatch) {
+			s.Reason = "remote_revision_mismatch"
 		}
 		if errors.Is(err, errDependencyNetwork) {
 			s.Reason = "dependency_network_failed"
@@ -147,7 +151,7 @@ func Run(parent context.Context, o Options, progress io.Writer) (report Report, 
 	}
 	if b, e := run(ctx, o.Repo, env, "git", "rev-parse", "HEAD"); o.Mode == "workspace" && e == nil {
 		v := strings.TrimSpace(string(b))
-		if len(v) == 40 && concrete.MatchString(v) {
+		if validCommit(v) {
 			report.SourceCommit = v
 		}
 	}
@@ -170,7 +174,7 @@ func Run(parent context.Context, o Options, progress io.Writer) (report Report, 
 			return report, fmt.Errorf("read framework VERSION: %w", readErr)
 		}
 		version = strings.TrimSpace(string(data))
-		if !strings.HasPrefix(version, "v") || !concrete.MatchString(version) {
+		if !validVersion(version) {
 			return report, errors.New("invalid framework VERSION")
 		}
 	}
@@ -222,8 +226,11 @@ func Run(parent context.Context, o Options, progress io.Writer) (report Report, 
 			if json.Unmarshal(b, &d) != nil || d.Path != framework || d.Version != m.Version {
 				return errors.New("invalid download metadata")
 			}
-			if d.Origin == nil || !validCommit(d.Origin.Hash) {
+			if d.Origin == nil {
 				return errMissingOrigin
+			}
+			if err := checkRevision(o.Version, d.Version, d.Origin.Hash); err != nil {
+				return err
 			}
 			report.SourceCommit = d.Origin.Hash
 		}

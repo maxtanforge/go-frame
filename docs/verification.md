@@ -59,7 +59,7 @@ go run ./scripts/release-check
 go run ./scripts/release-check --tag
 ```
 
-入口复用 `TestReleaseVersionConsistency` 检查 VERSION、更新日志首个版本标题、模板与独立 SQLite 模块依赖、根 README 和本文的版本声明。另需人工核对发布说明正文。
+入口复用 `TestReleaseVersionConsistency`。VERSION 使用完整稳定版本号。更新日志首个版本标题必须精确匹配 `## [vMAJOR.MINOR.PATCH]`，同一版本只出现一次且有非空正文。允许在其前面保留“未发布”章节。检查同时覆盖模板与独立 SQLite 模块依赖、根及模板 README 中的版本声明与安装命令、本文的当前版本。发布说明内容仍需人工核对。
 
 `--tag` 支持轻量和附注标签；缺失或指向其他提交即失败。它只检查本地版本一致性及标签归属，
 不创建/推送标签，不证明工作区干净，也不证明远程发布、race 或消费验收已通过。
@@ -145,7 +145,9 @@ go run ./scripts/consumer --repo . --mode workspace --process --budget 10m
 go run ./scripts/consumer --repo . --mode remote --version (Get-Content VERSION -Raw).Trim() --network --budget 10m
 ```
 
-远程模式使用独立模块缓存，不添加 replace，禁用 GOWORK，凭据仍由本机管理。若报告中的 `resolve_framework` 给出 `remote_commit_unavailable`，表示下载结果缺少可核验的源码提交号。可按发布工作流为当前进程设置 `GONOPROXY=github.com/maxtanforge/go-frame` 后重试，保留 Go 校验库检查。Windows 删除过程中短暂的目录非空、共享冲突或拒绝访问会触发有界重试。重试后仍失败时，`owned_cleanup_access_denied`、`owned_cleanup_sharing_violation` 和 `owned_cleanup_directory_not_empty` 分别表示拒绝访问、共享冲突和目录仍有文件。即使构建成功，也要单独核对 `retained_temp` 和目录归属，不能把清理失败记为通过。
+远程模式使用独立模块缓存，不添加 replace，禁用 GOWORK，凭据仍由本机管理。验收仓库根模块必须精确匹配 `github.com/maxtanforge/go-frame`。远程选择允许完整的 v0/v1 语义版本（含预发布版本）或 7 至 40 位十六进制提交号。版本选择核对 Go 解析的版本，提交号选择核对下载来源的提交前缀。`source_commit` 必须是完整的 40 位十六进制提交号。`remote_revision_mismatch` 表示下载来源与请求不符，不能据此确认发布成功。
+
+若报告中的 `resolve_framework` 给出 `remote_commit_unavailable`，表示下载结果缺少可核验的源码提交号。可按发布工作流为当前进程设置 `GONOPROXY=github.com/maxtanforge/go-frame` 后重试，保留 Go 校验库检查。Windows 删除过程中短暂的目录非空、共享冲突或拒绝访问会触发有界重试。重试后仍失败时，`owned_cleanup_access_denied`、`owned_cleanup_sharing_violation` 和 `owned_cleanup_directory_not_empty` 分别表示拒绝访问、共享冲突和目录仍有文件。即使构建成功，也要单独核对 `retained_temp` 和目录归属，不能把清理失败记为通过。
 发布验收使用已推送的版本标签。也可以指定已推送的完整提交 SHA 做预发布验证，Go 会将 SHA 解析为对应版本并记录解析结果。Ent fixture 取自解析后的模块目录，工作区模式取当前源码。
 旧提交的验收不代表未提交的新接口已远程可用。
 

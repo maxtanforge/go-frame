@@ -74,6 +74,31 @@ func TestOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestRemoteRequiresExactModuleAndConcreteSelection(t *testing.T) {
+	repo := t.TempDir()
+	opts := Options{Repo: repo, Mode: "remote", Network: true, Budget: time.Minute, Version: "v0.3.3"}
+	manifest := filepath.Join(repo, "go.mod")
+	for _, name := range []string{framework + "-fork", "unrelated\n// module " + framework} {
+		mustWrite(t, manifest, []byte("module "+name+"\n"), 0600)
+		if opts.Validate() == nil {
+			t.Error("accepted an unrelated module")
+		}
+	}
+	mustWrite(t, manifest, []byte("module "+framework+"\n"), 0600)
+	for _, version := range []string{"v0.03.3", "v0.3.3-rc..1", "v0.3.3-01", "v0.3", "v2.0.0"} {
+		opts.Version = version
+		if opts.Validate() == nil {
+			t.Errorf("accepted invalid version %s", version)
+		}
+	}
+	for _, version := range []string{"v0.3.3", "v0.4.0-rc.1", "abc1234", "v0.3.4-0.20261228000000-abc1234def56"} {
+		opts.Version = version
+		if err := opts.Validate(); err != nil {
+			t.Errorf("rejecting valid selection %s: %v", version, err)
+		}
+	}
+}
+
 func TestEnvironment(t *testing.T) {
 	got := environment([]string{"PATH=ok", "FRAME_TEST_MYSQL_DSN=secret", "DATABASE_URL=secret", "GOWORK=secret", "GOFLAGS=-mod=vendor", "LOG_OUTPUT=secret", "GOPROXY=https://example.org", "GONOPROXY=secret", "GOSUMDB=secret"}, Options{}, "")
 	joined := strings.Join(got, "\n")
@@ -411,8 +436,33 @@ func TestStopFailure(t *testing.T) {
 		t.Fatalf("ignored stop failure: %v", e)
 	}
 }
+func TestRemoteRevisionMatchesRequest(t *testing.T) {
+	hash := "b1f6ba15dae236c245db0c1648ca20b37967bf35"
+	for _, tc := range []struct {
+		request, version, commit string
+		want                     error
+	}{
+		{"v0.3.3", "v0.3.3", hash, nil},
+		{"v0.3.3", "v0.3.4", hash, errRevisionMismatch},
+		{"B1F6BA15", "v0.3.3", hash, nil},
+		{hash, "v0.3.3", hash, nil},
+		{"c1f6ba15", "v0.3.3", hash, errRevisionMismatch},
+		{"b1f6ba15", "v0.3", hash, errRevisionMismatch},
+		{"v0.3.3", "v0.3.3", "", errMissingOrigin},
+	} {
+		if err := checkRevision(tc.request, tc.version, tc.commit); !errors.Is(err, tc.want) {
+			t.Errorf("checkRevision(%q, %q, %q): %v, want %v", tc.request, tc.version, tc.commit, err, tc.want)
+		}
+	}
+	r := runner{ctx: t.Context(), report: &Report{}, out: io.Discard}
+	err := r.step("resolve_framework", func() error { return errRevisionMismatch })
+	if !errors.Is(err, errRevisionMismatch) || r.report.Steps[0].Reason != "remote_revision_mismatch" {
+		t.Fatal("missing remote revision mismatch diagnostic")
+	}
+}
+
 func TestRemoteCommitEvidence(t *testing.T) {
-	for _, hash := range []string{"", "b1f6ba15", strings.Repeat("x", 40), "v1.0.0"} {
+	for _, hash := range []string{"", "b1f6ba15", strings.Repeat("x", 40), "v1.0.0", "v1.0.0-" + strings.Repeat("a", 33)} {
 		if validCommit(hash) {
 			t.Fatal("accepted missing/invalid commit")
 		}

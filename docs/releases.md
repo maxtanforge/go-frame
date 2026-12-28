@@ -13,7 +13,7 @@
 
 ## 发布流程
 
-1. 对齐上述版本及 README、[验证说明](verification.md)中的声明。更新日志使用独立的 `## [vMAJOR.MINOR.PATCH]` 标题。工作流原样提取该节，发布说明中的仓库链接应指向对应标签。
+1. 对齐上述版本及根目录和服务模板 README 的安装命令、[验证说明](verification.md)中的声明。将本次发布的条目从“未发布”移到独立的 `## [vMAJOR.MINOR.PATCH]` 标题下。首个版本标题应与 VERSION 精确一致，不能追加日期或说明，正文不可为空。工作流原样提取该节，发布说明中的仓库链接应指向对应标签。
 2. 在根目录执行 `go run ./scripts/release-check`。核对候选提交的 Windows、Linux race、独立消费、fuzz、公共 API 对比和[实库集成](integration-testing.md#真实依赖)结果。
 3. 将验证过的提交合入 `main` 并推送。比较本地 HEAD 与远端 `main`，检查目标标签尚不存在。若合并产生额外内容，先验证合并结果。
 4. 在该提交上创建与 `VERSION` 一致的标签。执行 `go run ./scripts/release-check --tag` 后，仅推送这个标签。
