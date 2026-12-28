@@ -11,7 +11,8 @@
 | 任务 | 从这里开始 |
 |---|---|
 | 第一次运行服务 | [快速开始](../README.md#快速开始) |
-| 新建业务服务 | [独立服务模板](../templates/service/README.md) · [业务装配顺序](business-integration.md) |
+| 新建业务服务 | [生成服务与两种模块](../cmd/frame/README.md) · [独立服务模板](../templates/service/README.md) · [业务装配顺序](business-integration.md) |
+| 离线检查接口 | [路由清单、文档导出和基线检查](../templates/service/README.md#离线检查接口) |
 | 装配业务路由 | [公开与认证入口](../http/router/README.md) · [服务模板接入业务模块](../templates/service/README.md#显式注入业务依赖) |
 | 实现业务功能 | [建模与分层](modeling.md) · [可运行示例](../examples/README.md) · [使用 AI 开发业务服务](ai-coding.md) |
 | 选择包、查导入名 | [能力目录与导入约定](packages.md) |

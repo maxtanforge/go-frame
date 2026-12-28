@@ -9,7 +9,7 @@
 | 包 | 能力与边界 |
 |---|---|
 | [`app`](../app/README.md) | 资源生命周期、命名服务组合、可取消后台任务、按成员排空与启动回滚、模块注册与依赖顺序、服务实例所有权检查 |
-| [`app/command`](../app/command/README.md)、[`cmd/frame`](../cmd/frame/README.md) | 服务 `run/version/config` 命令分发、开发热重启、生成业务 CRUD 模块及测试 |
+| [`app/command`](../app/command/README.md)、[`cmd/frame`](../cmd/frame/README.md) | 服务 `run/version/config` 命令分发。开发工具提供热重启、版本查询、工程测试与 vet、服务生成和两种 CRUD 结构。模板独立提供路由检查与 OpenAPI 导出、对比 |
 | [`app/resource`](../app/resource/README.md) | 通用资源装配：延迟创建、可选探活、带 context 的清理、部分初始化回滚 |
 | [`app/startup`](../app/startup/README.md) | 配置映射与 Run 日志生命周期：启动、错误记录和关闭 |
 | [`app/config`](../app/config/README.md)、[`app/config/redis`](../app/config/README.md) | 可选服务配置组件与 Redis TLS 选项映射。SQL 池选项由业务显式组装，解码时派生省略的空闲连接数 |

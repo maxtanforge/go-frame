@@ -19,6 +19,7 @@
 | 身份认证 | [auth/principal](../auth/principal/README.md)、[auth/token](../auth/token/README.md)、[auth/http](../auth/http/README.md) |
 | 日志与链路 | [telemetry/redact 字段脱敏与事件快照](../telemetry/redact/README.md)、[telemetry/logger](../telemetry/logger/README.md)、[telemetry/trace](../telemetry/trace/README.md)、[telemetry/otel](../telemetry/otel/README.md) |
 | 请求延迟、HTTP 状态计数与操作事件 | [telemetry/metric](../telemetry/metric/README.md)、[telemetry/metric/otel](../telemetry/metric/otel)、[telemetry/metric/redis](../telemetry/metric/redis)、[telemetry/operation](../telemetry/operation/README.md)、[telemetry/operation/http](../telemetry/operation/http) |
+| 开发工具与服务模板 | [cmd/frame](../cmd/frame/README.md) 提供 new、module、check、version 和 dev，[服务模板](../templates/service/README.md) 提供 routes 与 openapi 子命令。两者均为可执行程序，无导入别名 |
 
 ## 导入路径与包名
 

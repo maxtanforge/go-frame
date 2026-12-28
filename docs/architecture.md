@@ -21,7 +21,7 @@
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
 | 身份与观测 | auth、telemetry | 值模型与适配隔离，关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证借用验证器和业务身份解析函数，内置健康探针共享访问与操作记录的静默标记，访问日志读取路由组静默和慢请求策略，采样不影响操作审计与指标 |
-| 工程工具 | cmd/frame、internal/dev、internal/consumer、scripts | 不进入公开运行能力的依赖链 |
+| 工程工具 | cmd/frame、internal/dev、internal/consumer、scripts | 生成服务与模块，运行工程检查、进程管理及独立消费验收。服务的离线路由检查由模板入口装配。工程工具不进入公开运行能力的依赖链 |
 
 根包只提供库说明，不提供资源查询容器或符号别名。业务入口持有具体资源，分别注入
 消费者定义的小接口；显式 SQL 事务和双写接线见 [事务示例](../examples/database/transactions/README.md)。
@@ -139,8 +139,10 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
-| 生成模块 | `frame module` | 显式创建尚不存在的模块目录，不自动装配 |
-| 独立业务工程 | `templates/service` | 业务或 AI 调整 module/import 和具体框架版本；独立 module 验收，先复制模板再按需生成模块 |
+| 生成模块 | `frame module --style simple`、`--style domain` | 创建尚不存在的模块目录，实体按所选风格放入 model 或 domain，装配交给业务入口 |
+| 独立业务工程 | `frame new`、`templates/service` | 从模板清单创建服务并更新 module 和导入路径。生成服务与模块均支持 `--dry-run` |
+| 工程与工具检查 | `frame check`、`frame version` | 执行目标工程测试和 vet，或显示工具构建版本 |
+| 路由与文档检查 | 模板的 `api routes`、`api routes check`、`api openapi export`、`api openapi check` | 离线编译相同路由，内部清单与允许公开的操作分开。比较基线仅报告变化 |
 | 开发代码重启 | `cmd/frame dev` | 构建成功后切换进程；开发工具隔离在 `internal/dev`，不进入业务运行时依赖 |
 
 ### 专用协议与底层适配

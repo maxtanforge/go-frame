@@ -59,7 +59,7 @@ go run ./scripts/release-check
 go run ./scripts/release-check --tag
 ```
 
-入口复用 `TestReleaseVersionConsistency` 检查 VERSION、更新日志首个版本标题、模板依赖、根 README 和本文的版本声明。另需人工核对独立 SQLite 模块的依赖版本及发布说明正文。
+入口复用 `TestReleaseVersionConsistency` 检查 VERSION、更新日志首个版本标题、模板与独立 SQLite 模块依赖、根 README 和本文的版本声明。另需人工核对发布说明正文。
 
 `--tag` 支持轻量和附注标签；缺失或指向其他提交即失败。它只检查本地版本一致性及标签归属，
 不创建/推送标签，不证明工作区干净，也不证明远程发布、race 或消费验收已通过。
@@ -145,7 +145,7 @@ go run ./scripts/consumer --repo . --mode workspace --process --budget 10m
 go run ./scripts/consumer --repo . --mode remote --version (Get-Content VERSION -Raw).Trim() --network --budget 10m
 ```
 
-远程模式使用独立模块缓存，不添加 replace，禁用 GOWORK；凭据仍由本机管理。
+远程模式使用独立模块缓存，不添加 replace，禁用 GOWORK，凭据仍由本机管理。若报告中的 `resolve_framework` 给出 `remote_commit_unavailable`，表示下载结果缺少可核验的源码提交号。可按发布工作流为当前进程设置 `GONOPROXY=github.com/maxtanforge/go-frame` 后重试，保留 Go 校验库检查。Windows 删除过程中短暂的目录非空、共享冲突或拒绝访问会触发有界重试。重试后仍失败时，`owned_cleanup_access_denied`、`owned_cleanup_sharing_violation` 和 `owned_cleanup_directory_not_empty` 分别表示拒绝访问、共享冲突和目录仍有文件。即使构建成功，也要单独核对 `retained_temp` 和目录归属，不能把清理失败记为通过。
 发布验收使用已推送的版本标签。也可以指定已推送的完整提交 SHA 做预发布验证，Go 会将 SHA 解析为对应版本并记录解析结果。Ent fixture 取自解析后的模块目录，工作区模式取当前源码。
 旧提交的验收不代表未提交的新接口已远程可用。
 
@@ -200,7 +200,7 @@ GOMAXPROCS 和文件系统，多次采样。需要评估日志对请求尾延迟
 Linux 上运行脚本才是 Linux 执行验证。在 Windows 上设置 GOOS=linux 后成功 build 或
 `go test -c`，只能证明交叉编译通过。Git Bash 执行 Windows Go 也仍属于 Windows 验证。
 
-发布版本以根目录 VERSION 为准，workspace 消费验收读取该文件。版本一致性测试检查 README、本文及服务模板依赖；升级时须同步更新这些声明。
+发布版本以根目录 VERSION 为准，workspace 消费验收读取该文件。版本一致性测试检查 README、本文、独立 SQLite 和服务模板依赖；升级时须同步更新这些声明。
 
 解析器 fuzz 在本地显式执行：`go test ./http/request -run '^$' -fuzz '^FuzzJSONPreflight$' -fuzztime=15s -parallel=2`。另两个目标为 FuzzXMLPreflight / FuzzStreamMultipart，分别执行同样命令并替换目标名称。
 
@@ -236,6 +236,6 @@ go test ./http/endpoint -run '^Test(QueryHandler|DTOValidation)AllocationBudget$
 
 比较脚本要求 apidiff 在 PATH 内，也可用 -ApiDiff 传可执行文件绝对路径。脚本从本地 Git 标签导出源码，与当前工作目录分别生成模块 API，在临时目录保留结果。默认仅输出差异。传入 `-CheckLibrary` 时，正式库的不兼容导出变化会使脚本失败。示例差异继续输出，分页构造方式、Redis 命名空间等行为兼容性需单独核对。
 
-推送 dev 或对 dev、main 发起 PR 时，[候选版本检查](../.github/workflows/verify.yml) 运行 Linux race、独立 SQLite、模板生成、最近已合入的稳定标签和 `v0.2.7` 两次 API 比较。完整 verify 包含独立 SQLite，快速 Changed 模式跳过。`./scripts/verify.ps1 -Consumer` 或 `sh scripts/verify.sh --consumer` 还会在临时服务副本内生成 orders 并验证。固定版本模板验证不运行本地生成器。
+推送 dev 或对 dev、main 发起 PR 时，[候选版本检查](../.github/workflows/verify.yml) 运行 Linux race、独立 SQLite、模板生成、最近已合入的稳定标签和 `v0.2.7` 两次 API 比较。完整 verify 包含独立 SQLite，快速 Changed 模式跳过。`./scripts/verify.ps1 -Consumer` 或 `sh scripts/verify.sh --consumer` 还会验证 `frame new` 生成的工程和 orders、customers 两种模块。固定版本模式只生成服务并对固定依赖编译。候选检查用非 race 构建执行 `TestJSONRouteAllocationBudget`，模拟认证和带日志、指标的请求上限分别为 48 和 78 次分配。运行时间仅供对比。
 
 从仓库根目录运行 `go test ./http/openapi ./examples/applications/portal` 验证文档选择、分页、转换、表单、文件及路由。执行 `go test ./http/middleware ./app ./telemetry/otel ./examples/http/protocols ./examples/http/upload` 覆盖流量、模块依赖、调用链路和暂存文件清理。独立 SQLite 模块另测重复请求、事务回滚及游标导出。

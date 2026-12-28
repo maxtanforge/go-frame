@@ -4,6 +4,8 @@
 
 | 想完成的任务 | 阅读入口 | 验证命令 |
 |---|---|---|
+| 预览服务脚手架 | [生成服务与模块](../cmd/frame/README.md) | `go run ./cmd/frame new --dry-run --module example.org/shop shop` |
+| 离线检查服务路由 | [服务诊断](../templates/service/README.md#离线检查接口) | `go -C templates/service run ./cmd/api routes check`，先按模板说明执行 `go mod tidy` 或配置工作区 |
 | 跑通第一个请求 | [basic](basic/README.md) | `go run ./examples/basic` |
 | 实现带权限和事务的 CRUD | [分类 API](applications/api/README.md) | `go test ./examples/applications/api/...` |
 | 同一端口提供前端、API 和文档 | [portal](applications/portal/README.md) | `go run ./examples/applications/portal` |
