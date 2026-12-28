@@ -10,12 +10,12 @@
 | 职责 | 包 | 边界 |
 |---|---|---|
 | 独立基础能力 | id、optional、pagination、validation、concurrency | 独立消费，不依赖协议、驱动或启动装配 |
-| 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、快照；按声明约束省略值，保持部署模型独立 |
+| 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、快照与独立的变更路径副本；按声明约束省略值，保持部署模型独立 |
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配所有权，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
-| HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配；出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
-| 公开接口文档 | http/openapi | 只读取已编译的路由快照，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
-| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、三态字段布局、字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
+| HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配；响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
+| 公开接口文档 | http/openapi | 只读取已编译的路由快照，按输入转换策略描述字符串长度，可严格检查响应、描述认证方式与统一错误模型并生成可复用的文档处理器。路由、请求和业务包不需要依赖生成器 |
+| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
 | 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
 | SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 核心不导入驱动或 ORM，Redis 不套用 SQL 事务契约 |
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
@@ -40,7 +40,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 和路由。信号与退出码由消费程序管理。配置预检不连接资源，正式启动才连接、探活并回滚。
 热重载只更新显式允许的快照字段，不自动重建连接池。
 
-`templates/service` 是独立消费 module。验收复制模板，在受控临时副本接入工作区代码。
+`templates/service` 是独立消费 module。模板由 `NewDeclared` 统一编译公开路由，要求认证的模块通过 `NewAuthenticated` 装配。验收复制模板，在受控临时副本接入工作区代码。
 业务可选择目录布局，frame module 只生成可编辑的功能骨架。开发 CLI 和 Ent 代码生成属于
 工程工具；只有依赖成本或发布周期实际分化时才拆 module。
 
@@ -63,14 +63,14 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
 | 探针日志 | `router.Options.LogHealth`、`router.Options.AccessLog`、`Group.AccessLog`、`router.RouteLog`、`middleware.AccessPolicy`、`middleware.AccessOptions.Policy` | 默认只省略内置探针成功时的访问与操作记录，指标照常采集 |
-| DTO 路由组 | `endpoint.NewGroup`、`Group.Bind/BindMethods/Build/BuildNamed`、`Group.WithMultipart`、`request.MultipartOptions.Clone`、`request.MultipartOptions.FileLimits`、`request.FileLimits`、`router.Parameter.MinFiles/MaxFiles/Multiple`、`router.ParameterDescription.Multiple`、`router.Parameter.Required`、`router.Meta`、`NewDeclared/NewAuthenticated` | 启动编译，默认 v1。已声明路由提供 Policies、Contract 和中间件执行顺序 |
+| DTO 路由组 | `endpoint.NewGroup`、`Group.Bind/BindMethods/Build/BuildNamed`、`Group.WithMultipart`、`request.MultipartOptions.Clone`、`request.MultipartOptions.FileLimits`、`request.FileLimits`、`router.Parameter.MinFiles/MaxFiles/Multiple`、`router.ParameterDescription.Multiple`、`router.Parameter.Required`、`router.Meta`、`NewDeclared/NewAuthenticated` | 启动编译，默认 v1。完整声明提供 Policies、Contract 和中间件执行顺序。必填判断区分三态字段和 `dive` 之后的元素规则 |
 | 身份与单资源授权 | `auth.Bearer`、`auth.ResolveIdentity`、`WithIdentity`、`Identity[T]`、`AccessFunc` | 一次验证，独立资源策略不产生用户身份 |
-| DTO 与错误 | `request.PrepareType`、`Group.RejectUnknown`、`request.Options.WithDefaults`、`request.Options.RejectUnknown`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明，业务映射错误，框架负责输出和错误观察 |
+| DTO 与错误 | `request.PrepareType`、`Group.RejectUnknown`、`request.Options.WithDefaults`、`request.Options.RejectUnknown`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明。严格解码先报告具体字段错误，再报告未知键。业务映射错误，框架负责输出和错误观察。HEAD 只校验下载元数据并释放文件流 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |
 | 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`respond.MillisTime` | HTTP 层使用；分页统一采用 pagination 值模型，HTTP 入口负责参数/错误映射 |
-| 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs`、`tags.Options.WithDefaults` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。带校验方法的子对象使用具名字段。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
+| 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs`、`tags.Options.WithDefaults` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。带校验方法的子对象和 `optional.Field[T]` 使用具名字段。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
 | 部分更新字段 | `optional.Field[T]`、`Field.ValueOr`、嵌入字段的 `present` | 未传、null、具体值分离；业务决定可写列与可空规则 |
-| 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，文档访问由应用控制 |
+| 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口，`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
 | 分页与公开目录 | `endpoint.Group.Pagination`、`request.Schema.Pagination`、`router.Declared.Describe`、`Authenticated.Describe` | 请求与目录共享策略。公开描述按操作 ID 选择，内部快照保留规则与类型 |
 | 同端口分流 | `site.New`、`MatchesPath` | API、探针、站点分别交给原处理器，保留错误方法语义 |
 
@@ -81,7 +81,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 配置预检与解码 | `config.Prepare`、`Prepared.Decode`、`config.Decode` | 预检结构与默认值；来源合并后应用声明的 `default_cap`，再执行业务 Validate |
 | 启动来源组合 | `config/loader.New`、`Load` | 显式文件、环境快照与 CLI；不启动资源、不修改进程环境 |
 | 启动日志所有权 | `app/startup.Run`、`startup.LogSettings.Redaction` | 共用加载、日志创建、错误记录与关闭；业务持有资源装配 |
-| 运行时配置快照 | `config/reload.Manager`、`Watch` | 消费方声明动态字段、克隆和校验规则,可选 `Diff` 声明路径词汇、`Update` 返回变更路径集；只监听显式文件，不自动重建连接池 |
+| 运行时配置快照 | `config/reload.Manager`、`Watch` | 消费方声明动态字段、克隆和校验规则,可选 `Diff` 声明路径词汇、`Update` 返回变更路径的独立副本；只监听显式文件，不自动重建连接池 |
 | 注册与依赖 | `app.RegisterModules`、`app.Module` | 共享 Hook 依赖顺序，注册失败丢弃构建对象，运行时资源由 Start 和 Stop 持有 |
 | 资源启动、检查、清理 | `resource.New` 的 Hook/Probe/Value | 按启动顺序装配；不是全局依赖注册表 |
 | 模块启动依赖 | `app.Hook.DependsOn` | 启动前编译稳定拓扑序，缺失/重复/循环依赖阻止启动；服务排空后反向清理，失败 Hook 的部分初始化也回滚 |
@@ -118,7 +118,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 本地定时任务 | `schedule.New` | 间隔毫秒、五字段 Cron 显式时区；默认同任务不重叠、不补跑、不自动重试；多副本默认分别调度 |
 | Redis 租约 | `lock/redis.New`、`Locker.Acquire` | 借用连接、持有者检查、自动续期可选、失锁取消；释放等待受各自 context 限制，后台清理可能继续到原命令期限 |
 | 批量与并发准入 | `concurrency.Map`、`NewBoundedLimiter`、`middleware.Admission` | 固定 worker、有序结果、失败取消；显式等待数量/时间上限与过载拒绝，非分布式配额；NewLimiter 仅限制执行数 |
-| 出站 JSON 请求 | `httpclient.Client.DoJSON[T]`、`httpclient.DoJSON`、`DoJSONRequest` | 有限响应读取、统一状态错误、自动关闭响应体；泛型方法返回有类型值，包级入口接受任意 Doer |
+| 出站 JSON 请求 | `httpclient.Client.DoJSON[T]`、`httpclient.DoJSON`、`DoJSONRequest` | 有限响应读取、统一状态错误、自动关闭响应体；泛型方法返回有类型值，包级入口接受任意 Doer，空指针响应体按缺失处理 |
 | 原始出站请求／流式消费 | `httpclient.Client.Do` | 调用方负责关闭响应体，仍受客户端超时约束 |
 
 ### 日志与观测
@@ -127,7 +127,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 |---|---|---|
 | 字段与输出分类 | `redact.New`、`Policy.Wrap/Event/ProtectEvent`、`logger.Open` | 自定义 Sink 前过滤，同一策略仅复用未改动的事件。独立文件按容量、时间、份数和天数管理 |
 | 依赖追踪 | `telemetry.Adapter.TraceDependency` | 显式连接 SQL 和缓存跨度，底层通用包无需依赖 OTel |
-| HTTP 请求完成与路径保护 | `middleware.RequestEvent.TimedOut`、`router.Options.RedactPath` | 同一请求共享完成时的取消原因，敏感路径在访问与操作记录中使用路由模板 |
+| HTTP 请求完成与路径保护 | `middleware.RequestEvent.TimedOut`、`router.Options.RedactPath` | 访问和操作记录共用首次完成的时间与请求错误，以该时间判断截止，敏感路径在访问与操作记录中使用路由模板 |
 | 指标方法标签 | `middleware.MetricMethod`、`RequestEvent.MetricMethod` | 标准方法或 `_OTHER`；原始 Method 仅用于日志等非指标场景 |
 | 请求关联与日志 | `trace.IntoContext`、`trace.ValidID`、`logger.FromContext` | 出入站共享格式校验；关联 ID 不是标准分布式 span，也不是可信身份 |
 | 标准 HTTP 链路与日志关联 | `telemetry.New`、Adapter.Handler/Transport、`LogHandler` | 显式注入 OpenTelemetry provider，使用 W3C 传播；SDK/exporter 由应用关闭 |
@@ -198,7 +198,7 @@ request.Prepared、tags.Prepared 和 binding handler 在启动时准备并复用
 | 普通分页 | current、size、total、pages、records；空 records 为数组 |
 | 无总数分页 | current、size、has_more、records，使用独立 Slice |
 | 字段错误 | 内部保留完整 Issues，HTTP 只输出首条公开消息和 null data |
-| 预算与 schema | respond 对原始 ErrLimit 返回安全 400；binding 标签工作量预算及 JSON 结构/正文限制按入口契约返回 413；静态/运行时 ErrSchema 属内部错误 |
+| 预算与 schema | 原始 ErrLimit 和 binding 标签校验工作量超限返回安全 400；JSON 结构或正文超限返回 413；静态/运行时 ErrSchema 属内部错误 |
 | 业务错误 | httperror.Error 显式分离公开消息与内部 cause；MapError 只映射业务回调，nil 映射不吞错，未知内部原因不公开 |
 | 子操作超时 | 保留显式 HTTP 错误，否则内部 500；自定义校验的子取消/超时不公开 joined 内部诊断 |
 | 请求取消/超时 | 请求自身取消不追加写出；请求自身超时在未提交时为 504，已提交不追加包络 |
@@ -220,4 +220,4 @@ database.Executor 为池和 SQL 事务共享的执行接口。一个原子用例
 
 数据库驱动、Schema 和迁移归业务。Redis 后端故障以错误返回；Pipeline 不保证原子性，TxPipeline 和 Lua 也不提供业务错误回滚。[SQL 适配](../database/README.md) · [Redis 适配](../redis/README.md)
 
-Hook Start/Stop 的 panic 转为 PanicError，启动失败包含半初始化资源的逆序清理；单个 Stop 失败不截断其余清理。OnShutdown 通知的 panic 同样保留诊断，服务排空和逆序资源清理继续执行。App 和 Group 调用 Service.Run/Shutdown/Close 时也保留 PanicError；Shutdown 失败后尝试 Close，Close 失败仍继续其余清理，各阶段错误合并返回。Group 在子服务回调所在 goroutine 内恢复，Close 的失败诊断按成员缓存；回调自行创建的 goroutine 不在恢复范围内。等待 Run 仍受排空预算约束，回调须配合 context，Close 须及时返回。具体排空与强制关闭行为见[应用生命周期](../app/README.md)。
+Hook Start/Stop 的 panic 转为 PanicError，启动失败包含半初始化资源的逆序清理；单个 Stop 失败不截断其余清理。OnShutdown 通知的 panic 同样保留诊断，服务排空和逆序资源清理继续执行。App 在构造时确定直接管理服务的排空、强制关闭、回滚和诊断策略，包装后的服务按自己的公开生命周期执行。App 和 Group 调用 Service.Run/Shutdown/Close 时也保留 PanicError；Shutdown 失败后尝试 Close，Close 失败仍继续其余清理，各阶段错误合并返回。Group 在子服务回调所在 goroutine 内恢复，Close 的失败诊断按成员缓存；回调自行创建的 goroutine 不在恢复范围内。等待 Run 仍受排空预算约束，回调须配合 context，Close 须及时返回。具体排空与强制关闭行为见[应用生命周期](../app/README.md)。

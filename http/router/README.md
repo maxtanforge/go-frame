@@ -1,6 +1,8 @@
 # HTTP router
 
-**新接口**　从 [DTO 路由组](../endpoint/README.md) 开始，调用 Bind 和 Build 后把组交给 NewDeclared 或 NewAuthenticated。前者用于公开服务，后者统一认证。已有原生处理器和特殊协议可继续通过 Route 或底层 chi 路由接入。每条请求链只挂载一次框架路由器。
+**新接口**　从 [DTO 路由组](../endpoint/README.md) 开始，调用 Bind 和 Build 后把组交给 NewDeclared 或 NewAuthenticated。前者用于公开服务，后者统一认证。已有原生处理器和特殊协议可继续通过 Route 或底层 chi 路由接入。每条请求链只挂载一次框架路由器。保留 `Route` 的完整声明，直接调用 `Route.Handler` 会跳过路由器装配的认证与中间件。
+
+`Parameter.Required()` 判断省略字段是否会被拒绝。三态字段缺失时只执行 `present`，即使前面有 `omitempty` 也一样。普通字段按规则顺序判断，`dive` 之后的规则只约束元素。
 
 
 For typed business handlers, use `Route{Method, Path, Public, Operation}.Bind(...)`

@@ -16,7 +16,7 @@
 | [`config`](../config/README.md) | 业务配置解码、Prepare 结构预检、来源合并后应用 `default_cap` 并校验，脱敏诊断 |
 | [`config/loader`](../config/loader/README.md) | 显式 YAML/dotenv、环境变量快照和 CLI 来源组合 |
 | [`config/dotenv`](../config/README.md)、[`config/yaml`](../config/README.md) | dotenv 与 YAML 配置来源解析 |
-| [`config/reload`](../config/reload/README.md) | 配置热重载：快照管理、变更 Diff 与文件 Watch 触发更新 |
+| [`config/reload`](../config/reload/README.md) | 配置热重载提供独立快照和变更路径副本，支持文件 Watch 触发更新 |
 | [`identity`](../identity/README.md) | 服务/版本/环境/实例元数据，跨平台安全的实例日志路径 |
 | [`health`](../health/README.md) | 必需／可选检查、总超时、独立并发池、降级状态、退出就绪门控 |
 | [`concurrency`](../concurrency/README.md) | 有序批处理、进程内准入及共享执行预算，调用方通过 `Execute` 执行任务、`Shutdown` 排空 |
@@ -34,12 +34,12 @@
 | [`http/health`](../http/health/README.md) | 将 health 报告输出为 HTTP 健康端点 |
 | [`http/request`](../http/request/README.md) | DTO 默认忽略多余字段，`Group.RejectUnknown` 开启严格检查，`Options.WithDefaults` 继承未指定的输入选项。路径精确匹配，低层解码保留严格检查。支持参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件 |
 | [`http/binding`](../http/binding/README.md) | 声明式 DTO、Query、JSON、Path、双来源绑定，以及表单、文件和 XML 接入。`WithStagedFiles` 在完整校验后调用保存回调，`WithStagedForm` 供自定义协议适配器校验原始字段 |
-| [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、错误映射、终态观察和流式文件响应，`GeneratedFile` 按需生成内容 |
-| [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON，支持显式认证方式、统一失败响应、长度约束及可选枚举，可严格检查响应模型并用 `NewHandler` 复用文档，文档发布由应用负责 |
-| [`http/client`](../http/client/README.md) | 复用连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用 |
+| [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、错误映射、终态观察和流式文件响应，`GeneratedFile` 按需生成内容。HEAD 跳过读取和生成 |
+| [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON，支持显式认证方式、统一失败响应、按 `trim` 策略生成的字符串长度约束及可选枚举，可严格检查响应模型并用 `NewHandler` 复用文档，文档发布由应用负责 |
+| [`http/client`](../http/client/README.md) | 复用连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用，识别自定义 Doer 返回的空指针响应体 |
 | [`auth/principal`](../auth/principal/README.md)、[`auth/token`](../auth/token/README.md)、[`auth/http`](../auth/http/README.md) | 请求身份、加密令牌、公开名单与默认认证、`ResolveIdentity` 单次验签后补全身份和单项资源授权 |
 | [`validation`](../validation/README.md) | 无协议依赖的公共字段校验契约、`Context.AnyPresent` 与固定规则 |
-| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，注册时拒绝匿名嵌入带校验方法的类型，`Options.WithDefaults` 合并路由组校验配置，`Prepared.BindingIssues` 按字段覆盖绑定消息，支持 msg、数组通用键和组级日期默认值。endpoint 与 binding 对可合并的字段问题均按路径优先返回 |
+| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，注册时拒绝匿名嵌入带校验方法的类型和位置错误的 `optional.Field`，`Options.WithDefaults` 合并路由组校验配置，`Prepared.BindingIssues` 按字段覆盖绑定消息，支持 msg、数组通用键和组级日期默认值。endpoint 与 binding 对可合并的字段问题均按路径优先返回 |
 | [`optional`](../optional/README.md) | PATCH 字段缺失、null 和实际值的三态表示，`ValueOr` 仅对缺失字段使用后备值 |
 
 ### 数据与缓存
@@ -74,7 +74,7 @@
 
 每条请求链使用一个框架 router。认证服务在启动时汇总功能模块的路由声明，`NewAuthenticated` 先匹配方法和路径，再执行认证。GET 和 HEAD 单独声明。只注册 GET 时，对应的 HEAD 返回 405 和 `Allow: GET`。公开健康端点时需同时声明两种方法。认证主体来自请求 context，业务用例负责资源级授权。[路由与认证](../http/router/README.md)
 
-普通入口由 endpoint.Group 在启动时完成输入与校验编译，请求到达后完成解码和字段校验。业务回调可通过 `MapError` 映射错误，`respond.Messages` 配置框架默认消息，`httperror.Error.Message` 对客户端公开，`Err` 保存内部原因。字段错误、取消、超时与响应已提交时的处理见[输入输出与失败契约](architecture.md#输入输出与失败契约)。
+普通入口由 endpoint.Group 在启动时完成输入与校验编译，路由目录与 OpenAPI 按相同规则判断 `optional.Field` 是否必须传入，请求到达后完成解码和字段校验。业务回调可通过 `MapError` 映射错误，`respond.Messages` 配置框架默认消息，`httperror.Error.Message` 对客户端公开，`Err` 保存内部原因。字段错误、取消、超时与响应已提交时的处理见[输入输出与失败契约](architecture.md#输入输出与失败契约)。
 
 普通 API 与 SSE 共用服务时，可关闭全局路由超时，单独为普通 API 组设置 `middleware.Deadline`。SSE 还需检查服务端写超时，使用请求 context 管理断开和心跳；首次提交响应后只能继续流式输出或结束传输。[HTTP 服务](../http/server/README.md) · [流式协议示例](../examples/http/protocols/README.md)
 

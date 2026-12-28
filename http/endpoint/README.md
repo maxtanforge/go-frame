@@ -20,12 +20,20 @@ func register(h *Handler, permission func(http.Handler) http.Handler) (router.Gr
 
 Handler 的导出方法形如 `Page(context.Context, *PageReq) (PageVO, error)`。上述路径为 `GET /system/user/v1/page`。将构建结果放进 `router.AuthenticatedOptions.Groups`。匿名服务选择 `router.NewDeclared`，它拒绝带认证要求的路由。
 
+| 作用范围 | 写法 | 生效时机 |
+|---|---|---|
+| 当前组 | `g.RequireAuth()`、`g.Binding(...)`、`g.Use(...)` | 影响该组后续绑定和之后创建的子组 |
+| 子组 | `child := g.Group("/items")` | 创建时复制配置，之后独立修改 |
+| 单个方法 | `g.With().RejectUnknown()`、`g.Public()`、`g.WithAccess(...)` | 只绑定一次，其他方法沿用原组设置 |
+
+认证组中的公开例外应从未要求认证的父组派生。同一声明同时设置公开和强制认证会导致启动失败。
+
 - 子组在创建时复制父配置，先配父组再建子组。`Version("v2")` 或 `WithoutVersion()` 修改默认版本。单个 DTO 可声明 `version:"v2"` 或 `version:"-"`。接入旧接口先核对 URL。
 - `Use(permission, audit)` 按进入顺序执行标准 HTTP 函数。`UseAt(router.Matched, fn)` 在认证之前执行，此时没有可信用户。`With(fn).Bind(h.Export)` 只影响指定方法，避免再对整个控制器重复 Bind。`Public()` 只给单个固定路径使用。`WithAccess(check)` 独立验证指定资源。
 - `Intercept` 在绑定与校验成功后运行。首个拦截器在最外层。可以提前返回，也可以同步调用一次 next，传递原 context 或其子 context。返回值须符合方法声明。重复执行方法会失败。
 - 直接在字段声明 query、form 或 json。路径参数写 `ID string `path:"id"`` 并在路由使用 `/{id}`。同时有 JSON 时把其他字段放在未标注的值结构体 `Body` 下，请求体仍直接发送该对象。不要在路径和请求体重复声明 ID。多段上传使用 `WithMultipart`。XML 和已有复杂自定义绑定走显式适配器。
 - `Binding` 按项覆盖当前组的输入和校验设置。零值继承已有配置，校验消息按键覆盖，显式空 map 清除继承的消息。`WithInput` 整体替换选择函数，`WithInput(nil)` 只清除继承的选择函数。路径来自 chi，错误映射统一配置在 router.Options.Errors。设置 PathParams 或 MapError 将导致启动失败。
-- 仅返回 error 默认成功包络，可声明 `status:"204"`。下载返回 `(respond.File, error)` 或 `(respond.GeneratedFile, error)`。`Policies()` 的 Contract 包含接口标识、分组、版本、参数来源、类型、校验、缺省值、转换和响应说明。元数据不含请求值，默认值和摘要应可公开。用 [openapi.Generate](../openapi/README.md) 从已编译的目录生成 JSON。
+- 仅返回 error 默认成功包络，可声明 `status:"204"`。若提交前已到请求截止时间，返回 504。下载返回 `(respond.File, error)` 或 `(respond.GeneratedFile, error)`。`Policies()` 的 Contract 包含接口标识、分组、版本、参数来源、类型、校验、缺省值、转换和响应说明。元数据不含请求值，默认值和摘要应可公开。用 [openapi.Generate](../openapi/README.md) 从已编译的目录生成 JSON。
 
 `With().Operation(operationhttp.Metadata{Action:"legacy.create"}).Bind(h.Create)` 可单独保留旧审计动作。未显式给出的 Action 和 Description 分别继承 operationId 和 summary。Contract.Envelope 表示是否使用响应信封，RequestType 与 ResponseType 提供进程内类型供文档适配，序列化目录时跳过这两个反射类型。
 
