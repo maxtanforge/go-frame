@@ -2,7 +2,9 @@ package bootstrap
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,46 @@ import (
 
 	"github.com/maxtanforge/go-frame/app/command"
 )
+
+func TestInspectRejectsFlagInPlaceOfBaseline(t *testing.T) {
+	var out bytes.Buffer
+	args := []string{"openapi", "check", "--set=framework.redis.password=private-value"}
+	err := Execute(t.Context(), args, &out, func(string) (string, bool) { return "", false }, command.BuildInfo{})
+	if err == nil || strings.Contains(err.Error(), "private-value") || out.Len() != 0 {
+		t.Fatal("missing baseline must fail without echoing a configuration flag")
+	}
+}
+
+func TestInspectCanceledDuringLoad(t *testing.T) {
+	for _, args := range [][]string{
+		{"config", "check"}, {"config", "explain"}, {"routes"}, {"routes", "check"},
+		{"openapi", "export"}, {"openapi", "check", "missing.json"},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		var out bytes.Buffer
+		err := Execute(ctx, args, &out, func(string) (string, bool) {
+			cancel()
+			return "", false
+		}, command.BuildInfo{})
+		cancel()
+		if !errors.Is(err, context.Canceled) || out.Len() != 0 {
+			t.Errorf("%v: expected cancellation without output, got %v and %d bytes", args, err, out.Len())
+		}
+	}
+}
+
+func TestInspectRequiresContextAndOutput(t *testing.T) {
+	lookup := func(string) (string, bool) { return "", false }
+	var missing context.Context
+	for _, args := range [][]string{{"routes"}, {"openapi", "export"}, {"config", "check"}} {
+		if Execute(missing, args, &bytes.Buffer{}, lookup, command.BuildInfo{}) == nil {
+			t.Errorf("%v: accepted nil context", args)
+		}
+		if Execute(t.Context(), args, nil, lookup, command.BuildInfo{}) == nil {
+			t.Errorf("%v: accepted nil output", args)
+		}
+	}
+}
 
 func TestOpenAPICheckKeepsIntegerPrecision(t *testing.T) {
 	a := []byte(`{"info":{"version":"one"},"maximum":9007199254740992}`)

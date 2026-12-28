@@ -69,7 +69,9 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 		switch action {
 		case "export":
 		case "check":
-			if len(rest) == 0 || rest[0] == "" {
+			// A misplaced configuration flag may carry a secret. Never pass it
+			// to ReadFile, whose path errors include the entire argument.
+			if len(rest) == 0 || rest[0] == "" || strings.HasPrefix(rest[0], "-") {
 				return errors.New("expected OpenAPI baseline file")
 			}
 			baseline, rest = rest[0], rest[1:]
@@ -79,6 +81,9 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 	}
 	loaded, err := loadSettings(rest, lookup)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	s := loaded.Value
@@ -94,6 +99,9 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if action == "routes" {
 		return json.NewEncoder(out).Encode(routeRows(api))
 	}
@@ -107,6 +115,9 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if action == "export" {
 		_, err = fmt.Fprintln(out, string(doc))
 		return err
@@ -117,6 +128,9 @@ func inspect(ctx context.Context, args []string, out io.Writer, lookup func(stri
 			return err
 		}
 		if err = compareDocuments(previous, doc); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 	}

@@ -5,6 +5,7 @@ package bootstrap
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -19,13 +20,22 @@ import (
 // Execute keeps inspection commands outside the runtime and never exits.
 // Run failures are logged by startup.Run; callers use errors for exit status.
 func Execute(ctx context.Context, args []string, out io.Writer, lookup func(string) (string, bool), build command.BuildInfo) error {
+	if ctx == nil {
+		return errors.New("command: context is required")
+	}
+	if len(args) > 0 && args[0] != "run" && out == nil {
+		return errors.New("command: inspection output is required")
+	}
 	if len(args) > 0 && (args[0] == "routes" || args[0] == "openapi") {
 		return inspect(ctx, args, out, lookup, build.Version)
 	}
 	return command.Execute(ctx, args, command.Options{Build: build, Out: out,
-		Check: func(_ context.Context, args []string, explain bool) error {
+		Check: func(ctx context.Context, args []string, explain bool) error {
 			loaded, err := loadSettings(args, lookup)
 			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
 				return err
 			}
 			if explain {

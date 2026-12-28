@@ -39,7 +39,9 @@ go run ./cmd/api openapi check openapi.json --config config.yaml
 
 `routes` 输出按路径和方法排序的内部检查清单，包含公开性、资源检查、命名中间件执行顺序、操作 ID、必填字段和路由级慢请求阈值。省略阈值表示继承。不要把内部清单当作公开接口。新增依赖时，保留可离线构造的声明，不能把探活当成编译的先决条件。
 
-`routes check` 编译完整路由并严格检查所选公开响应。导出范围由 [inspect.go](internal/bootstrap/inspect.go) 中的 `OperationIDs` 明确指定，默认只包含 `greeting.create`。基线必须是 UTF-8 编码的单份 JSON 文档，不能重复声明同一对象键。`info.version` 必须是非空白字符串。对比时忽略 JSON 排版、对象键顺序和合法的 `info.version` 值变化，其他差异都会使检查失败。差异须人工评估，新增接口也会触发检查。
+`routes check` 编译完整路由并严格检查所选公开响应。导出范围由 [inspect.go](internal/bootstrap/inspect.go) 中的 `OperationIDs` 明确指定，默认只包含 `greeting.create`。
+
+`openapi check` 后先写基线文件路径，再写配置选项。文件名以 `-` 开头时，请写成 `./-baseline.json`，避免与选项混淆。基线必须是 UTF-8 编码的单份 JSON 文档，不能重复声明同一对象键。`info.version` 必须是非空白字符串。对比时忽略 JSON 排版、对象键顺序和合法的 `info.version` 值变化，其他差异都会使检查失败。差异须人工评估，新增接口也会触发检查。
 
 ## 装配接口与依赖
 
