@@ -56,20 +56,36 @@ func (c *Contract) validate() error {
 // Describe returns only explicitly selected operations, in caller order.
 // Unknown or repeated IDs reject the whole selection. No IDs selects nothing.
 func (r *Declared) Describe(operationIDs ...string) ([]Description, error) {
-	byID := make(map[string]*RoutePolicy, len(r.policies))
+	if len(operationIDs) == 0 {
+		return []Description{}, nil
+	}
+	// Index the selection, not the entire route catalog. A nil value means
+	// the requested ID has not yet been found in the compiled policies.
+	byID := make(map[string]*RoutePolicy, len(operationIDs))
+	for _, id := range operationIDs {
+		byID[id] = nil
+	}
+	remaining := len(byID)
 	for i := range r.policies {
 		p := &r.policies[i]
-		if c := p.Contract; c != nil && c.OperationID != "" {
-			byID[c.OperationID] = p
+		c := p.Contract
+		if c == nil || c.OperationID == "" {
+			continue
 		}
+		if match, wanted := byID[c.OperationID]; wanted && match == nil {
+			byID[c.OperationID] = p
+			remaining--
+			if remaining == 0 {
+				break
+			}
+		}
+	}
+	if remaining != 0 || len(byID) != len(operationIDs) {
+		return nil, errors.New("router: unknown or repeated description operation ID")
 	}
 	out := make([]Description, 0, len(operationIDs))
 	for _, id := range operationIDs {
-		p, ok := byID[id]
-		if !ok {
-			return nil, errors.New("router: unknown or repeated description operation ID")
-		}
-		delete(byID, id)
+		p := byID[id]
 		c := p.Contract
 		d := Description{Method: p.Method, Path: p.Path, OperationID: id, Version: c.Version, Summary: c.Summary, Tags: slices.Clone(c.Tags), Status: c.Status, Envelope: c.Envelope, File: c.File, Access: "authenticated"}
 		if p.ResourceAccess {
