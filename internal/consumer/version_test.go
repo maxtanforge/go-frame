@@ -20,6 +20,7 @@ func TestReleaseVersionConsistency(t *testing.T) {
 	}
 	for _, tc := range []struct{ file, pattern string }{
 		{"CHANGELOG.md", `(?m)^## \[(v[^\]]+)\]`},
+		{"examples/database/transactions/sqlitetest/go.mod", `(?m)^\s*(?:require\s+)?github\.com/maxtanforge/go-frame\s+(\S+)`},
 		{"templates/service/go.mod", `(?m)^\s*(?:require\s+)?github\.com/maxtanforge/go-frame\s+(\S+)`},
 		{"README.md", "当前版本为 `([^`]+)`"},
 		{"docs/verification.md", "当前版本为 `([^`]+)`"},
