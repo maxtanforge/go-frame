@@ -8,9 +8,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/maxtanforge/go-frame/http/binding"
 	"github.com/maxtanforge/go-frame/http/request"
@@ -39,6 +41,27 @@ func stagedRequest(t *testing.T, name string) *http.Request {
 	r := httptest.NewRequestWithContext(t.Context(), "POST", "/", &buf)
 	r.Header.Set("Content-Type", m.FormDataContentType())
 	return r
+}
+
+type elapsedUpload struct{ context.Context }
+
+func (elapsedUpload) Deadline() (time.Time, bool) { return time.Unix(1, 0), true }
+
+func TestElapsedUploadNeverCallsFormCallback(t *testing.T) {
+	dir := t.TempDir()
+	r := stagedRequest(t, "report").WithContext(elapsedUpload{t.Context()})
+	opts := request.MultipartOptions{FileFields: []string{"file"}}
+	called := false
+	_, err := binding.WithStagedForm(httptest.NewRecorder(), r, dir, opts,
+		func(context.Context, url.Values, []binding.StagedFile) (int, error) {
+			called = true
+			return 0, nil
+		})
+	require.False(t, called)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Empty(t, entries)
 }
 
 func TestStagedFilesCleanup(t *testing.T) {

@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/maxtanforge/go-frame/http/httperror"
 	"github.com/stretchr/testify/require"
@@ -32,6 +34,34 @@ func uploadRequest(t *testing.T, content string) (*bytes.Buffer, string) {
 		t.Fatal(err)
 	}
 	return &body, m.FormDataContentType()
+}
+
+type uploadDeadline struct {
+	context.Context
+	at time.Time
+}
+
+func (c uploadDeadline) Deadline() (time.Time, bool) { return c.at, true }
+
+func TestMultipartDeadlineDuringCallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		body, media := uploadRequest(t, "hello")
+		ctx := uploadDeadline{t.Context(), time.Now().Add(time.Second)}
+		r := httptest.NewRequestWithContext(ctx, "POST", "/", body)
+		r.Header.Set("Content-Type", media)
+		called := false
+		values, err := StreamMultipart(httptest.NewRecorder(), r, func(ctx context.Context, u Upload) error {
+			called = true
+			time.Sleep(2 * time.Second)
+			require.NoError(t, ctx.Err())
+			_, readErr := io.ReadAll(u.Reader)
+			require.ErrorIs(t, readErr, context.DeadlineExceeded)
+			return nil
+		}, MultipartOptions{FileFields: []string{"file"}})
+		require.True(t, called)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Nil(t, values)
+	})
 }
 
 func TestMultipartWholeBodyLimitWithReadingCallback(t *testing.T) {

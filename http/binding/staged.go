@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/maxtanforge/go-frame/http/request"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/validation"
 )
 
@@ -35,7 +36,7 @@ func WithStagedFiles[T, R any](w http.ResponseWriter, r *http.Request, d *Multip
 		if err != nil {
 			return result, err
 		}
-		if err := ctx.Err(); err != nil {
+		if err := errdetail.ContextError(ctx); err != nil {
 			return result, err
 		}
 		return save(ctx, out, files)
@@ -60,7 +61,7 @@ func WithStagedForm[R any](w http.ResponseWriter, r *http.Request, dir string, o
 		}
 	}()
 	values, err := request.StreamMultipart(w, r, func(ctx context.Context, u request.Upload) (copyErr error) {
-		if e := ctx.Err(); e != nil {
+		if e := errdetail.ContextError(ctx); e != nil {
 			return e
 		}
 		f, e := os.CreateTemp(dir, "upload-*")
@@ -79,7 +80,7 @@ func WithStagedForm[R any](w http.ResponseWriter, r *http.Request, dir string, o
 	if err != nil {
 		return result, err
 	}
-	if err = r.Context().Err(); err != nil {
+	if err = errdetail.ContextError(r.Context()); err != nil {
 		return result, err
 	}
 	return fn(r.Context(), values, staged)

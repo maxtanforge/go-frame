@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 )
 
 // FileLimits restricts one allowed file field. A zero Max uses the total limit.
@@ -129,7 +131,7 @@ type uploadReader struct {
 }
 
 func (r *uploadReader) Read(p []byte) (int, error) {
-	if e := r.ctx.Err(); e != nil {
+	if e := errdetail.ContextError(r.ctx); e != nil {
 		r.err = e
 		return 0, e
 	}
@@ -156,7 +158,8 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 	if err != nil {
 		return nil, err
 	}
-	if err = r.Context().Err(); err != nil {
+	ctx := r.Context()
+	if err = errdetail.ContextError(ctx); err != nil {
 		return nil, err
 	}
 	media, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -188,7 +191,7 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 	values := url.Values{}
 	parts, files, fields := 0, 0, 0
 	for {
-		if err = r.Context().Err(); err != nil {
+		if err = errdetail.ContextError(ctx); err != nil {
 			return nil, err
 		}
 		// RawPart preserves the transmitted bytes: no implicit transfer decoding.
@@ -231,7 +234,7 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 			if fields > o.MaxFields {
 				return nil, inputFailure(413)
 			}
-			raw, e := io.ReadAll(io.LimitReader(&uploadReader{ctx: r.Context(), src: part}, o.MaxFieldBytes+1))
+			raw, e := io.ReadAll(io.LimitReader(&uploadReader{ctx: ctx, src: part}, o.MaxFieldBytes+1))
 			if e != nil {
 				return nil, bodyFailure(e)
 			}
@@ -266,23 +269,27 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 			if len(types) > 0 && !types[media] || len(limit.AllowedMediaTypes) > 0 && !slices.Contains(limit.AllowedMediaTypes, media) {
 				return nil, inputFailure(415)
 			}
-			stream := &uploadReader{ctx: r.Context(), src: part}
+			// NextRawPart can block until the request budget has elapsed.
+			if err = errdetail.ContextError(ctx); err != nil {
+				return nil, err
+			}
+			stream := &uploadReader{ctx: ctx, src: part}
 			maxBytes := o.MaxFileBytes
 			if limit.MaxBytes > 0 {
 				maxBytes = limit.MaxBytes
 			}
 			limited := &io.LimitedReader{R: stream, N: maxBytes + 1}
-			e = onFile(r.Context(), Upload{Field: name, Filename: part.FileName(), MediaType: media, Reader: limited})
+			e = onFile(ctx, Upload{Field: name, Filename: part.FileName(), MediaType: media, Reader: limited})
 			if stream.err != nil {
 				return nil, bodyFailure(stream.err)
 			}
 			if limited.N == 0 {
 				return nil, inputFailure(413)
 			}
+			if err = errdetail.ContextError(ctx); err != nil {
+				return nil, err
+			}
 			if e != nil {
-				if r.Context().Err() != nil {
-					return nil, r.Context().Err()
-				}
 				return nil, fmt.Errorf("multipart upload: %w", e)
 			}
 			// A callback may inspect only a prefix; still enforce the full part limit.
@@ -305,7 +312,7 @@ func StreamMultipart(w http.ResponseWriter, r *http.Request, onFile UploadHandle
 	if _, err = io.Copy(io.Discard, copyRequest.Body); err != nil {
 		return nil, bodyFailure(err)
 	}
-	if err = r.Context().Err(); err != nil {
+	if err = errdetail.ContextError(ctx); err != nil {
 		return nil, err
 	}
 	for name, limit := range o.FileLimits {
