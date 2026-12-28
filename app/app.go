@@ -53,9 +53,10 @@ type Options struct {
 
 // App runs once. Construct another App to restart a service.
 type App struct {
-	service Service
-	opts    Options
-	started atomic.Bool
+	run      func() error
+	shutdown shutdownPlan
+	opts     Options
+	started  atomic.Bool
 }
 
 // New validates configuration and takes a snapshot of the hook list.
@@ -84,7 +85,7 @@ func New(service Service, opts Options) (*App, error) {
 		return nil, err
 	}
 	opts.Hooks = hooks
-	return &App{service: service, opts: opts}, nil
+	return &App{run: service.Run, shutdown: planShutdown(service), opts: opts}, nil
 }
 
 // Run starts dependencies and serves until cancellation or a server error.
@@ -119,7 +120,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	cancelStart()
 	result := make(chan error, 1)
-	go func() { result <- runSafely(a.service.Run) }()
+	go func() { result <- runSafely(a.run) }()
 	var runErr error
 	finished := false
 	select {
@@ -152,20 +153,10 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		timer.Stop()
 	}
-	group, grouped := a.service.(*Group)
-	drainErr := runSafely(func() error {
-		return drainService(drainCtx, a.service)
-	})
-	forceClose := func() error {
-		if grouped {
-			group.closePending()
-			return nil // Member close failures are collected with the group diagnostics.
-		}
-		return runSafely(a.service.Close)
-	}
+	drainErr := runSafely(func() error { return a.shutdown.drain(drainCtx) })
 	var forceErr error
 	if drainErr != nil {
-		forceErr = forceClose()
+		forceErr = runSafely(a.shutdown.forceClose)
 	}
 	if !finished {
 		select {
@@ -173,7 +164,7 @@ func (a *App) Run(ctx context.Context) error {
 		case <-drainCtx.Done():
 			if drainErr == nil {
 				drainErr = drainCtx.Err()
-				forceErr = forceClose()
+				forceErr = runSafely(a.shutdown.forceClose)
 			}
 			// Prefer an already available result over the simultaneous deadline.
 			// A service that ignores Close may outlive the budget; never wait for it
@@ -184,21 +175,39 @@ func (a *App) Run(ctx context.Context) error {
 			}
 		}
 	}
-	var groupErr error
-	if grouped {
-		groupErr = group.diagnostics(runErr)
+	var diagnostics error
+	if a.shutdown.diagnostics != nil {
+		diagnostics = a.shutdown.diagnostics(runErr)
 	}
-	return errors.Join(runErr, notificationErr, drainErr, forceErr, groupErr, a.stop(stopCtx, active))
+	return errors.Join(runErr, notificationErr, drainErr, forceErr, diagnostics, a.stop(stopCtx, active))
 }
 
-func drainService(ctx context.Context, service Service) error {
+type shutdownPlan struct {
+	drain       func(context.Context) error
+	forceClose  func() error
+	rollback    func() error
+	diagnostics func(error) error
+}
+
+// Match only directly supervised services. An embedding wrapper owns its
+// Shutdown and Close methods even when it embeds a Task or Group.
+func planShutdown(service Service) shutdownPlan {
 	switch s := service.(type) {
 	case *Task:
-		return s.drain(ctx)
+		return shutdownPlan{drain: s.drain, forceClose: s.Close}
 	case *Group:
-		return s.waitForDrain(ctx)
+		// Member close failures are reported once through diagnostics.
+		return shutdownPlan{
+			drain: s.waitForDrain,
+			forceClose: func() error {
+				s.closePending()
+				return nil
+			},
+			rollback:    s.Close,
+			diagnostics: s.diagnostics,
+		}
 	default:
-		return service.Shutdown(ctx)
+		return shutdownPlan{drain: service.Shutdown, forceClose: service.Close}
 	}
 }
 
@@ -207,8 +216,8 @@ func (a *App) rollback(active int) error {
 	defer cancel()
 	var closeErr error
 	// A Group owns its accepted services before Run, including partial composition.
-	if group, ok := a.service.(*Group); ok {
-		closeErr = runSafely(group.Close)
+	if a.shutdown.rollback != nil {
+		closeErr = runSafely(a.shutdown.rollback)
 	}
 	return errors.Join(closeErr, a.stop(ctx, active))
 }

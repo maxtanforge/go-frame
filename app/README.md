@@ -82,6 +82,8 @@ stopping any hooks. The composition Hook's Stop owns its other local cleanup.
 升级时，若组合 Hook 的 Stop 已有 `group.Close()`，请移除该调用并保留其他清理。
 App 直接管理 Group 时已负责启动回滚，重复调用会再次报告缓存的关闭错误。
 
+`app.New` 根据直接传入的服务确定停机策略。业务包装 `Group` 或 `Task` 后，App 调用包装服务的 `Shutdown` 和 `Close`。包装者需自行安排启动失败时已接纳资源的回收。
+
 App 管理 Group 时，成员排空失败由 Group 执行强制关闭。排空预算耗尽时，Group 只关闭尚未完成排空的成员。
 成员的运行、排空和关闭错误一并返回。直接调用 Group.Shutdown 仍可获得成员运行诊断，
 直接调用 Task.Shutdown 仍可获得任务回调错误。

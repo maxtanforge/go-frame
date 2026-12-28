@@ -307,7 +307,7 @@ func (g *Group) waitForDrain(ctx context.Context) error {
 			for _, i := range node.leaves {
 				m := group.members[i]
 				wg.Go(func() {
-					err := runSafely(func() error { return drainService(ctx, m.Service) })
+					err := runSafely(func() error { return planShutdown(m.Service).drain(ctx) })
 					if err != nil {
 						group.mu.Lock()
 						group.shutdownErrors[i] = fmt.Errorf("app: shutdown %s: %w", m.Name, err)

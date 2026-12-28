@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 type testService struct {
@@ -18,6 +20,33 @@ type testService struct {
 func (s *testService) Run() error                         { return s.run() }
 func (s *testService) Shutdown(ctx context.Context) error { return s.shutdown(ctx) }
 func (s *testService) Close() error                       { return s.close() }
+
+type wrappedGroup struct {
+	*Group
+	shutdownCalled bool
+}
+
+func (s *wrappedGroup) Shutdown(ctx context.Context) error {
+	s.shutdownCalled = true
+	return s.Group.Shutdown(ctx)
+}
+
+func TestWrappedGroupKeepsServiceBoundary(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stop := make(chan struct{})
+	group, err := NewGroup(NamedService{Name: "worker", Service: &testService{
+		run:      func() error { cancel(); <-stop; return nil },
+		shutdown: func(context.Context) error { close(stop); return nil },
+		close:    func() error { return nil },
+	}})
+	require.NoError(t, err)
+	wrapper := &wrappedGroup{Group: group}
+	a, err := New(wrapper, Options{})
+	require.NoError(t, err)
+	require.NoError(t, a.Run(ctx))
+	require.True(t, wrapper.shutdownCalled)
+}
 
 func TestRunDrainsBeforeStoppingDependencies(t *testing.T) {
 	var mu sync.Mutex
