@@ -77,3 +77,5 @@ require (
 )
 
 tool entgo.io/ent/cmd/ent
+
+retract v0.3.3 // Superseded by v0.4.0, which includes the same fixes.

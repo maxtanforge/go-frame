@@ -23,7 +23,7 @@
 
 ## v0.4.0 升级清单
 
-从 `v0.3.3` 升级时，在业务模块执行 `go get github.com/maxtanforge/go-frame@v0.4.0`、`go mod tidy` 和 `go test ./...`。使用 `go list -m github.com/maxtanforge/go-frame` 确认解析到目标版本，并核对下列行为变化。
+在业务模块执行 `go get github.com/maxtanforge/go-frame@v0.4.0`、`go mod tidy` 和 `go test ./...`。使用 `go list -m github.com/maxtanforge/go-frame` 确认解析到目标版本。从 v0.3.2 升级时，按下表核对行为变化。更早版本还需阅读[旧版迁移检查](#旧版迁移检查)。
 
 ### 先核对已有行为
 
@@ -33,6 +33,7 @@
 | [资源生命周期](../app/resource/README.md) | 检查启动时的取消和超时处理。已打开的资源仍进入清理，未开始的探活和后续 Hook 会跳过。运行期 Probe 只在本次检查仍有效时报告成功。 |
 | [热更新](../config/reload/README.md)与[事务](../database/README.md) | 在提交前检查截止时间，即使取消信号尚未送达也会停止。更新被拒时保留旧版本，事务未确认提交时不返回结果。不要因提交报错自动重放写操作。 |
 | [HTTP 契约](../http/openapi/README.md) | 自定义校验失败由绑定层处理，不再调用路由的业务错误映射器。复核带默认值的字段分别在缺失、显式 null、`null=omit` 下的行为。用带字段名的 `openapi.Options{Title: "报表", Version: "1", OperationIDs: ids}` 初始化选项，避免新增字段影响按位置赋值的代码。 |
+| [请求绑定](../http/binding/README.md)与[文件下载](../http/respond/README.md) | 核对 `optional.Field[T]` 的声明位置、严格解码的首条错误及 OpenAPI 必填和长度约束。回归文件下载的 HEAD、204 和超时响应。 |
 
 ### 按需接入
 
@@ -53,9 +54,7 @@
 | `examples/ent`、`examples/records`、`examples/transactions` | `examples/database/ent`、`examples/database/sql`、`examples/database/transactions` |
 | `examples/configured`、`examples/observability`、`examples/background`、`examples/toolkit` | `examples/infrastructure/` 下的 `configuration`、`observability`、`background`、`toolkit` |
 
-## v0.3.3 升级清单
-
-在业务模块中执行 `go get github.com/maxtanforge/go-frame@v0.3.3`、`go mod tidy` 和 `go test ./...`。从 v0.3.2 升级时，重点回归 `optional.Field[T]` 的声明位置、严格解码的首条错误、OpenAPI 必填与长度约束，以及文件下载的 HEAD 和超时响应。
+## 旧版迁移检查
 
 从 v0.3.1 或更早版本升级时，还需核对下表。从 v0.2.x 升级请先阅读[迁移说明](#v030-接入)。
 
