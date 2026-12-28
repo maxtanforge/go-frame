@@ -158,7 +158,23 @@ func (o owned) removeWith(removeTree func(string) error) error {
 	return nil
 }
 
-// Like the Go tool's robust removal, retry only known transient Windows errors.
+func cleanupReason(platform string, err error) string {
+	var code syscall.Errno
+	if platform == "windows" && errors.As(err, &code) {
+		switch code {
+		case 5:
+			return "owned_cleanup_access_denied"
+		case 32:
+			return "owned_cleanup_sharing_violation"
+		case 145:
+			return "owned_cleanup_directory_not_empty"
+		}
+	}
+	return "owned_cleanup_failed"
+}
+
+// Background file activity can briefly repopulate a directory while it is
+// removed. Retry access denied, sharing violation and directory not empty.
 // A permanent failure still retains the owned root and fails acceptance.
 func retryWindowsCleanup(remove func() error) error {
 	var deadline time.Time
@@ -166,7 +182,7 @@ func retryWindowsCleanup(remove func() error) error {
 	for {
 		err := remove()
 		var code syscall.Errno
-		if err == nil || !errors.As(err, &code) || (code != 5 && code != 32) {
+		if err == nil || !errors.As(err, &code) || (code != 5 && code != 32 && code != 145) {
 			return err
 		}
 		if deadline.IsZero() {

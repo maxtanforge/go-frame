@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+var errMissingOrigin = errors.New("remote commit metadata unavailable")
+
 type Step struct {
 	Name       string `json:"name"`
 	Status     string `json:"status"`
@@ -46,6 +48,9 @@ func (r *runner) step(name string, f func() error) error {
 	if err != nil {
 		s.Status = "failed"
 		s.Reason = "command_or_check_failed"
+		if errors.Is(err, errMissingOrigin) {
+			s.Reason = "remote_commit_unavailable"
+		}
 		if errors.Is(err, errDependencyNetwork) {
 			s.Reason = "dependency_network_failed"
 		}
@@ -97,7 +102,7 @@ func Run(parent context.Context, o Options, progress io.Writer) (report Report, 
 		s := Step{Name: "cleanup", Status: "passed", DurationMS: time.Since(cleanupStart).Milliseconds()}
 		if ce != nil {
 			s.Status = "failed"
-			s.Reason = "owned_cleanup_failed"
+			s.Reason = cleanupReason(runtime.GOOS, ce)
 			report.RetainedTemp = root.path
 			err = errors.New("cleanup failed")
 			report.Success = false
@@ -218,11 +223,9 @@ func Run(parent context.Context, o Options, progress io.Writer) (report Report, 
 				return errors.New("invalid download metadata")
 			}
 			if d.Origin == nil || !validCommit(d.Origin.Hash) {
-				return errors.New("remote commit metadata unavailable")
+				return errMissingOrigin
 			}
-			if d.Origin != nil {
-				report.SourceCommit = d.Origin.Hash
-			}
+			report.SourceCommit = d.Origin.Hash
 		}
 		return nil
 	}); err != nil {
@@ -237,7 +240,7 @@ func Run(parent context.Context, o Options, progress io.Writer) (report Report, 
 		}
 	}
 	api := filepath.Join(root.path, "api"+extension)
-	for _, args := range [][]string{{"version"}, {"config", "check", "--config", "config.yaml"}, {"config", "explain", "--config", "config.yaml"}} {
+	for _, args := range [][]string{{"version"}, {"config", "check", "--config", "config.yaml"}, {"config", "explain", "--config", "config.yaml"}, {"routes", "check", "--config", "config.yaml"}, {"openapi", "export", "--config", "config.yaml"}} {
 		if err = r.step("service_"+strings.Join(args[:min(2, len(args))], "_"), func() error { _, e := run(ctx, service, env, api, args...); return e }); err != nil {
 			return report, errors.New("inspection failed")
 		}

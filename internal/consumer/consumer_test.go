@@ -280,8 +280,56 @@ func TestPartialCleanupRetainsOwnership(t *testing.T) {
 	}
 }
 
+func TestMissingOriginDiagnostic(t *testing.T) {
+	report := Report{}
+	r := runner{ctx: t.Context(), out: io.Discard, report: &report}
+	if err := r.step("resolve_framework", func() error { return errMissingOrigin }); !errors.Is(err, errMissingOrigin) || len(report.Steps) != 1 || report.Steps[0].Reason != "remote_commit_unavailable" {
+		t.Fatal(err, report.Steps)
+	}
+}
+
+func TestOwnedTreeCleanupDoesNotFollowLinks(t *testing.T) {
+	root, err := newOwned()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root.path, "data")
+	nested := filepath.Join(target, "one", "two")
+	if err := os.MkdirAll(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(nested, "input.txt"), []byte("test"), 0600)
+	other := t.TempDir()
+	keep := filepath.Join(other, "keep")
+	mustWrite(t, keep, []byte("outside"), 0600)
+	if err := os.Symlink(other, filepath.Join(target, "shortcut")); err != nil {
+		t.Log("symlink unavailable, checking ordinary directories only")
+	}
+	if err := root.remove(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("target still exists")
+	}
+	if data, err := os.ReadFile(keep); err != nil || string(data) != "outside" {
+		t.Fatal("outside file affected")
+	}
+}
+
+func TestCleanupFailureReason(t *testing.T) {
+	for code, reason := range map[syscall.Errno]string{5: "owned_cleanup_access_denied", 32: "owned_cleanup_sharing_violation", 145: "owned_cleanup_directory_not_empty", 87: "owned_cleanup_failed"} {
+		err := &os.PathError{Op: "remove", Path: "private", Err: code}
+		if got := cleanupReason("windows", err); got != reason {
+			t.Fatal(code, got)
+		}
+		if got := cleanupReason("linux", err); got != "owned_cleanup_failed" {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestWindowsCleanupRetriesTransientErrors(t *testing.T) {
-	for _, code := range []syscall.Errno{5, 32} {
+	for _, code := range []syscall.Errno{5, 32, 145} {
 		calls := 0
 		err := retryWindowsCleanup(func() error {
 			calls++
