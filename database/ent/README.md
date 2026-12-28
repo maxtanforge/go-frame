@@ -148,3 +148,26 @@ CreateBulk 为每个创建 mutation 执行 hook，事务客户端沿用注册的
 SQL 侧同样提供 [database.WithTxResult](../README.md)。跨模块用例共享事务客户端，子步骤不自行提交。提交钩子返回错误时不可推断业务已经回滚。需要可靠投递的消息应在事务内持久化。
 
 提交后动作可使用 `WithTxResult` 返回独立快照，确认提交成功后再调用外部服务。见 [SQLite 双连接验证](../../examples/database/transactions/sqlitetest/ent_test.go)。
+
+## 查询组合与投影
+
+`Keyword(text, product.Or, product.NameContains, product.NoteContains)` 组合强类型谓词，去除首尾空白后为空则不筛选。`TimeRange(start, end, product.CreatedAtGTE, product.CreatedAtLT)` 使用前闭后开区间，nil 表示无该端限制。上下界倒置或相等返回 `ErrTimeRange`。两者返回谓词切片和错误。参见[分页与滚动导出共用查询](../../examples/database/ent/service.go)。
+
+`QueryPageSelect(ctx, query, window, product.FieldID, product.FieldName)` 只在取记录的副本上选择列，计数副本保留原来的列选择。传入未做投影且有稳定排序的查询，至少指定一个来自服务端的 Ent 字段常量。遵守 `QueryPage` 的锁、聚合和事务限制，不能从返回实体读取未选字段。
+
+## 软删除
+
+`SoftDeleteMixin{}` 只声明可空的 `deleted_at` 时间列。先迁移表结构并重新生成客户端，启用 Ent 的 `--feature intercept`。显式给每个参与的实体注册一次删除 Hook 和遍历过滤器，先于审计 Hook 和任何事务。
+
+```go
+client.Product.Use(entdb.NewSoftDeleteHook[*ent.Client]())
+client.Product.Intercept(intercept.TraverseFunc(func(ctx context.Context, q intercept.Query) error {
+    return entdb.FilterDeleted(ctx, q)
+}))
+```
+
+- 默认查询和经过该遍历器的关联读取只看有效行。`Delete` 和 `DeleteOne` 保留原谓词与 ID，通过 mutation 自己的客户端更新未删除行，写入 UTC 毫秒时间。更新审计随事务一起回滚。
+- `WithDeleted(ctx)` 只扩大查询范围。经业务授权后用 `WithPurge(ctx)` 执行物理删除，仍限定已归档行。两个选项独立，勿直接由客户端参数开启。
+- 注册作用域限于该实体客户端。原生 SQL、自定义子查询、其他客户端及普通更新不自动获得保护。对更新显式加 `DeletedAtIsNil()`。唯一索引、恢复与清理条件由业务决定。
+
+[测试 Schema](../../examples/database/ent/testdata/catalog/product.go) 和 [SQLite 验收](../../examples/database/ent/testdata/catalog/store_test.go) 展示完整组合。

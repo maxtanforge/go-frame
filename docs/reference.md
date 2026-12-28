@@ -9,7 +9,7 @@
 | 包 | 能力与边界 |
 |---|---|
 | [`app`](../app/README.md) | 资源生命周期、命名服务组合、可取消后台任务、按成员排空与启动回滚、模块注册与依赖顺序、服务实例所有权检查 |
-| [`app/command`](../app/command/README.md)、[`cmd/frame`](../cmd/frame/README.md) | 服务 `run/version/config` 命令分发。开发工具提供热重启、版本查询、工程测试与 vet、服务生成和两种 CRUD 结构。模板独立提供路由检查与 OpenAPI 导出、对比 |
+| [`app/command`](../app/command/README.md)、[`cmd/frame`](../cmd/frame/README.md) | 服务 `run/version/config` 命令分发。开发工具提供热重启、版本查询、工程测试与 vet、服务生成和两种 CRUD 结构，domain 可通过 `--patch` 选择局部更新。模板独立提供路由检查与 OpenAPI 导出、对比。`frame module --style domain --ent` 从指定读写列生成仓储和模型 |
 | [`app/resource`](../app/resource/README.md) | 延迟创建、可选探活、探活前后检查取消与截止时间、带 context 的清理和部分初始化回滚 |
 | [`app/startup`](../app/startup/README.md) | 配置映射与 Run 日志生命周期，启动取消时避免新开日志和执行业务回调 |
 | [`app/config`](../app/config/README.md)、[`app/config/redis`](../app/config/README.md) | 可选服务配置组件、Redis 地址预检与 TLS 选项映射。SQL 池选项由业务显式组装，解码时派生省略的空闲连接数 |
@@ -32,25 +32,25 @@
 | [`http/site`](../http/site/README.md) | 同端口分流 API、健康检查、站点和 WebSocket |
 | [`http/middleware`](../http/middleware/README.md) | 请求完成日志、`AccessPolicy` 按模板过滤成功请求并保留慢请求、路由模板、响应字节、耗时、指标回调、协作 deadline、并发准入、限流与在途防重 |
 | [`http/health`](../http/health/README.md) | 将 health 报告输出为 HTTP 健康端点 |
-| [`http/request`](../http/request/README.md) | DTO 默认忽略多余字段，`Group.RejectUnknown` 开启严格检查，`Options.WithDefaults` 继承未指定的输入选项。路径精确匹配，低层解码保留严格检查。支持参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件 |
+| [`http/request`](../http/request/README.md) | DTO 默认忽略多余字段，`Group.RejectUnknown` 开启严格检查，`Options.WithDefaults` 继承未指定的输入选项。路径精确匹配，低层解码保留严格检查。支持参数边界和安全字段错误、显式空值、数字、字符串和时间策略，`WithInput` 配置组级规则，DTO 标签控制数字与字符串转换、JSON 子树和嵌入字段必填项，`FileLimits` 约束各上传键的数量、字节数、类型和空文件。`input:"text"` 显式调用标量类型的 `UnmarshalText` |
 | [`http/binding`](../http/binding/README.md) | 声明式 DTO、Query、JSON、Path、双来源绑定，以及表单、文件和 XML 接入。解码和校验失败跳过业务错误映射。`WithStagedFiles` 在完整校验且请求仍有效时调用保存回调，`WithStagedForm` 供自定义协议适配器校验原始字段 |
 | [`http/respond`](../http/respond/README.md)、[`http/httperror`](../http/httperror/README.md) | 响应包络、公开 HTTP 错误、毫秒时间类型、启动时校验业务错误规则并保留原始原因（含映射器返回空指针时）、终态观察和流式文件响应，`GeneratedFile` 按需生成内容。HEAD 跳过读取和生成 |
-| [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON。选中的契约重复、缺失或方法与路径不一致时整体失败。支持显式认证方式、统一失败响应、按操作声明 `BusinessErrors`、按 `trim` 策略生成的字符串长度约束及可选枚举。可严格检查响应模型并用 `NewHandler` 复用文档，文档发布由应用负责 |
+| [`http/openapi`](../http/openapi/README.md) | 按操作 ID 从已编译路由生成 OpenAPI 3.1 JSON。选中的契约重复、缺失或方法与路径不一致时整体失败。支持显式认证方式、统一失败响应、按操作声明 `BusinessErrors`、按 `trim` 策略生成的字符串长度约束及可选枚举。可严格检查响应模型并用 `NewHandler` 复用文档，文档发布由应用负责。`Compare` 汇总公开契约变化，未覆盖的变化需复核 |
 | [`http/client`](../http/client/README.md) | 复用连接池、有界超时、关联 ID 传播及有类型的有界 JSON 调用，识别自定义 Doer 返回的空指针响应体 |
 | [`auth/principal`](../auth/principal/README.md)、[`auth/token`](../auth/token/README.md)、[`auth/http`](../auth/http/README.md) | 请求身份、加密令牌、公开名单与默认认证、`ResolveIdentity` 单次验签后补全身份和单项资源授权 |
 | [`validation`](../validation/README.md) | 无协议依赖的公共字段校验契约、`Context.AnyPresent` 与固定规则 |
-| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，注册时拒绝匿名嵌入带校验方法的类型和位置错误的 `optional.Field`，`Options.WithDefaults` 合并路由组校验配置，`Prepared.BindingIssues` 按字段覆盖绑定消息，支持 msg、数组通用键和组级日期默认值。endpoint 与 binding 对可合并的字段问题均按路径优先返回 |
-| [`optional`](../optional/README.md) | PATCH 字段缺失、null 和实际值的三态表示，`ValueOr` 仅对缺失字段使用后备值 |
+| [`validation/tags`](../validation/tags/README.md) | 按声明格式检查时间默认值，注册时拒绝匿名嵌入带校验方法的类型和位置错误的 `optional.Field`，`Options.WithDefaults` 合并路由组校验配置，`Prepared.BindingIssues` 按字段覆盖绑定消息，支持 msg、数组通用键和组级日期默认值。endpoint 与 binding 对可合并的字段问题均按路径优先返回。`v:"enum"` 从具名整数或字符串的 `EnumValues` 校验候选值 |
+| [`optional`](../optional/README.md) | PATCH 字段缺失、null 和实际值的三态表示，`ValueOr` 仅对缺失字段使用后备值，`ValuePtr` 为非 null 实际值返回浅拷贝指针 |
 
 ### 数据与缓存
 
 | 包 | 能力与边界 |
 |---|---|
 | [`id`](../id/README.md) | 显式节点雪花 ID、回拨检测、可取消的序列耗尽等待 |
-| [`pagination`](../pagination/README.md)、[`database/query`](../database/query/README.md) | 受限 Offset 窗口、统一分页结果、排序白名单及 SQL 方言片段、分组策略、Page 与 Slice 转换、游标分页与分批遍历 |
+| [`pagination`](../pagination/README.md)、[`database/query`](../database/query/README.md) | 受限 Offset 窗口、统一分页结果、排序白名单及 SQL 方言片段、分组策略、Page 与 Slice 转换（`MapValues`、`MapSliceValues` 接收单值函数）、游标分页与分批遍历 |
 | [`database`](../database/README.md) | 通用 `database/sql` 连接池、参数校验、事务截止时间检查与提交/回滚、底层 `*sql.DB` |
 | [`database/mysql`](../database/README.md)、[`database/postgres`](../database/README.md) | 可选驱动适配，DSN 解析与 connector 构建 |
-| [`database/ent`](../database/ent/README.md) | Ent 借用池、安全日志、审计 Hook，以及强类型分页、事务、排序和错误分类。提交前检查截止时间，事务结果仅在成功提交后返回 |
+| [`database/ent`](../database/ent/README.md) | Ent 借用池、安全日志、审计 Hook，以及强类型分页、事务、排序和错误分类。提交前检查截止时间，事务结果仅在成功提交后返回。`Keyword`、`TimeRange`、`QueryPageSelect` 组合查询。软删除按模型安装，`WithDeleted` 可读取归档，`WithPurge` 只清理已归档行 |
 | [`database/audit`](../database/audit/README.md)、[`database/audit/principal`](../database/audit/README.md) | 显式操作人、UTC 毫秒创建/更新字段及校验、操作事件主体转换 |
 | [`database/sqllog`](../database/sqllog/README.md) | 记录原生 SQL 执行器的慢调用和失败，不含语句与参数。迭代及 Scan 错误由调用方处理 |
 | [`redis`](../redis/README.md) | TCP 地址和库号校验、连接池硬上限、context 超时、ACL、TLS、自定义读写超时、固定窗口计数器 |

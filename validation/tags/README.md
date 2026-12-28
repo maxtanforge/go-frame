@@ -58,3 +58,21 @@ oneof 的数字候选必须适合目标字段位宽，例如 int8 的候选值�
 字段通过 `msg:"请指定启用状态"` 配置通用提示。校验与绑定的消息先查 `Options.Messages` 中的精确规则键，再查将下标替换成 `[]` 的通用键，随后采用字段 msg，最后使用默认消息。比如 `Rows[1].Rank.type` 优先于 `Rows[].Rank.type`。拒绝 null 时先查 nullable 消息。提示仅使用开发者声明的静态文本，不能含控制字符，长度不超过 1024 字节。
 
 `DefaultInputs` 供解码器传入已编译的默认值输入策略，按 Go 字段路径索引，例如 `Body.Rows[].Date`。显式 input 标签优先。这样 `WithInput` 选择的日期格式与校验器使用同一套声明。
+
+## 类型枚举
+
+具名整数或字符串可以声明值方法，校验和领域代码共用同一份候选值。
+
+```go
+type Status int
+
+func (Status) EnumValues() []Status { return []Status{0, 1} }
+
+type Filter struct {
+    Status *Status `query:"status" v:"enum"`
+}
+```
+
+`EnumValues() []T` 在类型零值上调用，应当无副作用、可并发调用、始终返回相同的非空集合。重复值、错误签名和非法 UTF-8 会导致注册失败。注册后的校验使用独立快照。支持指针、`optional.Field[T]`、`dive,enum` 和默认值检查。非法候选项的规则码为 `enum`。如需允许 0，必传规则使用 `present`。
+
+展示名称由 VO 决定。OpenAPI 只有启用 `IncludeEnums` 才发布普通枚举候选值。文本自定义解析只公布输入类型。见[状态筛选示例](../../examples/http/validation/enum_test.go)。

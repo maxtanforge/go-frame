@@ -38,6 +38,14 @@ Offset 在并发插入/删除时可能出现跨页重复或遗漏，唯一排序
 
 ## 转换记录
 
+VO 构造函数只返回一个值时，直接传给 `MapValues` 或 `MapSliceValues`。两者仍返回结果和 error，以便像 `Map` 一样拒绝 nil 函数（即使没有记录也返回 `ErrNilMapper`）。转换按原顺序生成独立的记录切片，空结果编码为 `[]`。计数、页数和 `has_more` 从原结果保留。
+
+```go
+publicPage, err := pagination.MapValues(page, model.NewDetailVO)
+```
+
+示例见 [Ent 商品分页](../examples/database/ent/http.go) 和 [SQL 无总数列表](../examples/database/sql/internal/record/http.go)。每条记录的转换也可能失败时使用以下入口。
+
 `Map(page, convert)` 按顺序把 Page[A] 转为 Page[B]，原样保留分页统计。转换出错时不返回部分记录。分页上限、默认大小及稳定排序由各业务接口选择。
 
 `MapSlice(slice, convert)` 只转换返回给调用方的记录，保留 `has_more`。两种转换都保留顺序和空数组。转换函数为空返回 `ErrNilMapper`，任一行失败返回原错误和零值结果。

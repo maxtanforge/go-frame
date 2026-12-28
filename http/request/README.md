@@ -153,3 +153,9 @@ g.Binding(binding.Options{Limits: limits})
 ### 默认值校验
 
 `accept=json` 的 `d` 在注册时按 JSON 值检查，拒绝 null、重复键、尾随值和超限结构。默认值保留声明文本。组级时间格式也用于对应字段的默认值检查，显式标签优先。手工组合校验器时可将 `schema.DefaultInputs("")` 传给 `tags.Options.DefaultInputs`，路径和正文共用外层 DTO 时传入 `"Body"` 前缀。框架的 binding 和 endpoint 自动传递。另见[日期范围示例](../endpoint/README.md#日期和时间范围)与[上传字段限制](FORM.md#单个上传字段)。
+
+## 类型化文本输入
+
+`input:"trim,empty=omit,text"` 让命名标量通过指针接收者实现的 `encoding.TextUnmarshaler` 读取单个文本值。查询、表单和 JSON 字符串都可以使用。结构检查、去空白和空串策略先执行，解析成功后再做值校验。解析失败只返回字段格式问题，内部错误不会发给客户端。
+
+`text` 必须显式选择或由组级输入策略指定。它不支持路径、切片、时间对象、框架 ID、默认值、`accept`、`time`、`json:",string"` 或同一输入策略中的 `InputRule.Text` 回调。JSON 数字不会隐式转为字符串。缺失和 null 沿用原字段策略。解析函数应为有界纯函数，业务兼容规则留在业务类型中。参考[按名称查询、按数字更新](../../examples/http/validation/enum_test.go)。

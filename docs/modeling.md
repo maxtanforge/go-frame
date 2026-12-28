@@ -12,7 +12,7 @@ Frame 推荐 Ent 的 Schema 与生成客户端工作流。Ent 为可选数据访
 | 响应 DTO | 公开字段白名单、字符串 ID、毫秒时间 |
 | 业务 migrations | 经审查的版本化 SQL，部署时显式执行 |
 
-集中维护存储模型，不意味着所有接口共用一个实体。数据库 NOT NULL 不等于 PATCH 必填；JSON 名称也不决定数据库写权限。字段值规则可抽成业务小包，由 Schema Validate 和 DTO Validate 共用，完整例子见 [productvalue](../examples/database/ent/internal/productvalue/rules.go)。请求由 binding 的 d/v/label 声明和 Validate(*validation.Context) 校验；DTO 用 validation.Check 绑定纯值规则的相对 Issue，Ent 直接 .Validate 同一函数。框架不会从 Ent 自动派生 DTO、Set/Clear mapper 或 OpenAPI。
+集中维护存储模型，不意味着所有接口共用一个实体。数据库 NOT NULL 不等于 PATCH 必填；JSON 名称也不决定数据库写权限。字段值规则可抽成业务小包，由 Schema Validate 和 DTO Validate 共用，完整例子见 [productvalue](../examples/database/ent/internal/productvalue/rules.go)。请求由 binding 的 d/v/label 声明和 Validate(*validation.Context) 校验；DTO 用 validation.Check 绑定纯值规则的相对 Issue，Ent 直接 .Validate 同一函数。[Ent 模块生成](../cmd/frame/README.md#从-ent-生成模块)只针对指定读写字段生成 DTO 与 Set/Clear 代码。公开文档仍由已注册的路由生成。
 
 ## 业务 Entity、VO 与 DTO
 
@@ -21,7 +21,7 @@ Frame 推荐 Ent 的 Schema 与生成客户端工作流。Ent 为可选数据访
 | 类型 | 用途 | 建议位置 |
 |---|---|---|
 | Ent 实体 | 数据库字段、关联和查询对象 | 业务工程的 `internal/ent`，保持生成器布局 |
-| 业务实体 | 有身份和生命周期的 Category、Book、Transaction 等模型 | 所属 feature 的 `model.go` |
+| 业务实体 | 有身份和生命周期的 Category、Book、Transaction 等模型 | 轻量模块用 `model/entity.go`，领域模块用 `domain/entity.go` |
 | VO（Value Object） | 金额、记账日等无独立身份的业务值及规则 | 单域的 `value.go`；跨域确实复用时建立业务值包 |
 | 命令、查询条件 | Service 输入，使用业务类型 | `command.go` / `query.go`，简单模块可留在 service.go |
 | 查询投影 | 详情、统计等用例需要的字段组合 | `query_result.go`，简单模块可留在 model.go |
@@ -61,15 +61,21 @@ PATCH 从 DTO 转成业务命令时必须保留语义。普通 *T 只有两种�
 
 ## Entity、模型与 DTO 的转换配方
 
-各跳点转换由所属 feature 手写显式函数，框架不提供整结构自动映射：反射推导违反显式声明约定，也会绕过响应白名单审查。不建全局 converter/mapper 包，函数就近放在使用它的边界文件里，每个通常 3–15 行。三类跳点的标准写法（完整参考[分类编辑](../examples/applications/api/internal/category/handler.go)将 `optional.Field` 映射为带 Set 和 Clear 的命令。业务用例校验名称、状态与所有权。[仓储契约](../examples/applications/api/internal/category/domain/repository.go)要求载入、授权和写入在同一原子操作中完成。
+固定字段在所属模块显式映射。新增数据库列时，接口不会自动公开该列，写入范围也由业务明确选择。[分类编辑](../examples/applications/api/internal/category/handler.go)和 [Ent 商品更新](../examples/database/ent/service.go)各提供一种写法。
 
 | 跳点 | 所在文件 | 命名 | 固定规则 |
 |---|---|---|---|
 | Ent 实体 → 业务模型 | `store` 私有函数 | `snapshot` | 返回独立值快照，不共享实体指针；nullable 列转值 + 布尔（`*string` → `Note` + `HasNote`）；数字 ID 经值对象构造函数 |
-| 请求 DTO → 业务命令 | DTO 的方法 | `command` | `optional.Field` 三态一次性解码为 `Set`/`Clear`；函数只映射字段，不重复业务校验 |
-| 业务模型 → 响应 DTO | `http` 私有函数 | `public` | 字段白名单、字符串 ID、毫秒时间；只输出公开字段 |
+| 请求 DTO → 业务命令 | Handler 或请求 DTO 方法 | `ToCreate`、`ToPatch` | 绑定层解析一次。创建时补后备值，编辑时按原始存在性生成命令 |
+| 业务模型 → 响应 DTO | Handler 私有函数或 `model/vo.go` | `public`、`NewDetailVO` | 只选择公开字段。分页可直接传 `pagination.MapValues(page, model.NewDetailVO)` |
 
-两个易错点在示例中都有对应写法：nullable 指针输出先复制局部变量再取址（`note := m.Note; out.Note = &note`），直接 `&m.Note` 会暴露可从外部修改的模型字段别名；三态组合逻辑（`Set: f.Present && !f.Null`，`Clear: f.Present && f.Null`）集中在一个 `command` 方法里，不在多个调用点重复展开。
+### 带状态的局部更新
+
+用 [`frame module --style domain --patch`](../cmd/frame/README.md#局部更新) 生成可运行测试的模块。`domain.Status` 定义固定状态，DTO 用 `v:"enum"` 复用 `Status.EnumValues`，业务用例校验非 HTTP 调用。VO 选择公开状态名称，只有显示需要的字典映射留在输出端。多种业务共享同一个数字时，按各自的流程含义选择名称。
+
+创建时可以使用 `r.Status.ValueOr(domain.Enabled)`。编辑时使用 `r.Body.Status.ValuePtr()`，省略状态就不改它。可空备注另用 `ClearNote` 表示显式 null，空串仍是有效值。已声明的可写字段交给 Ent 的 Set、SetNillable 或 Clear 方法。字段名和列名的对应关系由业务 Schema 定义。
+
+若要验证合并后的区间，锁定当前记录、读取未修改一端、校验并写入必须在同一事务内进行，也可以用带版本条件的更新检测冲突。`entdb.WithTx` 负责事务收尾，行锁由业务查询显式选择。参考[分类更新](../examples/applications/api/internal/category/store/store.go)和[事务入口](../database/ent/README.md)。
 
 ## 开发流程
 

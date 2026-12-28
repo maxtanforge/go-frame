@@ -9,20 +9,20 @@
 
 | 职责 | 包 | 边界 |
 |---|---|---|
-| 独立基础能力 | id、optional、pagination、validation、concurrency | 独立消费，不依赖协议、驱动或启动装配 |
+| 独立基础能力 | id、optional、pagination、validation、concurrency | 可选字段只表达输入状态，分页只转换记录并保留统计。独立消费，不依赖协议、驱动或启动装配 |
 | 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、可取消的快照更新与独立的变更路径副本；按声明约束省略值，保持部署模型独立 |
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配器在探活前后检查启动与就绪预算，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
 | HTTP | http/server、client、router、middleware、request、binding、respond、httperror、health | DTO、VO、路由与错误映射属于协议适配，httperror 在启动时校验业务哨兵与公开响应；输入校验、文件上传、响应与完成观测按请求截止时间判断超时。出站客户端持有传输资源，业务决定上游 DTO 和公开错误 |
-| 公开接口文档 | http/openapi、http/openapi/internal/document | openapi 读取路由快照，核对选中的操作并提取公开错误码与消息。内部生成器处理字段约束、响应模型和认证说明，仅依赖标准库、id、pagination、internal/dtofields 和 internal/timeinput。路由与请求包无须导入生成器 |
-| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 负责在结构检查后运行输入规则，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
+| 公开接口文档 | http/openapi、http/openapi/internal/document | openapi 独立比较两份已导出文档，生成时读取路由快照，核对选中的操作并提取公开错误码与消息。内部生成器处理字段约束、响应模型和认证说明，仅依赖标准库、id、pagination、internal/dtofields 和 internal/timeinput。路由与请求包无须导入生成器 |
+| DTO 路由与站点 | http/endpoint、http/site | endpoint 组合路由、绑定与校验并调用 binding 暂存多段上传，request 在结构检查后执行输入规则和显式文本解析，枚举候选值由 internal/dtofields 读取，按来源合并字段问题。request 通过 pagination 生成窗口，与 validation/tags 通过仅依赖标准库的 internal/timeinput 和 internal/dtofields 共享时间格式、具名三态字段布局、nullable 和字段存在性声明和匿名嵌入检查，binding 和 endpoint 通过 http/internal/bindplan 共享默认值格式、校验上限和字段错误合并条件。site 只依赖处理器和路径匹配能力 |
 | 日志上下文与输出 | internal/logging、telemetry/logger | internal/logging 只共享 slog 上下文和错误字段，依赖标准库与 internal/errdetail。HTTP、认证、SQL 和操作采集器借用日志对象。telemetry/logger 提供业务入口及输出管理，框架内仅 app/startup 接入该运行时 |
 | 日志脱敏 | telemetry/redact | 依赖标准库和 operation 事件模型，供 logger 和操作采集器使用。事件快照与交给 Sink 的嵌套字段独立 |
-| SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | SQL 和 Ent 共享事务收尾逻辑，SQL 核心不导入驱动或 ORM。Redis 与部署配置通过 internal/redisaddr 共用地址检查，两者互不依赖 |
+| SQL 与 Redis | database、mysql、postgres、ent、query、audit；独立 redis | Ent 适配器负责类型化谓词、独立列投影和可选软删除，业务客户端提供具体类型。SQL 和 Ent 共享事务收尾逻辑，SQL 核心不导入驱动或 ORM。Redis 与部署配置通过 internal/redisaddr 共用地址检查，两者互不依赖 |
 | SQL 日志 | database/sqllog | 可选适配器借用 database.Executor，与 Ent 共用内部日志策略，数据库核心无日志依赖 |
 | 运行支撑 | cache、lock、schedule、health、identity | 适配借用资源；健康报告不依赖 HTTP，调度不自动选择分布式锁 |
 | 身份与观测 | auth、telemetry | 值模型与适配隔离，telemetry/otel 借用应用的 provider 记录依赖调用，SQL、Redis 和 HTTP 客户端无须导入 OTel。关联 ID 生成受请求超时约束，失败计入完成统计；日志不依赖 OTel，HTTP 认证借用验证器和业务身份解析函数，内置健康探针共享访问与操作记录的静默标记，访问日志读取路由组静默和慢请求策略，采样不影响操作审计与指标 |
-| 工程工具 | cmd/frame、internal/dev、internal/consumer、scripts | 生成服务与模块，运行工程检查、进程管理及独立消费验收。服务的离线路由检查由模板入口装配。工程工具不进入公开运行能力的依赖链 |
+| 工程工具 | cmd/frame、internal/dev、internal/consumer、scripts | 生成服务与模块（含 PATCH 和按白名单生成的 Ent 存储代码），运行工程检查、进程管理及独立消费验收。服务的离线路由检查由模板入口装配。工程工具不进入公开运行能力的依赖链 |
 
 根包只提供库说明，不提供资源查询容器或符号别名。业务入口持有具体资源，分别注入
 消费者定义的小接口；显式 SQL 事务和双写接线见 [事务示例](../examples/database/transactions/README.md)。
@@ -68,12 +68,12 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | 探针日志 | `router.Options.LogHealth`、`router.Options.AccessLog`、`Group.AccessLog`、`router.RouteLog`、`middleware.AccessPolicy`、`middleware.AccessOptions.Policy` | 默认只省略内置探针成功时的访问与操作记录，指标照常采集 |
 | DTO 路由组 | `endpoint.NewGroup`、`Group.Bind/BindMethods/Build/BuildNamed`、`Group.WithMultipart`、`request.MultipartOptions.Clone`、`request.MultipartOptions.FileLimits`、`request.FileLimits`、`router.Parameter.MinFiles/MaxFiles/Multiple`、`router.ParameterDescription.Multiple`、`router.Parameter.Required`、`router.Meta`、`NewDeclared/NewAuthenticated` | 启动编译，默认 v1。完整声明提供 Policies、Contract 和中间件执行顺序。必填判断区分三态字段和 `dive` 之后的元素规则 |
 | 身份与单资源授权 | `auth.Bearer`、`auth.ResolveIdentity`、`WithIdentity`、`Identity[T]`、`AccessFunc` | 一次验证，独立资源策略不产生用户身份 |
-| DTO 与错误 | `request.PrepareType`、`Group.RejectUnknown`、`request.Options.WithDefaults`、`request.Options.RejectUnknown`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明。严格解码先报告具体字段错误，再报告未知键。业务映射错误，框架负责输出和错误观察。HEAD 只校验下载元数据并释放文件流 |
+| DTO 与错误 | `input:"text"`、`request.PrepareType`、`Group.RejectUnknown`、`request.Options.WithDefaults`、`request.Options.RejectUnknown`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明。严格解码先报告具体字段错误，再报告未知键。业务映射错误，框架负责输出和错误观察。HEAD 只校验下载元数据并释放文件流 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |
 | 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`httperror.NewMapper`、`Mapper.MapError/Rules`、`respond.MillisTime` | 绑定层标记输入失败，业务映射只处理业务回调错误。分页统一采用 pagination 值模型 |
-| 声明式字段校验 | `validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs`、`tags.Options.WithDefaults` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。带校验方法的子对象和 `optional.Field[T]` 使用具名字段。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
-| 部分更新字段 | `optional.Field[T]`、`Field.ValueOr`、嵌入字段的 `present` | 未传、null、具体值分离；业务决定可写列与可空规则 |
-| 接口文档 | `openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/BusinessErrors/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口。描述与路由策略须按 ID 唯一匹配，方法和路径一致。`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
+| 声明式字段校验 | `v:"enum"`、`EnumValues() []T`、`validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs`、`tags.Options.WithDefaults` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。带校验方法的子对象和 `optional.Field[T]` 使用具名字段。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
+| 部分更新字段 | `optional.Field[T]`、`Field.ValueOr`、`Field.ValuePtr`、嵌入字段的 `present` | 未传、null、具体值分离；业务决定可写列与可空规则 |
+| 接口文档 | `openapi.Compare`、`Change`、`ChangeKind`、`openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/BusinessErrors/IncludeEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口。描述与路由策略须按 ID 唯一匹配，方法和路径一致。`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
 | 分页与公开目录 | `endpoint.Group.Pagination`、`request.Schema.Pagination`、`router.Declared.Describe`、`Authenticated.Describe` | 请求与目录共享策略。公开描述按操作 ID 选择，内部快照保留规则与类型 |
 | 同端口分流 | `site.New`、`MatchesPath` | API、探针、站点分别交给原处理器，保留错误方法语义 |
 
@@ -97,7 +97,7 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
-| 事务结果与分页转换 | `database.WithTxResult`、`entdb.WithTxResult`、`pagination.Map`、`MapSlice` | 不返回未提交的结果或部分映射记录 |
+| 事务结果与分页转换 | `database.WithTxResult`、`entdb.WithTxResult`、`pagination.Map`、`MapSlice`、`MapValues`、`MapSliceValues` | 不返回未提交的结果或部分映射记录 |
 | 分页请求与结果 | `pagination.DefaultPolicy`、`Policy.Validate/Bind`、`Input.Window`、`NewWindow`、`NewPage`、`NewSlice` | 普通 Page 固定五个字段；无总数使用独立 Slice，多查一条 |
 | 顺序遍历 | `pagination.CursorQuery.Page`、`Walk`、`CursorPage` | 以独立唯一键续页，不执行 COUNT |
 | 创建/更新审计元数据 | `audit.New`、`Fields.WithUpdate` | 显式 Actor 与 UTC 毫秒时间；不处理权限、事务、完整审计历史或并发版本 |
@@ -106,6 +106,9 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | Ent 连接适配 | `database/ent.New` | 借用 SQL 池，安全日志；原生 Ent 事务，不导入具体数据库驱动 |
 | Ent 建模约定 | `IDMixin`、`CreatedMixin`、`AuditMixin`、`NewIDHook`、`NewAuditHook` | 审计 runtime hook 一次注册，通过生成接口识别标准 Mixin；身份 ID/Name 自动填充，不配置表名、不自动迁移 |
 | Ent 分页、排序与错误分类 | `database/ent.QueryPage`、`QuerySlice`、`NewSorter`、`Sorter.Resolve`、`ErrorClassifier` | 泛型列表执行器复用已过滤 query，多查一条推导 has_more；排序走类型化白名单；错误分类只返回类别并保留原始错误，公开文案由业务决定 |
+| Ent 查询组合 | `entdb.Keyword`、`TimeRange`、`ErrTimeRange`、`QueryPageSelect` | 生成类型化谓词，时间范围前闭后开。列表选列与计数分开，字段常量由服务端选择 |
+| Ent 软删除 | `entdb.SoftDeleteMixin`、`NewSoftDeleteHook`、`FilterDeleted`、`WithDeleted`、`WithPurge` | 按实体显式接入，遍历过滤与删除改写分别注册。读取归档记录和清理已归档行分开授权 |
+
 | 连接池与探活 | `mysql.Open`、`postgres.Open`、`database.Open`、`redis.Open/OpenReady` | 适配包解析 DSN，核心接收 connector。Redis 启动前校验单地址和库号，默认关闭命令重试 |
 | SQL 操作日志 | `sqllog.New` | 包装连接池或事务执行器，仅记录固定操作名、耗时和结果 |
 | 规范 ID 传输 | `id.ID`、`id.Parse`、`ID.Int64` | JSON 字符串保留 int64 精度；request/binding 统一 JSON/query/params/form 的规范十进制转换，业务定义是否必须正数 |
@@ -142,10 +145,10 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
-| 生成模块 | `frame module --style simple`、`--style domain` | 创建尚不存在的模块目录，实体按所选风格放入 model 或 domain，装配交给业务入口 |
+| 生成模块 | `frame module --style simple`、`--style domain`、`--style domain --patch`、`--style domain --ent` | 创建尚不存在的模块目录，实体按所选风格放入 model 或 domain，装配交给业务入口 |
 | 独立业务工程 | `frame new`、`templates/service` | 从模板清单创建服务并更新 module 和导入路径。生成服务与模块均支持 `--dry-run` |
 | 工程与工具检查 | `frame check`、`frame version` | 执行目标工程测试和 vet，或显示工具构建版本 |
-| 路由与文档检查 | 模板的 `api routes`、`api routes check`、`api openapi export`、`api openapi check` | 离线编译相同路由，内部清单与允许公开的操作分开。比较基线仅报告变化 |
+| 路由与文档检查 | 模板的 `api routes`、`api routes check`、`api openapi export`、`api openapi check`、`api openapi diff` | 离线编译相同路由，内部清单与允许公开的操作分开。严格比较和差异分类共用基线解析 |
 | 开发代码重启 | `cmd/frame dev` | 构建成功后切换进程；开发工具隔离在 `internal/dev`，不进入业务运行时依赖 |
 
 ### 专用协议与底层适配

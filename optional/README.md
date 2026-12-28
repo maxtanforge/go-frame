@@ -14,7 +14,7 @@ type UpdateInput struct {
     Active optional.Field[bool] `json:"active"`
 }
 input, err := request.DecodeJSON[UpdateInput](w, r)
-// 处理 err 后，由业务检查 Present / Null，并构建显式更新 map。
+// 处理 err 并检查字段可空规则后，把 input.Active.ValuePtr() 传给业务命令。
 ```
 
 每次请求都解码到新的 DTO；encoding/json 不访问缺失字段，因此复用已有 DTO
@@ -22,7 +22,20 @@ input, err := request.DecodeJSON[UpdateInput](w, r)
 内部 JSON decoder 拒绝未知结构体字段及多个 JSON 值，保留 `request.DecodeJSON` 的严格字段行为。
 与 encoding/json 一样，业务自定义 `UnmarshalJSON` 类型自行负责内部校验。
 
-本包只处理输入 presence，不提供 sql.Scanner、ORM 自动持久化或自动更新逻辑。
+## 将输入映射为可选值
+
+`Field.ValuePtr()` 对实际传入的非 null 值返回指向浅拷贝的指针。`0`、`false` 和空串都返回非 nil 指针。改写指针指向的标量不会修改原字段，切片、map 等内部引用仍可能共享。缺失和 null 都返回 nil，允许清空时须另外读取 `Null`。例如 [Ent 商品更新](../examples/database/ent/service.go) 在同一事务中明确选择可写字段。
+
+```go
+update.SetNillablePrice(in.Price.ValuePtr()).
+    SetNillableActive(in.Active.ValuePtr()).
+    SetNillableNote(in.Note.ValuePtr())
+if in.Note.Present && in.Note.Null {
+    update.ClearNote()
+}
+```
+
+本包只处理输入状态，不提供 sql.Scanner、ORM 自动持久化或自动更新逻辑。
 MarshalJSON 明确拒绝将 Field 用作响应，防止输出 Present/Null/Value 内部结构。
 响应 VO 需显式选择普通值或可空值；请求缺失语义不能直接作为响应表示。
 null 是否允许、哪些字段可更新、如何转换成数据库 NULL 都由业务决定。

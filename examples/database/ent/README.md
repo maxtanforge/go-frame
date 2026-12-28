@@ -139,7 +139,7 @@ PATCH 未传不修改，price:0、active:false 明确写入；note:null 通过 n
 
 入口调用 NewService，在启动期编译 id/name/price 排序白名单，最后注册 HTTP 处理器。列表支持 active 过滤（false 与缺失不同），sort 默认 id，desc 默认 false；未知排序字段返回 400。相同价格/名称下追加 id 升序，保证唯一排序。Count 和列表来自同一个过滤查询的独立 clone；QueryPage 不修改原 builder，不保证两次查询共享数据库快照。
 
-创建、PATCH 和删除使用 entdb.WithTx，商品与事件仍写入同一显式 Ent 事务。业务自行 Set/Clear，不推导权限。ErrorClassifier 接入生成包判定函数，不存在时映射为业务 ErrNotFound 并保留原始原因；其他数据库错误保持内部错误，不把全部约束失败解释成重复记录。辅助函数详细约定见 [database/ent](../../../database/ent/README.md)。
+创建、PATCH 和删除使用 entdb.WithTx，商品与事件仍写入同一显式 Ent 事务。PATCH 用 `ValuePtr` 把实际值交给 Ent 的 `SetNillable`，保留零价与停用状态。显式 null 备注单独调用 `ClearNote`。列表使用 `pagination.MapValues` 复用详情字段白名单。ErrorClassifier 接入生成包判定函数，不存在时映射为业务 ErrNotFound 并保留原始原因；其他数据库错误保持内部错误，不把全部约束失败解释成重复记录。辅助函数详细约定见 [database/ent](../../../database/ent/README.md)。
 
 ## 生成与迁移维护
 
@@ -160,3 +160,9 @@ go test ./examples/database/ent -run '^TestIntegrationPostgresPageSnapshot$' -co
 `TestIntegrationEnt` 固定一条物理连接，将初始迁移转换为会话临时表，PostgreSQL 限制 search_path=pg_temp。仅在临时事件表设置唯一约束触发真实回滚，覆盖 CRUD、零值/null、分页、时间精度与取消。连接值不写入日志或仓库。
 
 `TestIntegrationPostgresPageSnapshot` 使用 `FRAME_TEST_POSTGRES_DSN`，连接账号需能在测试数据库创建 schema。测试在独立 schema 中用两个连接验证快照，在 `COUNT` 之后提交一条匹配记录，确认本次总数和明细都排除它，下一次分页才看到它。测试结束删除该 schema。
+
+## 列表筛选和生成验证
+
+[商品查询](service.go)的分页与滚动导出共享关键词、时间区间和启用状态。`start` 和 `end` 使用 Unix 毫秒，结束时间不包含在内。排序白名单附加 ID 保持稳定。
+
+[独立生成测试](../transactions/sqlitetest/scaffold_test.go)复制 [Product Schema](testdata/catalog/product.go) 到临时模块，调用 Ent 和 frame 工具生成模块，再用 [SQLite 测试](testdata/catalog/store_test.go)验证列白名单、空值更新、投影分页与软删除回滚。运行 `go -C examples/database/transactions/sqlitetest test -run TestEntScaffold -count=1`。

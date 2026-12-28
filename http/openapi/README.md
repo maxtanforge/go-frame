@@ -82,3 +82,18 @@ mux.Handle("GET /openapi.json", doc)
 `Options.BusinessErrors` 通过操作 ID 指定 [httperror.Mapper](../httperror/README.md)。开启 `ErrorEnvelope` 后，每个涉及的状态码复用统一错误模型，`x-business-errors` 按声明顺序列出该状态的公开 `code` 和 `message`。相同状态的框架错误仍可能返回其他错误码。未选择的操作、HEAD、空映射器或未启用统一错误响应都会使生成失败。
 
 文档声明不会安装运行时映射。仅为确实可能返回这些错误的操作指定映射器。见[报表示例](../../examples/http/validation/api.go)及其[请求和文档一致性测试](../../examples/http/validation/api_test.go)。
+
+## 对比公开契约
+
+`Compare(previous, current)` 接收两份本包生成的 JSON，返回有序的 `[]Change`。双方都必须有合法的 `info.version`，比较时忽略其值、对象键顺序和排版。重复键、非法编码或多段 JSON 会报错。比较整数不会经过浮点数。`Change.Kind` 为 `ChangeKind`，`Operation` 和 `Field` 标记位置，报告不复制枚举或默认值。
+
+| 变化 | 分类 |
+|---|---|
+| 操作删除、访问策略变化 | `OperationRemoved`、`AccessChanged` |
+| 增加必传输入、枚举缩小、移除 null | `InputRequired`、`EnumNarrowed`、`NullRejected` |
+| 字段类型变化、响应字段删除、响应退化为开放结构 | `TypeChanged`、`ResponseFieldRemoved`、`ResponseOpened` |
+| 新增操作或未归类差异 | `Review` |
+
+这是对已导出接口的差异摘要。它检查框架生成的内联参数、请求体、响应、数组与可空结构，不能穷举同一操作的所有变化，也不会解析外部引用或推断业务校验。只有相等时返回空列表。模板的 `openapi diff` 输出 JSON，`openapi check` 遇到差异继续失败。
+
+`v:"enum"` 与简单 `oneof` 同样受 `IncludeEnums` 控制。`input:"text"` 总是描述原始字符串，内部转换后的数字和枚举不作为文本候选项发布。
