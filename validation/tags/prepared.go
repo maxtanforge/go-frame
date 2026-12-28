@@ -60,6 +60,7 @@ var ErrLimit = validation.ErrLimit
 type rule struct {
 	name, param, expression string
 	children                []rule
+	enum                    map[any]struct{}
 }
 type fieldPlan struct {
 	nullable          bool
@@ -309,6 +310,7 @@ func (p *Prepared) rules(raw string, t reflect.Type) ([]rule, error) {
 	}
 	t = baseType(t)
 	out := []rule{}
+	hasEnum, hasOneOf := false, false
 	for i, part := range parts {
 		pair := strings.SplitN(part, "=", 2)
 		r := rule{name: pair[0], expression: part}
@@ -335,7 +337,29 @@ func (p *Prepared) rules(raw string, t reflect.Type) ([]rule, error) {
 			if t.Kind() != reflect.String || len(pair) != 1 {
 				return nil, validation.ErrSchema
 			}
+		case "enum":
+			if hasEnum || hasOneOf {
+				return nil, validation.ErrSchema
+			}
+			hasEnum = true
+			if len(pair) != 1 {
+				return nil, validation.ErrSchema
+			}
+			values, ok := dtofields.EnumValues(t)
+			if !ok {
+				return nil, validation.ErrSchema
+			}
+			r.enum = make(map[any]struct{}, len(values))
+			for _, value := range values {
+				r.enum[value] = struct{}{}
+			}
+			out = append(out, r)
+			continue
 		case "oneof":
+			if hasEnum {
+				return nil, validation.ErrSchema
+			}
+			hasOneOf = true
 			if r.param == "" || !(t.Kind() == reflect.String || isNumber(t.Kind())) {
 				return nil, validation.ErrSchema
 			}
@@ -887,7 +911,7 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 			}
 			continue
 		}
-		valid, err := p.evaluate(v.Interface(), r.expression)
+		valid, err := p.matches(v, r)
 		if err != nil {
 			checks.collector().Merge(err)
 			return
@@ -897,6 +921,14 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 		}
 	}
 }
+func (p *Prepared) matches(v reflect.Value, r rule) (bool, error) {
+	if r.enum != nil {
+		_, ok := r.enum[deref(v).Interface()]
+		return ok, nil
+	}
+	return p.evaluate(v.Interface(), r.expression)
+}
+
 func ruleCode(name string) string {
 	switch name {
 	case "gte", "gt", "min":
@@ -905,7 +937,7 @@ func ruleCode(name string) string {
 		return "max"
 	case "len":
 		return "length"
-	case "oneof":
+	case "oneof", "enum":
 		return "enum"
 	}
 	return "format"
@@ -955,7 +987,7 @@ func (p *Prepared) message(key, label string, r rule, v reflect.Value) string {
 		return label + "必须是有效邮箱"
 	case "uuid":
 		return label + "必须是有效 UUID"
-	case "oneof":
+	case "oneof", "enum":
 		return label + "不在允许范围内"
 	}
 	unit := ""

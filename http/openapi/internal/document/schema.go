@@ -68,6 +68,27 @@ func inputSchema(p Parameter, in dtofields.Input, includeEnums bool) (object, ob
 	}
 	if !p.StringEncoded && t != reflect.TypeFor[time.Time]() && t != reflect.TypeFor[id.ID]() {
 		inputConstraints(s, rules, includeEnums)
+		if in.Text {
+			s = scalar("string")
+		} else if includeEnums && slices.Contains(strings.Split(rules, ","), "enum") {
+			values, ok := dtofields.EnumValues(t)
+			if !ok {
+				return nil, nil
+			}
+			// Do not run custom JSON or text marshalers for input enum constants.
+			for i, x := range values {
+				v := reflect.ValueOf(x)
+				switch v.Kind() {
+				case reflect.String:
+					values[i] = v.String()
+				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+					values[i] = v.Int()
+				default:
+					values[i] = v.Uint()
+				}
+			}
+			s["enum"] = values
+		}
 	}
 	required := p.Required
 	nullable := in.AllowsNull(dtofields.FieldPresence{Rules: p.Rules, Optional: p.Optional, HasDefault: p.HasDefault, Nullable: p.Nullable})

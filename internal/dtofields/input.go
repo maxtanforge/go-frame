@@ -9,7 +9,7 @@ import (
 // Input holds the source-independent meaning of an input tag. The decoder
 // checks the field type and source separately. No callbacks or defaults belong here.
 type Input struct {
-	Trim                        bool
+	Trim, Text                  bool
 	Empty, Null, Accept, Layout string
 }
 
@@ -22,6 +22,11 @@ func ParseInput(raw string) (Input, bool) {
 	for option := range strings.SplitSeq(raw, ",") {
 		key, value, hasValue := strings.Cut(option, "=")
 		switch key {
+		case "text":
+			if in.Text || hasValue {
+				return Input{}, false
+			}
+			in.Text = true
 		case "trim":
 			if in.Trim || hasValue {
 				return Input{}, false

@@ -233,6 +233,9 @@ func parameters(op object, c *Operation, includeEnums bool) error {
 			return fmt.Errorf("invalid input policy for %s", p.Name)
 		}
 		schema, child := inputSchema(p, in, includeEnums)
+		if schema == nil {
+			return fmt.Errorf("invalid enum for %s", p.Name)
+		}
 		if p.Source == "path" || p.Source == "query" {
 			params = append(params, object{"name": p.Name, "in": p.Source, "required": p.Required, "schema": schema})
 			continue

@@ -1,7 +1,9 @@
 package request
 
 import (
+	"encoding"
 	"encoding/json"
+	"math"
 	"reflect"
 	"regexp"
 	"strings"
@@ -95,6 +97,9 @@ func (f *Field) compileInput(sf reflect.StructField, o Options) error {
 }
 
 func (f *Field) acceptsInput(in dtofields.Input, t reflect.Type, source Source, array bool) bool {
+	if in.Text && (array || f.HasDefault || in.Accept != "" || in.Layout != "" || t == preparedTime || f.rule.Text != nil || !reflect.PointerTo(t).Implements(reflect.TypeFor[encoding.TextUnmarshaler]())) {
+		return false
+	}
 	if in.Null != "" && (source != JSON || f.Nullable) {
 		return false
 	}
@@ -208,6 +213,25 @@ func (f *Field) normalize(raw any, limit int64) (any, bool, bool) {
 }
 
 func (f Field) setText(v reflect.Value, s string) bool {
+	if f.policy.Text {
+		target := reflect.New(v.Type())
+		if target.Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(s)) != nil {
+			return false
+		}
+		decoded := target.Elem()
+		switch decoded.Kind() {
+		case reflect.String:
+			if !utf8.ValidString(decoded.String()) {
+				return false
+			}
+		case reflect.Float32, reflect.Float64:
+			if n := decoded.Float(); math.IsNaN(n) || math.IsInf(n, 0) {
+				return false
+			}
+		}
+		v.Set(decoded)
+		return true
+	}
 	if f.policy.Layout == "" {
 		return setText(v, s)
 	}

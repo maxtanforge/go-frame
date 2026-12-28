@@ -438,6 +438,10 @@ func bindPreparedValue(v reflect.Value, raw any, f Field, gp string, path valida
 		}
 		return true
 	}
+	if f.policy.Text {
+		s, ok := raw.(string)
+		return ok && f.setText(v, s)
+	}
 	if v.Kind() == reflect.Struct && v.Type() != preparedTime {
 		obj, ok := raw.(map[string]any)
 		if !ok {

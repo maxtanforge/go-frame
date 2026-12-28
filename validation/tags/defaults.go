@@ -22,7 +22,7 @@ func (p *Prepared) checkDefault(f reflect.StructField, key, s string, rules []ru
 		input = p.options.DefaultInputs[key]
 	}
 	policy, ok := dtofields.ParseInput(input)
-	if !ok || policy.Accept == "json" && (!json.Valid([]byte(s)) || strings.TrimSpace(s) == "null") {
+	if !ok || policy.Text || policy.Accept == "json" && (!json.Valid([]byte(s)) || strings.TrimSpace(s) == "null") {
 		return validation.ErrSchema
 	}
 	v, err := defaultValue(f.Type, s, policy.Layout)
@@ -43,7 +43,7 @@ func (p *Prepared) checkDefault(f reflect.StructField, key, s string, rules []ru
 			}
 			continue
 		}
-		valid, err := p.evaluate(v.Interface(), r.expression)
+		valid, err := p.matches(v, r)
 		if err != nil || !valid {
 			return validation.ErrSchema
 		}
