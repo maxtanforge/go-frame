@@ -77,6 +77,8 @@ jobs:
           go test ./http/endpoint -run '^Test(QueryHandler|DTOValidation)AllocationBudget$' \
             -bench '^Benchmark(QueryHandler|DTOValidation|BatchValidation)$' -benchmem -benchtime=250ms -count=3 -v \
             | tee "$RUNNER_TEMP/allocations.log"
+          go test ./http/router -run '^TestJSONRouteAllocationBudget$' \
+            -bench '^BenchmarkJSONRoute$' -benchmem -benchtime=250ms -count=3 -v
           # The small DTO state map must stay on the stack. Allocation counts
           # alone can miss a larger heap allocation replacing smaller ones.
           awk '

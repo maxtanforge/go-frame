@@ -32,8 +32,8 @@ func (w *benchmarkWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Compare identical response and writer costs without network, disk or token I/O.
-func BenchmarkJSONRoute(b *testing.B) {
+func jsonRouteHandlers(b testing.TB) (http.Handler, http.Handler, http.Handler) {
+	b.Helper()
 	handler := respond.Adapter(func(http.ResponseWriter, *http.Request) (any, error) {
 		return struct {
 			ID string `json:"id"`
@@ -73,6 +73,12 @@ func BenchmarkJSONRoute(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	return bare, protected, observed
+}
+
+// Compare identical response and writer costs without network, disk or token I/O.
+func BenchmarkJSONRoute(b *testing.B) {
+	bare, protected, observed := jsonRouteHandlers(b)
 	run := func(h http.Handler) func(*testing.B) {
 		return func(b *testing.B) {
 			req := httptest.NewRequest(http.MethodGet, "/me", nil)
