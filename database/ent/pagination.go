@@ -8,7 +8,7 @@ import (
 	"github.com/maxtanforge/go-frame/pagination"
 )
 
-// ErrQuery reports an absent query or a nil clone, not a database execution error.
+// ErrQuery reports an absent query, nil clone or empty requested projection.
 var ErrQuery = errors.New("entdb: query and its clones must not be nil")
 
 // SliceQuery is implemented by Ent's generated entity query builders.
@@ -37,6 +37,22 @@ type PageQuery[T any, Q any] interface {
 // It does not change the supplied builder, start a transaction or guarantee a
 // shared database snapshot. Use a transaction/isolation policy when required.
 func QueryPage[T any, Q PageQuery[T, Q]](ctx context.Context, query Q, w pagination.Window) (pagination.Page[T], error) {
+	return queryPage(ctx, query, w, nil)
+}
+
+// QueryPageSelect applies a nonempty server-side column list only to the
+// records query. Counting a multi-column Ent selection can yield invalid SQL.
+// Pass generated field constants and an unprojected, uniquely ordered query.
+func QueryPageSelect[T, S any, Q interface {
+	PageQuery[T, Q]
+	Select(...string) S
+}](ctx context.Context, query Q, w pagination.Window, fields ...string) (pagination.Page[T], error) {
+	if len(fields) == 0 {
+		return pagination.Page[T]{}, ErrQuery
+	}
+	return queryPage(ctx, query, w, func(q Q) { q.Select(fields...) })
+}
+func queryPage[T any, Q PageQuery[T, Q]](ctx context.Context, query Q, w pagination.Window, project func(Q)) (pagination.Page[T], error) {
 	var empty pagination.Page[T]
 	if err := validateQueryWindow(ctx, query, w, false); err != nil {
 		return empty, err
@@ -55,7 +71,7 @@ func QueryPage[T any, Q PageQuery[T, Q]](ctx context.Context, query Q, w paginat
 	if total < 0 {
 		return empty, pagination.ErrInvalid
 	}
-	rows, err := queryRows[T](ctx, query, w, int(w.Size()))
+	rows, err := queryRows[T](ctx, query, w, int(w.Size()), project)
 	if err != nil {
 		return empty, err
 	}
@@ -70,7 +86,7 @@ func QuerySlice[T any, Q SliceQuery[T, Q]](ctx context.Context, query Q, w pagin
 	if err := validateQueryWindow(ctx, query, w, true); err != nil {
 		return empty, err
 	}
-	rows, err := queryRows[T](ctx, query, w, int(w.FetchSize()))
+	rows, err := queryRows[T](ctx, query, w, int(w.FetchSize()), nil)
 	if err != nil {
 		return empty, err
 	}
@@ -96,10 +112,13 @@ func validateQueryWindow(ctx context.Context, query any, w pagination.Window, ex
 	}
 	return nil
 }
-func queryRows[T any, Q SliceQuery[T, Q]](ctx context.Context, query Q, w pagination.Window, limit int) ([]T, error) {
+func queryRows[T any, Q SliceQuery[T, Q]](ctx context.Context, query Q, w pagination.Window, limit int, project func(Q)) ([]T, error) {
 	q := query.Clone()
 	if isnil.Check(q) {
 		return nil, ErrQuery
+	}
+	if project != nil {
+		project(q)
 	}
 	q = q.Offset(int(w.Offset())).Limit(limit)
 	if err := ctx.Err(); err != nil {

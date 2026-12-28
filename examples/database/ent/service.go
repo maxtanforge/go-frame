@@ -111,6 +111,27 @@ func (s Service) Delete(ctx context.Context, id int64) error {
 		return writeEvent(ctx, tx.Client(), id, productevent.ActionDeleted)
 	})
 }
+
+// filteredProducts is shared by counted pages and scrolling exports.
+func filteredProducts(client *ent.Client, in ListProducts) (*ent.ProductQuery, error) {
+	search, err := entdb.Keyword(in.Keyword, product.Or, product.NameContains, product.NoteContains)
+	if err != nil {
+		return nil, err
+	}
+	period, err := entdb.TimeRange(in.Start, in.End, product.CreatedAtGTE, product.CreatedAtLT)
+	if errors.Is(err, entdb.ErrTimeRange) {
+		return nil, ErrInvalid
+	}
+	if err != nil {
+		return nil, err
+	}
+	query := client.Product.Query().Where(search...).Where(period...)
+	if in.Active != nil {
+		query.Where(product.ActiveEQ(*in.Active))
+	}
+	return query, nil
+}
+
 func (s Service) List(ctx context.Context, in ListProducts) (pagination.Page[*ent.Product], error) {
 	w, err := in.Window()
 	if err != nil {
@@ -132,11 +153,11 @@ func (s Service) List(ctx context.Context, in ListProducts) (pagination.Page[*en
 		return s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	}
 	err = entdb.WithTx(ctx, begin, func(tx *ent.Tx) error {
-		query := tx.Client().Product.Query().Order(order...)
-		if in.Active != nil {
-			query.Where(product.ActiveEQ(*in.Active))
+		query, queryErr := filteredProducts(tx.Client(), in)
+		if queryErr != nil {
+			return queryErr
 		}
-		var queryErr error
+		query.Order(order...)
 		page, queryErr = entdb.QueryPage(ctx, query, w)
 		return queryErr
 	})
@@ -177,10 +198,11 @@ func (s Service) Scroll(ctx context.Context, in ListProducts) (pagination.Slice[
 	if err != nil {
 		return pagination.Slice[*ent.Product]{}, err
 	}
-	query := s.DB.Product.Query().Order(order...)
-	if in.Active != nil {
-		query.Where(product.ActiveEQ(*in.Active))
+	query, err := filteredProducts(s.DB, in)
+	if err != nil {
+		return pagination.Slice[*ent.Product]{}, err
 	}
+	query.Order(order...)
 	rows, err := entdb.QuerySlice(ctx, query, w)
 	if err != nil {
 		return pagination.Slice[*ent.Product]{}, err

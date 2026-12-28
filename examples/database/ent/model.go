@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/maxtanforge/go-frame/examples/database/ent/internal/productvalue"
 	"github.com/maxtanforge/go-frame/optional"
 	"github.com/maxtanforge/go-frame/pagination"
@@ -9,9 +11,12 @@ import (
 
 type ListProducts struct {
 	pagination.Input
-	Active *bool
-	Sort   string `d:"id" v:"required,max=32" label:"排序字段"`
-	Desc   bool
+	Keyword string     `query:"keyword" input:"trim" v:"max=80"`
+	Start   *time.Time `query:"start"`
+	End     *time.Time `query:"end"`
+	Active  *bool
+	Sort    string `d:"id" v:"required,max=32" label:"排序字段"`
+	Desc    bool
 }
 
 type CreateProduct struct {

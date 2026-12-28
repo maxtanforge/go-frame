@@ -47,6 +47,29 @@ func pageWindow(t *testing.T) pagination.Window {
 	return w
 }
 
+func (q *pageQuery) Select(fields ...string) *pageQuery {
+	for _, field := range fields {
+		q.filter += "." + field
+	}
+	return q
+}
+
+func TestQueryPageSelectKeepsCountUnprojected(t *testing.T) {
+	var calls []queryCall
+	q := &pageQuery{filter: "visible", calls: &calls, total: 3, rows: []int{3}}
+	_, err := entdb.QueryPageSelect(t.Context(), q, pageWindow(t))
+	require.ErrorIs(t, err, entdb.ErrQuery)
+	require.Empty(t, calls)
+	page, err := entdb.QueryPageSelect(t.Context(), q, pageWindow(t), "id", "name")
+	require.NoError(t, err)
+	require.Equal(t, int64(3), page.Total)
+	require.Equal(t, "visible", q.filter)
+	require.Len(t, calls, 2)
+	require.True(t, calls[0].count)
+	require.Equal(t, "visible", calls[0].filter)
+	require.Equal(t, "visible.id.name", calls[1].filter)
+}
+
 func TestQueryPageClonesSameFilter(t *testing.T) {
 	var calls []queryCall
 	q := &pageQuery{filter: "active", calls: &calls, total: 5, rows: []int{3, 4}}
