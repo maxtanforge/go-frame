@@ -4,6 +4,8 @@
 cancellation or service exit, it marks readiness down through `OnShutdown`, drains
 the service, and stops resources in reverse compiled order. Shutdown uses a fresh budget.
 
+每个 Hook 启动前和服务运行前，同时检查取消信号与启动截止时间。超时后跳过尚未开始的 Hook，用独立的停机预算逆序清理已进入的 Hook。已经执行中的回调需要主动响应 context。
+
 v0.1.3提供 `Hook.DependsOn`。模块/组合 Hook 显式引用资源 Hook 名称，
 `app.New` 在任何 Start 前检查缺失、自依赖、重复依赖和循环依赖；同等就绪的 Hook
 保持声明顺序。声明最多 4096 个，名称最长 128 字节，依赖表在构造时复制。

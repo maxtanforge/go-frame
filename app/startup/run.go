@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/maxtanforge/go-frame/internal/errdetail"
+	"github.com/maxtanforge/go-frame/internal/isnil"
 	"github.com/maxtanforge/go-frame/telemetry/logger"
 )
 
@@ -33,14 +35,17 @@ func Run[T any](ctx context.Context, opts RunOptions[T]) (runErr error) {
 			fallback.Error("application stopped with error", "error", runErr)
 		}
 	}()
-	if ctx == nil || opts.Load == nil || opts.Logging == nil || opts.Run == nil {
+	if isnil.Check(ctx) || opts.Load == nil || opts.Logging == nil || opts.Run == nil {
 		return errors.New("startup: context and callbacks are required")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return err
 	}
 	value, err := opts.Load()
 	if err != nil {
+		return err
+	}
+	if err := errdetail.ContextError(ctx); err != nil {
 		return err
 	}
 	cfg := opts.Logging(value)
@@ -53,13 +58,22 @@ func Run[T any](ctx context.Context, opts RunOptions[T]) (runErr error) {
 		return err
 	}
 	fallback = slog.New(fallback.Handler().WithAttrs(meta.Attrs()))
+	if err := errdetail.ContextError(ctx); err != nil {
+		return err
+	}
 	logs, err := logger.Open(logOptions)
 	if err != nil {
 		return err
 	}
 	lg := slog.New(logs.Logger().Handler().WithAttrs(meta.Attrs()))
 	ready = true
-	return runLogged(lg, fallback, logs.Close, func() error { return opts.Run(ctx, value, lg) })
+	return runLogged(lg, fallback, logs.Close, func() error {
+		// Keep cleanup armed if cancellation raced with opening the logger.
+		if err := errdetail.ContextError(ctx); err != nil {
+			return err
+		}
+		return opts.Run(ctx, value, lg)
+	})
 }
 
 func runLogged(lg, fallback *slog.Logger, closeLogs func() error, run func() error) (runErr error) {

@@ -1,5 +1,7 @@
 # Startup and logger ownership
 
+Run 在加载配置前后、打开日志前和调用业务入口前检查取消和截止时间。配置加载或日志设置回调期间收到取消时，不再打开日志文件。打开后才发现取消时，仍由 Run 关闭日志。正在执行的同步回调不会被强制中断。
+
 `LoggerOptions(LogSettings)` validates service identity and logging settings and maps them into logger options. `Run` also owns the
 logging lifecycle around an explicitly supplied application callback.
 

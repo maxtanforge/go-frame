@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
@@ -95,7 +96,7 @@ func New(service Service, opts Options) (*App, error) {
 // Cleanup uses a fresh context so cancellation cannot skip cleanup.
 // On startup failure, App closes a directly managed Group before stopping hooks.
 func (a *App) Run(ctx context.Context) error {
-	if ctx == nil {
+	if isnil.Check(ctx) {
 		return errors.New("app: context is required")
 	}
 	if !a.started.CompareAndSwap(false, true) {
@@ -105,7 +106,7 @@ func (a *App) Run(ctx context.Context) error {
 	defer cancelStart()
 	active := 0
 	for i, h := range a.opts.Hooks {
-		if err := startCtx.Err(); err != nil {
+		if err := errdetail.ContextError(startCtx); err != nil {
 			return errors.Join(err, a.rollback(active))
 		}
 		active = i + 1
@@ -115,7 +116,7 @@ func (a *App) Run(ctx context.Context) error {
 			}
 		}
 	}
-	if err := startCtx.Err(); err != nil {
+	if err := errdetail.ContextError(startCtx); err != nil {
 		return errors.Join(err, a.rollback(active))
 	}
 	cancelStart()

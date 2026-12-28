@@ -1,5 +1,7 @@
 # Resource composition
 
+启动时，工厂返回的资源先交给 Stop 管理，再检查取消和截止时间。此时即使取消也会清理已取得的资源，并跳过后续探活。运行期 Probe 在调用前后检查 context，未配置探活函数时也会检查。单次探活取消不改变资源状态，后续可用新的 context 再次检查。
+
 `app/resource` owns one lazily opened dependency of any Go type. Applications supply
 Open, optional Probe, and required Close callbacks; clients need no particular
 methods. Readiness wiring belongs in the composition root:

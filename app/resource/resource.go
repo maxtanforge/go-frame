@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/maxtanforge/go-frame/app"
+	"github.com/maxtanforge/go-frame/internal/errdetail"
 	"github.com/maxtanforge/go-frame/internal/isnil"
 )
 
@@ -88,20 +89,36 @@ func (r *Resource[T]) Value() (T, error) {
 // Probe checks readiness without constructing the dependency. An optional probe
 // runs only while ready, and lifecycle state is checked again before success.
 func (r *Resource[T]) Probe(ctx context.Context) error {
+	if isnil.Check(ctx) {
+		return fmt.Errorf("resource %s: probe context is required", r.name)
+	}
 	v, err := r.Value()
 	if err != nil {
 		return err
 	}
-	if r.probe != nil {
-		if err := r.probe(ctx, v); err != nil {
-			return fmt.Errorf("resource %s: probe: %w", r.name, err)
-		}
+	if err := r.check(ctx, v); err != nil {
+		return fmt.Errorf("resource %s: probe: %w", r.name, err)
 	}
 	_, err = r.Value()
 	return err
 }
 
+// Check both sides of the callback. A driver may return success even if
+// the caller's deadline expired while the request was in flight.
+func (r *Resource[T]) check(ctx context.Context, v T) error {
+	if err := errdetail.ContextError(ctx); err != nil || r.probe == nil {
+		return err
+	}
+	if err := r.probe(ctx, v); err != nil {
+		return err
+	}
+	return errdetail.ContextError(ctx)
+}
+
 func (r *Resource[T]) start(ctx context.Context) error {
+	if isnil.Check(ctx) {
+		return fmt.Errorf("resource %s: startup context is required", r.name)
+	}
 	r.lifecycle.Lock()
 	defer r.lifecycle.Unlock()
 	r.mu.Lock()
@@ -111,7 +128,7 @@ func (r *Resource[T]) start(ctx context.Context) error {
 	}
 	r.state = starting
 	r.mu.Unlock()
-	if err := ctx.Err(); err != nil {
+	if err := errdetail.ContextError(ctx); err != nil {
 		return fmt.Errorf("resource %s: startup: %w", r.name, err)
 	}
 	v, err := r.open(ctx)
@@ -125,13 +142,8 @@ func (r *Resource[T]) start(ctx context.Context) error {
 	if isnil.Check(v) {
 		return fmt.Errorf("resource %s: factory returned nil", r.name)
 	}
-	if r.probe != nil {
-		if err := r.probe(ctx, v); err != nil {
-			return fmt.Errorf("resource %s: startup probe: %w", r.name, err)
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("resource %s: startup: %w", r.name, err)
+	if err := r.check(ctx, v); err != nil {
+		return fmt.Errorf("resource %s: startup probe: %w", r.name, err)
 	}
 	r.mu.Lock()
 	r.state = running
@@ -148,7 +160,7 @@ func (r *Resource[T]) stop(ctx context.Context) error {
 		r.mu.Unlock()
 		return err
 	}
-	if ctx == nil {
+	if isnil.Check(ctx) {
 		r.mu.Unlock()
 		return fmt.Errorf("resource %s: stop context is required", r.name)
 	}

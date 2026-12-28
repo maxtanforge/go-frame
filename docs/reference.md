@@ -10,8 +10,8 @@
 |---|---|
 | [`app`](../app/README.md) | 资源生命周期、命名服务组合、可取消后台任务、按成员排空与启动回滚、模块注册与依赖顺序、服务实例所有权检查 |
 | [`app/command`](../app/command/README.md)、[`cmd/frame`](../cmd/frame/README.md) | 服务 `run/version/config` 命令分发。开发工具提供热重启、版本查询、工程测试与 vet、服务生成和两种 CRUD 结构。模板独立提供路由检查与 OpenAPI 导出、对比 |
-| [`app/resource`](../app/resource/README.md) | 通用资源装配：延迟创建、可选探活、带 context 的清理、部分初始化回滚 |
-| [`app/startup`](../app/startup/README.md) | 配置映射与 Run 日志生命周期：启动、错误记录和关闭 |
+| [`app/resource`](../app/resource/README.md) | 延迟创建、可选探活、探活前后检查取消与截止时间、带 context 的清理和部分初始化回滚 |
+| [`app/startup`](../app/startup/README.md) | 配置映射与 Run 日志生命周期，启动取消时避免新开日志和执行业务回调 |
 | [`app/config`](../app/config/README.md)、[`app/config/redis`](../app/config/README.md) | 可选服务配置组件与 Redis TLS 选项映射。SQL 池选项由业务显式组装，解码时派生省略的空闲连接数 |
 | [`config`](../config/README.md) | 业务配置解码、Prepare 结构预检、来源合并后应用 `default_cap` 并校验，脱敏诊断 |
 | [`config/loader`](../config/loader/README.md) | 显式 YAML/dotenv、环境变量快照和 CLI 来源组合 |
@@ -82,7 +82,7 @@
 
 ## 生命周期与健康检查
 
-组合 Hook 显式声明所依赖的资源，资源启动并完成探活后构造服务，通过 `Group.Add` 注册。Hook 的启动 context 只用于初始化，后台任务有独立生命周期。启动失败时关闭 Group 已接纳的服务，再逆序清理已进入的 Hook，包含部分初始化的资源。[应用生命周期](../app/README.md) · [资源适配](../app/resource/README.md)
+组合 Hook 显式声明所依赖的资源，资源启动并完成探活后构造服务，通过 `Group.Add` 注册。每个 Hook 启动前和服务运行前检查启动预算。Hook 的启动 context 只用于初始化，后台任务有独立生命周期。启动失败时关闭 Group 已接纳的服务，再逆序清理已进入的 Hook，包含部分初始化的资源。[应用生命周期](../app/README.md) · [资源适配](../app/resource/README.md)
 
 退出时先撤下 readiness，再用同一总预算完成摘流、服务排空和逆序清理。`CleanupReserve` 为清理预留时间。运行期可选探测失败可返回 degraded，必需探测失败返回 503，资源的启动失败策略由业务决定。[健康检查](../health/README.md) · [运行指南](operations.md)
 
