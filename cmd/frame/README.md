@@ -62,21 +62,31 @@ go -C ../shop test ./internal/products/...
 go run ./cmd/frame module --dir ../shop --style domain --ent Product --read Name,Status,Active,Note --write Name,Status,Active,Note --clear Note --enum 'Status=0|1' --soft-delete --dry-run products
 ```
 
-`--ent` 选用 PATCH，读取当前客户端的实体与创建、更新方法声明。工具不执行业务 Schema。`--read` 和 `--write` 分别列出允许公开和写入的 Go 字段名，两者都必填。主键固定输出为字符串 `id`。无论 Ent 的主键 JSON 名称是什么，`--read` 和 `--write` 都拒绝显式列出 Go 字段 `ID`。预览和正式生成采用相同检查。新增数据库列不会自动对外公开。
+`--ent` 选用 PATCH，读取当前客户端的实体与创建、更新方法声明。工具不执行业务 Schema。`--read` 和 `--write` 分别列出允许公开和写入的 Go 字段名，可按操作覆盖。每个读写操作都要有非空的字段来源。主键固定输出为字符串 `id`。无论 Ent 的主键 JSON 名称是什么，`--read` 和 `--write` 都拒绝显式列出 Go 字段 `ID`。预览和正式生成采用相同检查。新增数据库列不会自动对外公开。
 
 | 参数 | 约束 |
 |---|---|
 | `--ent` | 使用默认 Ent 文件布局、string/int/int64 主键和显式 JSON 标签。非主键字段沿用 JSON 名称。基础字段支持字符串、布尔、整数、浮点数及其单层指针。时间、自定义金额、关联和特殊编码需业务编写映射 |
-| `--write` | 字段需有创建 Set 和更新 SetNillable 方法。非指针字段默认创建必传，指针字段创建可省略。检查业务默认值、未选必填列和字段校验 |
-| `--clear` | 仅允许支持 Clear 的可写指针字段，PATCH 的 null 表示清空。创建不接受 null |
-| `--enum` | 如 `'Status=0|1,Level=1|2'`，针对非指针有符号整数生成命名类型、合法值和校验。名称显示由 VO 补充 |
+| `--read`、`--list`、`--detail` | `--read` 给出列表与详情的默认字段。单独的列表或详情清单完全替换对应默认值。两份清单都单独指定时省略 `--read`。不同清单会生成独立的 domain.ListItem、model.ListVO 和查询投影 |
+| `--filter` | 仅从列表已公开字段生成可选的等值筛选，字段之间取交集。参数名沿用 JSON 字段名，保留 current 和 size 给分页。指针保留 0、false，枚举沿用输入校验。生成的 List 接口在窗口前增加 domain.Filter。未选择时保持原签名 |
+| `--write`、`--create`、`--update` | `--write` 给出创建与更新的默认字段。分别指定 `--create` 和 `--update` 时省略 `--write`。创建字段需有 Set，更新字段需有 SetNillable。非指针字段默认创建必传，指针字段创建可省略。检查业务默认值、未选必填列和字段校验 |
+| `--clear` | 仅允许支持 Clear 的更新指针字段，PATCH 的 null 表示清空。创建不接受 null |
+| `--enum` | 如 `'Status=0|1,Level=1|2'`，针对已选中的非指针有符号整数生成命名类型、合法值和校验。只读状态也可声明枚举和筛选，无需加入写入清单。名称显示由 VO 补充 |
 | `--soft-delete` | 需使用 [SoftDeleteMixin](../../database/ent/README.md#软删除) 和 Ent intercept 特性。`store.New` 在根客户端显式注册一次过滤器和删除 Hook。已经安装同类 Hook 的项目不要重复安装。未选择时采用客户端自身的删除行为 |
+
+例如列表公开名称、状态和启用标志，详情增加备注，名称只允许创建时写入。命令使用 [示例商品](../../examples/database/ent/testdata/catalog/product.go) 的字段。
+
+```sh
+go run ./cmd/frame module --dir ../shop --style domain --ent Product --list Name,Status,Active --detail Name,Status,Active,Note --create Name,Status,Active,Note --update Status,Active,Note --filter Status,Active --enum 'Status=0|1' --clear Note --soft-delete --dry-run catalog
+```
+
+沿用统一读写清单时，也可以只设置 `--read Name,Note --list Name --write Name,Note --update Note`。例子中的详情和创建包含两个字段，列表只有名称与主键，PATCH 只能修改备注。未公开的列不允许通过筛选计数推断。过滤条件不承担行级权限检查。
 
 生成器保留所选字段的 `,string` 编码，忽略存储模型上的 `omitempty` 和 `omitzero`。例如 `Amount *int64` 声明 `json:"amount,string,omitempty"` 时，创建和 PATCH 接收 `{"amount":"9007199254740993"}`，拒绝未加引号的数字。响应以字符串返回数值，`"0"` 不会丢失。只有加入 `--clear` 的可空字段才允许 PATCH 用 `null` 清空。OpenAPI 按字符串和实际可空性描述该字段。见[生成模块验收](../../examples/database/ent/testdata/catalog/store_test.go)。
 
 生成的 PATCH 按主键调用 Ent 的 `UpdateOneID`，只回读主键。重复提交相同值仍成功，即使数据库报告零行变更。目标不存在时返回 404。启用 `--soft-delete` 时，已删除的记录也返回 404，允许读取归档记录的上下文不会放宽更新条件。
 
-生成的 `store/mapper_gen.go` 包含静态赋值，`store.Store` 实现读写与事务协作。`Store.WithTx` 传入事务内 Store 和同一个 Ent 客户端，其他仓储借用该客户端。回调结束后不能保留这两个对象。生成器只写入新目录。新增字段时先预览另一个模块，审查后合入所需差异。
+生成的 `store/mapper_gen.go` 包含静态赋值，`store.Store` 实现读写与事务协作。`Store.WithTx` 传入事务内 Store 和同一个 Ent 客户端，其他仓储用对应包的 `store.BindTx(client)` 借用该客户端，避免再次装配钩子。每个实体在应用装配时注册一次软删除，同一实体的其他投影沿用已注册的客户端。回调结束后不能保留这两个对象。生成器只写入新目录。新增字段时先预览另一个模块，审查后合入所需差异。
 
 生成的路由要求认证。业务接入前仍需落实资源范围、数据访问授权、约束与脱敏。涉及多行或合并状态校验时，在业务事务中加入锁或版本条件。示例见 [SQLite 工程验收](../../examples/database/transactions/sqlitetest/scaffold_test.go)。
 

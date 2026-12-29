@@ -10,16 +10,16 @@
 | 配置来源、校验和热更新 | [app/config](../app/config/README.md)、[app/config/redis](../app/config/redis)、[config](../config/README.md)、[config/loader](../config/loader/README.md)、[config/dotenv](../config/dotenv)、[config/yaml](../config/yaml)、[config/reload](../config/reload/README.md) |
 | 基础值、类型枚举与校验 | [id](../id/README.md)、[identity](../identity/README.md)、[optional](../optional/README.md)、[pagination](../pagination/README.md)、[validation](../validation/README.md)、[validation/tags](../validation/tags/README.md) |
 | HTTP 服务、中间件与请求完成观测 | [http/server](../http/server/README.md)、[http/router](../http/router/README.md)、[http/middleware](../http/middleware/README.md)、[http/health](../http/health/README.md) |
-| 按操作 ID 核对路由契约、生成与比较接口文档并选择公开错误码 | [http/openapi](../http/openapi/README.md) |
+| 按操作 ID 核对路由契约、生成与比较接口文档，选择公开错误码、响应标量和枚举 | [http/openapi](../http/openapi/README.md) |
 | DTO 路由和同仓站点 | [http/endpoint](../http/endpoint/README.md)、[http/site](../http/site/README.md) |
-| 请求绑定、类型化文本转换、上传与响应 | [http/request](../http/request/README.md)、[http/binding](../http/binding/README.md)、[http/respond](../http/respond/README.md)、[http/httperror](../http/httperror/README.md)、[http/client](../http/client/README.md) |
+| 请求绑定、类型化文本转换、上传、响应与按状态映射业务错误 | [http/request](../http/request/README.md)、[http/binding](../http/binding/README.md)、[http/respond](../http/respond/README.md)、[http/httperror](../http/httperror/README.md)、[http/client](../http/client/README.md) |
 | SQL、事务、Ent 过滤、投影分页、软删除与审计 | [database](../database/README.md)、[database/sqllog](../database/sqllog/README.md)、[database/mysql](../database/mysql)、[database/postgres](../database/postgres)、[database/ent](../database/ent/README.md)、[database/query](../database/query/README.md)、[database/audit](../database/audit/README.md)、[database/audit/principal](../database/audit/principal) |
 | Redis 地址校验、连接池、缓存与租约 | [redis](../redis/README.md)、[cache](../cache/README.md)、[cache/memory](../cache/memory)、[cache/redis](../cache/redis)、[lock/redis](../lock/redis/README.md) |
 | 运行支撑 | [concurrency](../concurrency/README.md)、[schedule](../schedule/README.md)、[health](../health/README.md) |
 | 身份认证 | [auth/principal](../auth/principal/README.md)、[auth/token](../auth/token/README.md)、[auth/http](../auth/http/README.md) |
 | 日志、链路与依赖调用耗时 | [telemetry/redact 字段脱敏与事件快照](../telemetry/redact/README.md)、[telemetry/logger 上下文与输出管理](../telemetry/logger/README.md)、[telemetry/trace](../telemetry/trace/README.md)、[telemetry/otel](../telemetry/otel/README.md) |
 | 请求延迟、HTTP 状态计数与操作事件 | [telemetry/metric](../telemetry/metric/README.md)、[telemetry/metric/otel](../telemetry/metric/otel)、[telemetry/metric/redis](../telemetry/metric/redis)、[telemetry/operation](../telemetry/operation/README.md)、[telemetry/operation/http](../telemetry/operation/http) |
-| 开发工具与服务模板 | [cmd/frame](../cmd/frame/README.md) 提供 new、module（domain 支持 --patch 和 --ent）、check、version 和 dev，[服务模板](../templates/service/README.md) 提供 routes 与 openapi 子命令。两者均为可执行程序，无导入别名 |
+| 开发工具与服务模板 | [cmd/frame](../cmd/frame/README.md) 提供 new、module（domain 支持 --patch 和 --ent，可分别配置读写字段与列表筛选）、check、version 和 dev，[服务模板](../templates/service/README.md) 提供 routes 与 openapi 子命令。两者均为可执行程序，无导入别名 |
 
 ## 导入路径与包名
 

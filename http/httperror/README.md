@@ -23,3 +23,9 @@ policy := &respond.ErrorPolicy{MapError: mapper.MapError}
 - 规则不能为空。Target 使用可比较且不可变的业务哨兵，不能重复或包含取消、超时及已有 HTTP 错误。调用者负责保证自定义匹配逻辑并发安全。
 - Status 限 400–599。Code 非负，零值取 Status。相同 Status 下 Code 唯一。Message 必须是非空白的有效 UTF-8 公开文案，不能使用内部错误文本。
 - `Rules()` 返回按匹配顺序排列的副本，Target 保留原身份。只向客户端提供公开字段。通过 [OpenAPI](../openapi/README.md) 按操作发布，见[报表写入示例](../../examples/http/validation/api.go)。
+
+## 多条消息使用同一个 HTTP 状态
+
+旧协议的 code 固定等于 HTTP 状态时使用 `httperror.NewStatusMapper(rules...)`。不同 Target 可以共用同一状态，每条规则的 Code 只能省略或等于 Status。原有 `NewMapper` 继续要求同一状态下的 Code 唯一。
+
+[报价示例](../../examples/http/openapi/quote.go)将金额格式错误和小数位数超限分别映射到 400。运行时保留第一条命中的公开消息和完整错误链，OpenAPI 通过 `BusinessErrors` 列出两条消息。双重包装、请求取消和超时的处理规则与 `NewMapper` 相同。

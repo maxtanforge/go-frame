@@ -22,6 +22,13 @@
 | 本地开发和验收 | [开发与独立消费](development.md) · [验证命令](verification.md) · [实库与部署演练](integration-testing.md) |
 | 部署或发版 | [运行约束](operations.md) · [版本发布](releases.md) · [更新日志](../CHANGELOG.md) |
 
+## v0.5.1 升级清单
+
+- [Ent 生成器](../cmd/frame/README.md#从-ent-生成模块)沿用既有读写清单。首次拆分字段时在新目录预览，逐项核对查询列、请求标签、VO、筛选权限和生成的服务接口。已有业务模块不会自动更新。事务内用 `store.BindTx` 借用客户端。
+- [报价预览](../examples/http/openapi/quote.go)展示金额输入、定点输出、响应枚举与多条 400 文案。自定义编码类型只在明确声明后参与标量建模。新增的 `openapi.Options` 字段要求按位置构造选项的调用方改用字段名。保持 `IncludeEnums` 和响应类型清单与实际公开范围一致。
+- 用 [严格模式](../http/openapi/README.md#响应标量与枚举)检查嵌套字段，比较升级前后的响应示例和文档。纯空数据端点可只返回 error，默认继续输出 200 和 data 为 null 的信封。显式 204 的端点保持无响应体。
+- [错误映射](../http/httperror/README.md)沿用原有唯一业务码时继续用 `NewMapper`。旧协议要求 code 等于 HTTP 状态时按需使用 `NewStatusMapper`。
+
 ## v0.5.0 升级清单
 
 从 v0.4.0 升级时，可以先保留现有 DTO、路由和仓储。标签发布前按[本地联调](../templates/service/README.md#本地联调)验证。发布后按[固定版本安装](../README.md#在已有-go-模块中使用)操作，检查 `go list -m` 输出中没有本地替换路径。从更早版本升级时，继续核对下方对应版本的行为变化。
@@ -105,7 +112,7 @@
 
 ## 交付与验证边界
 
-框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。独立 SQLite 验证会在临时工程生成 Ent 客户端和模块，实际执行写入、局部更新、列投影分页、软删除、物理清理和事务回滚。它只覆盖测试模型与 SQLite。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。[报表写入示例](../examples/http/validation/api.go)展示响应与文档如何共享业务错误码，文档不会自动枚举或注册业务错误。用 [portal](../examples/applications/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
+框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。独立 SQLite 验证会在临时工程生成 Ent 客户端和模块，实际执行创建与更新字段隔离、带筛选的投影分页、列表与详情分离、软删除、物理清理和跨仓储事务回滚。它只覆盖测试模型与 SQLite。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。[报表写入示例](../examples/http/validation/api.go)展示响应与文档如何共享业务错误码，文档不会自动枚举或注册业务错误。用 [portal](../examples/applications/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
 
 | 想确认什么 | 验收入口 |
 |---|---|

@@ -83,6 +83,25 @@ mux.Handle("GET /openapi.json", doc)
 
 文档声明不会安装运行时映射。仅为确实可能返回这些错误的操作指定映射器。见[报表示例](../../examples/http/validation/api.go)及其[请求和文档一致性测试](../../examples/http/validation/api_test.go)。
 
+## 响应标量与枚举
+
+[报价预览](../../examples/http/openapi/quote.go)将价格编码成定点字符串。业务确定编码契约后，在生成文档时显式选择相应的值类型。
+
+```go
+opts.StrictResponses = true
+opts.ResponseScalars = map[reflect.Type]string{
+    reflect.TypeFor[cents](): "string",
+}
+opts.IncludeEnums = true
+opts.ResponseEnums = []reflect.Type{reflect.TypeFor[quoteStatus]()}
+doc, err := openapi.Generate(api, opts)
+```
+
+- `ResponseScalars` 只接受具名非指针值类型，值或指针须实现 JSON 或文本编码。可声明 `string`、`integer`、`number`、`boolean`。仅实现文本编码时只能声明 `string`。不能覆盖框架 ID、毫秒时间、time.Time、json.Number 或 json.RawMessage。生成器不运行编码器，输出格式和空值语义应以业务的真实 JSON 回归为准。可空值通过指针表达，不能把任意对象声明为金额。
+- `ResponseEnums` 要求开启 `IncludeEnums`，仅选择声明了 `EnumValues() []T` 的普通整数或字符串类型。拒绝重复声明、无效候选值以及自定义编码类型。只打开 `IncludeEnums` 将保持原来的输入枚举行为。响应中的 `,string` 数字按编码后的字符串描述，不附加数字候选值。
+- 类型清单只在本次生成中生效，包括嵌套对象、数组元素、映射值和指针。严格检查按操作报告首个不完整字段的位置，例如 `data.records[].price`。对只返回 error 的声明式方法，默认 200 信封中的 data 已经是 null，无须使用 any 占位。
+- 输出类型声明不影响参数绑定、错误映射或运行时写出。候选值需覆盖可能返回的历史状态，避免将只对写入生效的限制误用于读取。按业务公开范围选择文档，动态响应的豁免仍以操作 ID 为单位。
+
 ## 对比公开契约
 
 `Compare(previous, current)` 接收两份本包生成的 JSON，返回有序的 `[]Change`。双方都必须有合法的 `info.version`，比较时忽略其值、对象键顺序和排版。重复键、非法编码或多段 JSON 会报错。比较整数不会经过浮点数。`Change.Kind` 为 `ChangeKind`，`Operation` 和 `Field` 标记位置，报告不复制枚举或默认值。
@@ -91,7 +110,7 @@ mux.Handle("GET /openapi.json", doc)
 |---|---|
 | 操作删除、访问策略变化 | `OperationRemoved`、`AccessChanged` |
 | 增加必传输入、枚举缩小、移除 null | `InputRequired`、`EnumNarrowed`、`NullRejected` |
-| 字段类型变化、响应字段删除、响应退化为开放结构 | `TypeChanged`、`ResponseFieldRemoved`、`ResponseOpened` |
+| 字段类型变化、响应字段删除、响应退化为开放结构或扩大响应枚举范围 | `TypeChanged`、`ResponseFieldRemoved`、`ResponseOpened` |
 | 新增操作或未归类差异 | `Review` |
 
 这是对已导出接口的差异摘要。它检查框架生成的内联参数、请求体、响应、数组与可空结构，不能穷举同一操作的所有变化，也不会解析外部引用或推断业务校验。只有相等时返回空列表。模板的 `openapi diff` 输出 JSON，`openapi check` 遇到差异继续失败。
