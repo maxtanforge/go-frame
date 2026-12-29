@@ -60,6 +60,20 @@ if err := items.Bind(handler.List); err != nil {
 
 `api.Describe("item.list")` 按显式选择生成[对外描述](../router/README.md)。完整 `Policies()` 留在进程内。
 
+## 分页用例适配
+
+当查询函数的签名为 `func(context.Context, F, pagination.Window) (pagination.Page[A], error)` 时，处理方法可以直接返回以下调用的结果。
+
+```go
+return endpoint.PageValues(ctx, q.Input, q.filter(), search, choice)
+```
+
+`PageValues` 接收单值函数 `func(A) B`，`Page` 接收可能失败的 `func(A) (B, error)`，例如 [convert.Prepare](../../convert/README.md) 的结果。两者返回 `(*pagination.Page[B], error)`，保留分页统计和顺序。输入必须已经绑定，窗口被修改、回调缺失或请求取消时不执行查询。`q.filter()` 作为 Go 实参会提前求值，适合纯字段转换。把权限检查、数据库访问等操作留在查询函数中。
+
+查询后、逐条转换前调用 `page.Validate(window)`。错页、页大小不符、记录超限、总数为负或页数错误返回 `pagination.ErrInvalid`。查询错误、转换错误和取消都不返回部分记录。
+
+按实际查询设置 `Group.Pagination` 的最大偏移量，尤其要保留旧 Handler 中额外的限制。查询函数仍负责授权、排序、事务与计数。已有整页结果时继续使用 [pagination.Map](../../pagination/README.md#转换记录)。见[会员列表和下拉选项](../../examples/applications/modelreuse/directory.go)。
+
 ## 共用前缀的多个模块
 
 推荐模块接收同一个根组，分别注册子组，启动处调用一次 `Build()`。各模块独立创建 `NewGroup("/api")` 时，可分别调用 `BuildNamed("students")`、`BuildNamed("orders")`，将结果放入同一个 Groups 列表。标识限 1 到 128 个 ASCII 字母、数字、点、下划线或短横线。它不改变 URL 或 Name 展示名。方法路径和操作 ID 仍需唯一。

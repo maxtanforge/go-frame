@@ -16,19 +16,34 @@ type Page[T any] struct {
 // A separately queried total need not share the list's database snapshot.
 // It copies the slice; objects inside each record remain caller-owned.
 func NewPage[T any](rows []T, w Window, total int64) (Page[T], error) {
-	if err := w.Validate(); err != nil {
+	pages, err := pageCount(w, total, len(rows))
+	if err != nil {
 		return Page[T]{}, err
 	}
-	if total < 0 || int64(len(rows)) > w.Size() {
-		return Page[T]{}, ErrInvalid
+	records := make([]T, len(rows))
+	copy(records, rows)
+	return Page[T]{Current: w.Current(), Size: w.Size(), Total: total, Pages: pages, Records: records}, nil
+}
+
+// Validate checks that the returned metadata and row count respect the
+// requested window. Count and records may come from different snapshots.
+func (p Page[T]) Validate(w Window) error {
+	pages, err := pageCount(w, p.Total, len(p.Records))
+	if err != nil || p.Current != w.Current() || p.Size != w.Size() || p.Pages != pages {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func pageCount(w Window, total int64, rows int) (int64, error) {
+	if w.Validate() != nil || total < 0 || int64(rows) > w.Size() {
+		return 0, ErrInvalid
 	}
 	pages := total / w.Size()
 	if total%w.Size() != 0 {
 		pages++
 	}
-	records := make([]T, len(rows))
-	copy(records, rows)
-	return Page[T]{Current: w.Current(), Size: w.Size(), Total: total, Pages: pages, Records: records}, nil
+	return pages, nil
 }
 
 // ErrNilMapper indicates an application configuration error.

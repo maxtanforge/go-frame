@@ -67,3 +67,16 @@ func TestMapSliceValues(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{}, empty.Records)
 }
+
+func TestPageValidateAllowsSeparateSnapshots(t *testing.T) {
+	w, err := pagination.NewWindow(3, 2, pagination.DefaultLimits())
+	require.NoError(t, err)
+	for _, total := range []int64{0, 1, 4, 5, 1<<63 - 1} {
+		p, err := pagination.NewPage([]int{1, 2}, w, total)
+		require.NoError(t, err)
+		require.NoError(t, p.Validate(w))
+		require.ErrorIs(t, p.Validate(pagination.Window{}), pagination.ErrInvalid)
+		p.Pages++
+		require.ErrorIs(t, p.Validate(w), pagination.ErrInvalid)
+	}
+}
