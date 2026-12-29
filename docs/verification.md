@@ -98,7 +98,7 @@ tidy/test/vet/build 与综合认证测试。选择 race 时同时将 `--race` �
 
 runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译时需要已缓存的工具依赖或可访问的模块代理。消费验收的依赖预热方式见[独立消费工程验收](#独立消费工程验收)。
 
-源码当前版本为 `v0.5.1`。发布前核对[更新日志](../CHANGELOG.md)，使用工作区模式验证候选代码。标签发布后再用新标签执行[远程消费验收](#独立消费工程验收)，核对下载来源和提交。版本声明与标签检查见[发布一致性](#发布一致性)。
+源码当前版本为 `v0.5.2`。发布前核对[更新日志](../CHANGELOG.md)，使用工作区模式验证候选代码。标签发布后再用新标签执行[远程消费验收](#独立消费工程验收)，核对下载来源和提交。版本声明与标签检查见[发布一致性](#发布一致性)。
 
 ## 独立服务模板
 
@@ -112,7 +112,7 @@ runner 需要可写的 `GOCACHE` 与 `GOLANGCI_LINT_CACHE`。lint 首次编译�
 ## 独立消费工程验收
 
 在框架仓库运行以下工程工具。它会在自有临时目录复制服务模板为独立业务 module，
-并检查模板副本、独立 Ent fixture 和完整分类业务工程的 tidy、测试、vet 与构建。服务二进制执行路由检查，并把 OpenAPI 导出到本次验收的临时目录，随后用同一二进制读取该文件并校验。`service_openapi_export` 和 `service_openapi_check` 分别报告导出与回读结果。临时目录随验收清理。
+并检查模板副本、独立 Ent fixture 和完整分类业务工程的 tidy、测试、vet 与构建。工作区及 v0.5.2 起的正式版本在独立业务模块内一并运行[会员目录](../examples/applications/modelreuse/README.md)，覆盖分页、模型转换、请求校验和业务错误映射。服务二进制执行路由检查，并把 OpenAPI 导出到本次验收的临时目录，随后用同一二进制读取该文件并校验。`service_openapi_export` 和 `service_openapi_check` 分别报告导出与回读结果。临时目录随验收清理。
 
 ```powershell
 go run ./scripts/consumer --repo . --mode workspace
@@ -174,11 +174,12 @@ go run ./scripts/consumer --repo . --mode remote --version (Get-Content VERSION 
 对比路由开销时固定 Go 版本、机器、日志输出和处理器，至少执行三次并比较中位数。两套路由基准的响应和日志开销不同，分别比较各自的前后变化。
 
 ```sh
-go test ./concurrency ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem -benchtime=1s -count=5
+go test ./concurrency ./convert ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem -benchtime=1s -count=5
 ```
 
 | 基准 | 每次操作与边界 |
 |---|---|
+| Projection/To、Prepared、Slice100 | 相同的指针来源和公开字段，分别测量单条转换、复用已预检函数、一次转换 100 条记录。预检在计时前完成，不含首次反射分析、数据库和 JSON 编码 |
 | QueryHandler/Binding、QueryHandler/Meta | 相同分页查询的直接绑定和 DTO 路由处理，包含创建请求、记录器及写入响应，不含路由查找 |
 | Map/sequential、workers_1、workers_8 | 处理固定 256 个整数；回调仅做乘法，用于衡量调度和分配开销，不代表网络 I/O 加速比 |
 | AuthenticatedDeclaredPublicRoute | 认证路由器中的公开路由，返回 204，包含创建 `httptest.NewRecorder` 和访问日志，不执行凭据验证 |

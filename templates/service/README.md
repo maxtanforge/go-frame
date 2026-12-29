@@ -24,7 +24,7 @@ go list -m github.com/maxtanforge/go-frame
 go test ./...
 ```
 
-当前模板固定 `v0.5.1`。接口对比中的 `response_opened` 也会报告响应枚举新增候选值或移除限制。从候选分支创建工程时，先确认对应标签可下载，否则按[本地联调](#本地联调)验证。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
+当前模板固定 `v0.5.2`。可选的 `convert` 仅在业务代码显式调用时参与字段转换。接口对比中的 `response_opened` 也会报告响应枚举新增候选值或移除限制。从候选分支创建工程时，先确认对应标签可下载，否则按[本地联调](#本地联调)验证。使用发布版本时，`go list -m` 应显示这个版本且没有本地替换路径。将 `go.mod` 和 `go.sum` 提交到业务仓库。
 
 ## 离线检查接口
 
@@ -104,7 +104,7 @@ go test ./...
 
 ```sh
 go mod edit -dropreplace=github.com/maxtanforge/go-frame
-go get github.com/maxtanforge/go-frame@v0.5.1
+go get github.com/maxtanforge/go-frame@v0.5.2
 go mod tidy
 go list -m github.com/maxtanforge/go-frame
 go test ./...
