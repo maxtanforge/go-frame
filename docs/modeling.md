@@ -77,6 +77,20 @@ PATCH 从 DTO 转成业务命令时必须保留语义。普通 *T 只有两种�
 [分类编辑](../examples/applications/api/internal/category/handler.go)将 `optional.Field` 映射为带 Set 和 Clear 的命令。业务用例校验名称、状态与所有权。[仓储契约](../examples/applications/api/internal/category/domain/repository.go)要求载入、授权和写入在同一原子操作中完成。
 
 
+## 模型复用与转换
+
+遇到重复字段时，先看数据含义和可见范围，再看 Go 类型。创建与完整替换可以共用相同的输入组，局部更新要区分缺省、null 和具体值。列表和详情可共享公开摘要，将邮箱、证件等受限信息留在各自的构造函数里。
+
+| 情况 | 建议 |
+|---|---|
+| 单一入口，接口和用例需要完全相同的数据 | 直接传值，避免仅为逐字段复制增加一层类型 |
+| 多个输入共享可写字段，或多个 VO 共享公开字段 | 提取小结构，组合时只复用字段和标签。带路径的请求可以将输入组放在 `Body` |
+| 类型独立，字段名称、顺序、类型和嵌入方式相同 | 直接使用 `Change(input)`，由 Go 编译器检查布局，结构体标签可以不同 |
+| 只需要来源的一部分字段，类型完全相同 | 以独立的目标结构调用 [convert.To 或 Slice](../convert/README.md)，异名字段用目标标签 `convert:"TeamName"` 选取。数据库列名仍归 SQL 或 Ent 所有 |
+| 枚举、可空状态、时间、脱敏、关联查询和授权 | 显式处理。可以先转换公共部分，再组装受限字段。值快照需要自行复制引用数据 |
+
+[会员目录](../examples/applications/modelreuse/model.go)展示了输入组合与公开字段选择。[Ent 商品接口](../examples/database/ent/http.go)注册路由时用 `convert.Prepare` 检查类型，复用同一个函数转换单条与分页记录。映射从已查询的对象读取，不能推断 Ent 是否实际查询了某一列，仓储仍要核对 SELECT 清单。
+
 ## Entity、模型与 DTO 的转换配方
 
 固定字段在所属模块显式映射。新增数据库列时，接口不会自动公开该列，写入范围也由业务明确选择。[分类编辑](../examples/applications/api/internal/category/handler.go)和 [Ent 商品更新](../examples/database/ent/service.go)各提供一种写法。
@@ -85,7 +99,7 @@ PATCH 从 DTO 转成业务命令时必须保留语义。普通 *T 只有两种�
 |---|---|---|---|
 | Ent 实体 → 业务模型 | `store` 私有函数 | `snapshot` | 返回独立值快照，不共享实体指针；nullable 列转值 + 布尔（`*string` → `Note` + `HasNote`）；数字 ID 经值对象构造函数 |
 | 请求 DTO → 业务输入 | Handler 或请求 DTO 方法 | 直接传值，复杂写入可用 `ToCreate`、`ToPatch` | 绑定层解析一次。创建时补默认值，编辑时保留字段存在性 |
-| 业务模型 → 响应 DTO | Handler 私有函数或 `model/vo.go` | `public`、`NewDetailVO` | 只选择公开字段。分页可直接传 `pagination.MapValues(page, model.NewDetailVO)` |
+| 业务模型 → 响应 DTO | Handler 私有函数或 `model/vo.go` | `public`、`NewDetailVO` | 只选择公开字段。单值函数用 `pagination.MapValues(page, model.NewDetailVO)`，返回错误的函数或 `convert.Prepare` 的结果用 `pagination.Map` |
 
 ### 带状态的局部更新
 

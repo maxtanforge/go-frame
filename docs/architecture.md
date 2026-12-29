@@ -9,7 +9,12 @@
 
 | 职责 | 包 | 边界 |
 |---|---|---|
-| 独立基础能力 | id、optional、pagination、validation、concurrency | 可选字段只表达输入状态，分页只转换记录并保留统计。独立消费，不依赖协议、驱动或启动装配 |
+| 独立基础能力 | id、optional、pagination、validation、concurrency | 可选字段只表达输入状态，分页核对窗口与结果，转换记录时保留统计。独立消费，不依赖协议、驱动或启动装配 |
+| 结构体字段转换 | convert | 只依赖标准库，按静态类型对复用字段索引，独立于 HTTP、数据库、ORM 和分页。调用方决定字段可见性和引用数据的所有权 |
+| 指针和集合 | ptr、collection | 各自只依赖标准库，逐项同步执行。保持浅复制，查询、并发和结果所有权由调用方负责 |
+| 业务错误声明 | bizerror | 符号标识与固定文案只依赖标准库。httperror 单向引用业务哨兵，协议状态码和公开清单留在适配层 |
+| 业务输入与分页 | validation/tags、http/endpoint、pagination | 字段存在性由 internal/dtofields 共享。路由适配在投影前调用分页包核对返回窗口，游标只借用读取函数和批处理回调，不持有文件或 HTTP 响应 |
+| Ent 条件与更新 | database/ent | 组合业务提供的谓词和 builder 方法。适配器单向读取 optional.Field，不依赖 HTTP 或具体生成的客户端 |
 | 通用配置 | config、loader、dotenv、yaml、reload | 解码、来源、诊断、可取消的快照更新与独立的变更路径副本；按声明约束省略值，保持部署模型独立 |
 | 应用运行 | app、app/resource、app/command | app 核心独立；资源适配器在探活前后检查启动与就绪预算，命令只分发回调 |
 | 启动约定 | app/config、app/startup | 部署设置按组件组合，日志启动消费身份、日志设置和可选的字段脱敏策略 |
@@ -71,6 +76,9 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 | DTO 与错误 | `input:"text"`、`request.PrepareType`、`Group.RejectUnknown`、`request.Options.WithDefaults`、`request.Options.RejectUnknown`、`request.Options.WithInput`、`request.InputRule`、`binding.ValidateDecoded`、`respond.ErrorPolicy`、`respond.Messages`、`respond.WriteFile`、`respond.GeneratedFile`、`GeneratedFile.Send` | 输入策略逐字段声明。严格解码先报告具体字段错误，再报告未知键。业务映射错误，框架负责输出和错误观察。HEAD 只校验下载元数据并释放文件流 |
 | 中间件装配 | `router.Middleware`、`Group`、`Policy`、`binding.Intercept/InterceptPair` | 应用/分组/路由三层启动期排序；Response 包围匹配请求，Matched/AuthenticatedPhase/BeforeHandler 固定边界；DTO 拦截器在校验后、序列化前执行，不缓存流式响应；禁止匹配后改写目标继续分发，允许标准 HTTP 重定向 |
 | 响应、业务错误、时间字段 | `respond.Adapter`、`httperror.Error`、`httperror.NewMapper`、`httperror.NewStatusMapper`、`Mapper.MapError/Rules`、`respond.MillisTime` | 绑定层标记输入失败，业务映射只处理业务回调错误。分页统一采用 pagination 值模型 |
+| 业务哨兵与公开范围 | `bizerror.New`、`Error.Code/Message/Validate`、`httperror.NewBusinessMapper` | 按哨兵身份选择声明的公开文案，拒绝无效声明或重复标识，保留原始错误链 |
+| 条件校验与集合约束 | `tags.Prepare`、`ifpresent`、`utf16max`、`bytesmax`、`unique`、`Options.Messages` | 模板在准备时只展开静态元数据。数组重复项定位到下标，OpenAPI 仅发布可以直接表达的约束 |
+| 分页处理方法 | `endpoint.Page`、`endpoint.PageValues`、`pagination.Page.Validate` | 使用绑定后的窗口和原始 ctx 查询，核对返回的窗口、统计和记录数上限后按记录转换，取消或失败时不返回部分结果 |
 | 声明式字段校验 | `v:"enum"`、`EnumValues() []T`、`validation/tags.Prepare`、`Prepared.Validate`、`Prepared.BindingIssues`、`Context.AnyPresent`、`request.Schema.DefaultInputs`、`tags.Options.DefaultInputs`、`tags.Options.WithDefaults` | 按字段声明检查时间默认值，保留完整有序 Issues 和自定义 Context。带校验方法的子对象和 `optional.Field[T]` 使用具名字段。HTTP 仅输出首条安全消息，schema 错误为内部错误 |
 | 部分更新字段 | `optional.Field[T]`、`Field.ValueOr`、`Field.ValuePtr`、嵌入字段的 `present` | 未传、null、具体值分离；业务决定可写列与可空规则 |
 | 接口文档 | `openapi.Compare`、`Change`、`ChangeKind`、`openapi.Generate`、`openapi.NewHandler`、`Options.BearerAuth/APIKeyHeader/ErrorEnvelope/BusinessErrors/IncludeEnums/ResponseScalars/ResponseEnums`、`request.Field.WireType` | 只导出按 ID 选择的 DTO 接口。描述与路由策略须按 ID 唯一匹配，方法和路径一致。`trim` 字符串按去除首尾空白后的长度生成约束。文档访问由应用控制 |
@@ -97,6 +105,11 @@ Redis Pool 拥有原生客户端，缓存、租约与指标适配借用，不重
 
 | 常用需求 | 入口 | 行为边界 |
 |---|---|---|
+| 结构体与切片的字段选择 | `convert.To`、`convert.Slice`、`convert.Prepare` | 目标决定字段清单，按 Go 名和完全相同的类型浅复制。预检冲突、缺失和无法展开的目标值对象，失败无部分结果。只识别 `convert` 标签，不执行业务方法 |
+| 指针取值与转换 | `ptr.Value`、`ValueOr`、`Map` | 保留显式零值，不能还原请求缺失状态 |
+| 关联查询结果 | `collection.Key`、`Map`、`Distinct`、`IndexBy`、`GroupBy` | 去重保持首次顺序，唯一索引拒绝重复键，分组保留组内顺序 |
+| 有上限的遍历 | `pagination.CursorQuery.WalkLimit`、`WalkResult` | 探测行确认截断，最后一批按剩余数量缩小。不能撤销已执行的回调 |
+| Ent 条件与字段操作 | `entdb.Filters`、`NewFilters`、`Filters.AddIf/Values`、`AddValue`、`ApplyField` | 缺省条件跳过，零值参与。更新只选择 Set 或 Clear，业务负责授权、校验和事务 |
 | 事务结果与分页转换 | `database.WithTxResult`、`entdb.WithTxResult`、`pagination.Map`、`MapSlice`、`MapValues`、`MapSliceValues` | 不返回未提交的结果或部分映射记录 |
 | 分页请求与结果 | `pagination.DefaultPolicy`、`Policy.Validate/Bind`、`Input.Window`、`NewWindow`、`NewPage`、`NewSlice` | 普通 Page 固定五个字段；无总数使用独立 Slice，多查一条 |
 | 顺序遍历 | `pagination.CursorQuery.Page`、`Walk`、`CursorPage` | 以独立唯一键续页，不执行 COUNT |

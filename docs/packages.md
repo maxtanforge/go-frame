@@ -9,6 +9,9 @@
 | 应用启动、资源探活与回滚 | [app](../app/README.md)、[app/resource](../app/resource/README.md)、[app/command](../app/command/README.md)、[app/startup](../app/startup/README.md) |
 | 配置来源、校验和热更新 | [app/config](../app/config/README.md)、[app/config/redis](../app/config/redis)、[config](../config/README.md)、[config/loader](../config/loader/README.md)、[config/dotenv](../config/dotenv)、[config/yaml](../config/yaml)、[config/reload](../config/reload/README.md) |
 | 基础值、类型枚举与校验 | [id](../id/README.md)、[identity](../identity/README.md)、[optional](../optional/README.md)、[pagination](../pagination/README.md)、[validation](../validation/README.md)、[validation/tags](../validation/tags/README.md) |
+| 结构体字段转换 | [convert](../convert/README.md)（导入名 `convert`），提供 `To`、`Slice` 和 `Prepare`，仅依赖标准库 |
+| 业务值与集合 | [ptr](../ptr/README.md)（导入名 `ptr`）、[collection](../collection/README.md)（导入名 `collection`），分别处理指针和集合，均只依赖标准库 |
+| 业务错误声明 | [bizerror](../bizerror/README.md)（导入名 `bizerror`），只依赖标准库。公开范围由 [httperror](../http/httperror/README.md) 显式配置 |
 | HTTP 服务、中间件与请求完成观测 | [http/server](../http/server/README.md)、[http/router](../http/router/README.md)、[http/middleware](../http/middleware/README.md)、[http/health](../http/health/README.md) |
 | 按操作 ID 核对路由契约、生成与比较接口文档，选择公开错误码、响应标量和枚举 | [http/openapi](../http/openapi/README.md) |
 | DTO 路由和同仓站点 | [http/endpoint](../http/endpoint/README.md)、[http/site](../http/site/README.md) |
@@ -20,6 +23,8 @@
 | 日志、链路与依赖调用耗时 | [telemetry/redact 字段脱敏与事件快照](../telemetry/redact/README.md)、[telemetry/logger 上下文与输出管理](../telemetry/logger/README.md)、[telemetry/trace](../telemetry/trace/README.md)、[telemetry/otel](../telemetry/otel/README.md) |
 | 请求延迟、HTTP 状态计数与操作事件 | [telemetry/metric](../telemetry/metric/README.md)、[telemetry/metric/otel](../telemetry/metric/otel)、[telemetry/metric/redis](../telemetry/metric/redis)、[telemetry/operation](../telemetry/operation/README.md)、[telemetry/operation/http](../telemetry/operation/http) |
 | 开发工具与服务模板 | [cmd/frame](../cmd/frame/README.md) 提供 new、module（domain 支持 --patch 和 --ent，可分别配置读写字段与列表筛选）、check、version 和 dev，[服务模板](../templates/service/README.md) 提供 routes 与 openapi 子命令。两者均为可执行程序，无导入别名 |
+
+[会员目录](../examples/applications/modelreuse/directory.go)用 `endpoint.Page`、`PageValues`（内置 `pagination.Page.Validate` 校验）、`httperror.NewBusinessMapper` 和 [DTO 规则](../validation/tags/README.md#业务输入规则)组合接口。[Ent 适配](../database/ent/README.md#组合条件与局部更新)提供 `Filters`、`AddValue` 和 `ApplyField`。[游标导出](../pagination/README.md#有上限的批量导出)使用 `CursorQuery.WalkLimit`。
 
 ## 导入路径与包名
 

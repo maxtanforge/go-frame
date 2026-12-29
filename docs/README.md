@@ -22,6 +22,15 @@
 | 本地开发和验收 | [开发与独立消费](development.md) · [验证命令](verification.md) · [实库与部署演练](integration-testing.md) |
 | 部署或发版 | [运行约束](operations.md) · [版本发布](releases.md) · [更新日志](../CHANGELOG.md) |
 
+## v0.5.2 升级清单
+
+- [会员目录](../examples/applications/modelreuse/directory.go)演示分页、批量索引、可空筛选和业务错误映射。使用 `endpoint.Page` 或 `PageValues` 前把旧的偏移上限配置到路由组。如果报表和普通接口的偏移限制不同，在 HTTP 绑定时复制并调整 `pagination.Policy`，保留内部查询策略。查询层用同一窗口构造 `NewPage`，结果不符将停止转换。
+- [校验规则](../validation/tags/README.md#业务输入规则)新增按存在性校验、两种长度单位、切片唯一性及 `*.规则名` 消息模板。核对省略、null、零值和多字节文本。检查原消息配置是否已占用 `*.` 前缀。
+- [Ent 适配](../database/ent/README.md#组合条件与局部更新)由业务显式选择列和更新方法。[导出上限](../pagination/README.md#有上限的批量导出)只限制总行数，仍需业务保证每批权限和稳定排序。
+- 现有服务可以直接升级，原有 DTO、Ent Schema、生成命令和手写转换无需改动。标签可下载前使用[本地联调](../templates/service/README.md#本地联调)。
+- 先按[模型复用与转换](modeling.md#模型复用与转换)检查重复结构。完全相同的字段可组合，布局一致且含义相同的输入可用 Go 原生转换。
+- 选用 [convert](../convert/README.md) 时逐项核对目标的公开范围、别名和引用字段。在装配时用 `Prepare` 预检，分别测试列表、详情的真实 JSON 和失败分支。PATCH、权限、脱敏及类型变化继续显式处理。
+
 ## v0.5.1 升级清单
 
 - [Ent 生成器](../cmd/frame/README.md#从-ent-生成模块)沿用既有读写清单。首次拆分字段时在新目录预览，逐项核对查询列、请求标签、VO、筛选权限和生成的服务接口。已有业务模块不会自动更新。事务内用 `store.BindTx` 借用客户端。
@@ -111,6 +120,10 @@
 升级后在业务模块内运行 `go test ./...`。完整变更见[更新日志](../CHANGELOG.md)。从 v0.2.6 跨版本升级还需把 `budget.Do(ctx, fn)` 改为 `budget.Execute(ctx, fn)`，并按 [trace](../telemetry/trace/README.md) 检查自定义请求 ID 生成器的 context 签名。
 
 ## 交付与验证边界
+
+[会员目录](../examples/applications/modelreuse/README.md)在仓库内和独立消费模块中验证输入复用与输出字段隔离，[Ent 示例](../examples/database/ent/README.md)验证商品响应契约。`convert` 只负责结构体赋值，数据可见范围和业务规则由调用方验证。
+
+业务适配验证覆盖声明式分页、校验文案、分组顺序和错误公开范围。[CSV 示例](../examples/http/download/bounded.go)用受控数据源验证上限探测和读取失败，实际导出吞吐、快照一致性、授权和文件存储需在服务环境验证。
 
 框架提供可导入的 Go 包、独立服务模板、CRUD 骨架与示例。独立 SQLite 验证会在临时工程生成 Ent 客户端和模块，实际执行创建与更新字段隔离、带筛选的投影分页、列表与详情分离、软删除、物理清理和跨仓储事务回滚。它只覆盖测试模型与 SQLite。[OpenAPI 生成器](../http/openapi/README.md) 仅导出显式选择的 DTO 接口，可在启动时严格检查响应并生成文档处理器。[报表写入示例](../examples/http/validation/api.go)展示响应与文档如何共享业务错误码，文档不会自动枚举或注册业务错误。用 [portal](../examples/applications/portal/README.md) 验证新增与编辑共用字段、默认参数与类型转换、身份补全及鉴权文档。成功访问日志可[按路由模板过滤和采样](../http/middleware/README.md#成功请求的访问日志策略)，指标与操作审计独立验证。业务服务负责权限、文档发布、数据迁移、前端构建和部署。
 

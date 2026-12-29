@@ -8,7 +8,7 @@
 
 - 导入路径按能力分类，包声明保持小写、简短；路径末段不一定等于 Go 包名，见[导入约定](packages.md#导入路径与包名)。按能力命名：`http/request`、`pagination`、`database/audit`、`app/resource`。
   驱动和适配放在归属能力下：`database/mysql`、`config/loader`。
-- 基础能力使用明确的包名，例如 `id`、`optional`、`pagination`、`validation`；避免增加没有独立职责的分类层。
+- 基础能力使用明确的包名，例如 `id`、`convert`、`optional`、`pagination`、`validation`，避免增加没有独立职责的分类层。
 - 不建立 `utils`、`common`、`helpers` 杂物包，不以 controller/service/repository
   将整个框架拆成横向大包。业务内部按 feature 组织，接口由消费方定义。
 - 类型用名词，不加 I 接口前缀，不给普通类型加 Impl、Manager、Base 后缀。
