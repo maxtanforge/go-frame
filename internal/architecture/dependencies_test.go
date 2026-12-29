@@ -92,7 +92,7 @@ func TestCoreDependencies(t *testing.T) {
 	}
 	// These independently usable adapters must be inspected even when none of
 	// the selected core packages happens to import them.
-	for _, name := range []string{"auth/token", "telemetry/otel", "app/startup", "app/config", "redis", "id", "optional"} {
+	for _, name := range []string{"auth/token", "telemetry/otel", "app/startup", "app/config", "redis", "id", "optional", "bizerror", "ptr", "collection", "convert"} {
 		if _, ok := packages[module+name]; !ok {
 			t.Errorf("public capability omitted from dependency inspection: %s", name)
 		}
@@ -189,7 +189,7 @@ func TestCoreDependencies(t *testing.T) {
 	}
 	for _, name := range []string{
 		"cache", "health", "auth/principal", "telemetry/operation", "telemetry/metric", "telemetry/metric/otel",
-		"validation", "optional", "http/request", "database/audit", "database", "database/query", "pagination",
+		"validation", "optional", "bizerror", "ptr", "collection", "convert", "http/request", "database/audit", "database", "database/query", "pagination",
 		"http/server", "config", "config/reload", "app/command", "app", "concurrency", "internal/logging",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -214,6 +214,10 @@ func TestCoreDependencies(t *testing.T) {
 				}
 				// The prepared adapter binds protocol-independent bounded windows.
 				if name == "http/request" && (dep == module+"pagination" || dep == module+"id" || dep == module+"validation" || dep == module+"http/httperror") {
+					continue
+				}
+				// Public error allowlists use protocol-independent business sentinels.
+				if name == "http/request" && dep == module+"bizerror" {
 					continue
 				}
 				// Reload consumes generic configuration diagnostics only.
