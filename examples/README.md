@@ -7,6 +7,8 @@
 | 预览服务脚手架 | [生成服务与模块](../cmd/frame/README.md) | `go run ./cmd/frame new --dry-run --module example.org/shop shop` |
 | 离线检查服务路由 | [服务诊断](../templates/service/README.md#离线检查接口) | `go -C templates/service run ./cmd/api routes check`，先按模板说明执行 `go mod tidy` 或配置工作区 |
 | 跑通第一个请求 | [basic](basic/README.md) | `go run ./examples/basic` |
+| 复用 DTO、转换公开字段、隔离详情信息 | [会员目录](applications/modelreuse/README.md) | `go test ./examples/applications/modelreuse` |
+| 分页、按团队分组与业务错误 | [会员目录接口](applications/modelreuse/directory.go) · [有上限的 CSV 导出](http/download/README.md) | `go test ./examples/applications/modelreuse ./examples/http/download` |
 | 实现带权限和事务的 CRUD | [分类 API](applications/api/README.md) | `go test ./examples/applications/api/...` |
 | 同一端口提供前端、API 和文档 | [portal](applications/portal/README.md) | `go run ./examples/applications/portal` |
 | 实现具体 HTTP 能力 | [HTTP 专项示例](http/README.md) | `go test ./examples/http/...` |
