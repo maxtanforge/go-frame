@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/maxtanforge/go-frame/concurrency"
@@ -41,49 +41,55 @@ func TestBudgetBoundsConcurrencyAndStops(t *testing.T) {
 		require.Error(t, err)
 		require.Nil(t, budget)
 	}
-	budget, err := NewBudget(2)
-	require.NoError(t, err)
-	var active, peak atomic.Int32
-	work := func(context.Context) error {
-		current := active.Add(1)
-		for {
-			highest := peak.Load()
-			if current <= highest || peak.CompareAndSwap(highest, current) {
-				break
+	synctest.Test(t, func(t *testing.T) {
+		budget, err := NewBudget(2)
+		require.NoError(t, err)
+		ctx := t.Context()
+		release := make(chan struct{})
+		var calls atomic.Int32
+		work := func(ctx context.Context) error {
+			calls.Add(1)
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
 			}
 		}
-		time.Sleep(5 * time.Millisecond)
-		active.Add(-1)
-		return nil
-	}
-	var workers sync.WaitGroup
-	for range 8 {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for {
-				// Eight callers compete for two slots and two waiting places; the
-				// budget never queues beyond that, so the rest try again shortly.
-				err := RunBudgeted(context.Background(), budget, work)
-				if errors.Is(err, concurrency.ErrOverloaded) {
-					time.Sleep(time.Millisecond)
-					continue
-				}
-				require.NoError(t, err)
-				return
-			}
-		}()
-	}
-	workers.Wait()
-	require.LessOrEqual(t, peak.Load(), int32(2), "并发不得超过预算")
-	load := BudgetLoad(budget)
-	require.Equal(t, 2, load.Capacity)
-	require.Equal(t, 2, load.MaxWaiters)
-	require.Equal(t, 0, load.InUse, "全部工作结束后预算必须空闲")
 
-	require.NoError(t, StopBudget(context.Background(), budget))
-	require.ErrorIs(t, RunBudgeted(context.Background(), budget, work), concurrency.ErrClosed)
-	require.NoError(t, AbortBudget(budget))
+		// Freeze both workers until all eight callers have reached admission.
+		// Wait observes the blocked callers without consuming the 50ms budget.
+		results := make(chan error, 8)
+		for range cap(results) {
+			go func() { results <- RunBudgeted(ctx, budget, work) }()
+		}
+		synctest.Wait()
+		load, started, rejected := BudgetLoad(budget), calls.Load(), len(results)
+		close(release)
+		synctest.Wait()
+		require.Equal(t, concurrency.LimiterStats{
+			Capacity: 2, MaxWaiters: 2, InUse: 2, Waiting: 2, Rejected: 4,
+		}, load)
+		require.Equal(t, int32(2), started)
+		require.Equal(t, 4, rejected)
+		require.Len(t, results, 8)
+		for range rejected {
+			require.ErrorIs(t, <-results, concurrency.ErrOverloaded)
+		}
+		for range cap(results) - rejected {
+			require.NoError(t, <-results)
+		}
+		// Retry rejected calls only after the slots have been released.
+		for range rejected {
+			require.NoError(t, RunBudgeted(ctx, budget, work))
+		}
+		require.Equal(t, int32(8), calls.Load())
+		require.Zero(t, BudgetLoad(budget).InUse)
+		require.Zero(t, BudgetLoad(budget).Waiting)
+		require.NoError(t, StopBudget(ctx, budget))
+		require.ErrorIs(t, RunBudgeted(ctx, budget, work), concurrency.ErrClosed)
+		require.NoError(t, AbortBudget(budget))
+	})
 }
 
 func TestTryEnterRejectsWhenSaturated(t *testing.T) {
