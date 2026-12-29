@@ -20,6 +20,8 @@ import (
 // Options contains document-wide settings, including the application's
 // millisecond timestamp type which has a custom JSON encoder.
 type Options struct {
+	ResponseScalars                                          map[reflect.Type]string
+	ResponseEnums                                            []reflect.Type
 	Title, Version, APIKeyHeader                             string
 	BearerAuth, ErrorEnvelope, IncludeEnums, StrictResponses bool
 	MillisTime                                               reflect.Type
@@ -82,6 +84,10 @@ func Generate(ops []Operation, o Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	types, err := o.responseTypes()
+	if err != nil {
+		return nil, err
+	}
 	components := object{}
 	var incomplete []error
 	paths := map[string]object{}
@@ -101,7 +107,7 @@ func Generate(ops []Operation, o Options) ([]byte, error) {
 		if _, exists := paths[c.Path][method]; exists {
 			return nil, errors.New("openapi: duplicate path and method")
 		}
-		builder := responseBuilder{remaining: 1024, millisTime: o.MillisTime}
+		builder := responseBuilder{remaining: 1024, millisTime: o.MillisTime, declared: types}
 		responses := builder.responses(c)
 		op := object{"operationId": c.OperationID, "responses": responses, "x-access": c.Access}
 		if c.Access == "authenticated" && len(security) > 0 {
@@ -130,7 +136,11 @@ func Generate(ops []Operation, o Options) ([]byte, error) {
 			addBusinessErrors(responses, content, c.BusinessErrors)
 		}
 		if o.StrictResponses && builder.reason != "" && !c.AllowDynamic {
-			incomplete = append(incomplete, fmt.Errorf("openapi: %s %s %s: %s", c.OperationID, c.Method, c.Path, builder.reason))
+			reason := builder.reason
+			if builder.path != "" {
+				reason += " at data" + builder.path
+			}
+			incomplete = append(incomplete, fmt.Errorf("openapi: %s %s %s: %s", c.OperationID, c.Method, c.Path, reason))
 		}
 		if c.Summary != "" {
 			op["summary"] = c.Summary

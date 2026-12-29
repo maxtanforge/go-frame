@@ -38,6 +38,13 @@ type Options struct {
 	BusinessErrors map[string]*httperror.Mapper
 	// IncludeEnums publishes simple oneof choices from selected DTO fields.
 	IncludeEnums bool
+	// ResponseScalars declares the JSON kind of named response types with
+	// custom encoders. Keys are non-pointer types. Values are string, number,
+	// integer or boolean. Text-only encoders require string. Runtime encoding is unchanged.
+	ResponseScalars map[reflect.Type]string
+	// ResponseEnums selects plain EnumValues types for response schemas.
+	// Requires IncludeEnums. Custom encoders cannot be response enums.
+	ResponseEnums []reflect.Type
 	// StrictResponses rejects selected JSON responses with unspecified
 	// schemas, including nested fields. AllowDynamicResponses lists explicit
 	// operation IDs exempt from this check during gradual migration.
@@ -63,7 +70,8 @@ func Generate(api Catalog, o Options) ([]byte, error) {
 	return document.Generate(ops, document.Options{
 		Title: o.Title, Version: o.Version, BearerAuth: o.BearerAuth, APIKeyHeader: o.APIKeyHeader,
 		ErrorEnvelope: o.ErrorEnvelope, IncludeEnums: o.IncludeEnums, StrictResponses: o.StrictResponses,
-		MillisTime: reflect.TypeFor[respond.MillisTime](),
+		MillisTime:      reflect.TypeFor[respond.MillisTime](),
+		ResponseScalars: o.ResponseScalars, ResponseEnums: o.ResponseEnums,
 	})
 }
 

@@ -207,17 +207,14 @@ func (d *operationDiff) schema(a, b node, path string, output bool, depth int) {
 		d.add(TypeChanged, path)
 		return
 	}
-	if choices := list(b, "enum"); len(choices) > 0 {
-		old := list(a, "enum")
-		allowed := map[any]bool{}
-		for _, v := range choices {
-			if reflect.TypeOf(v) == nil || reflect.TypeOf(v).Comparable() {
-				allowed[v] = true
-			}
-		}
-		if len(old) == 0 || slices.ContainsFunc(old, func(v any) bool { return reflect.TypeOf(v) != nil && !reflect.TypeOf(v).Comparable() || !allowed[v] }) {
-			d.add(EnumNarrowed, path)
-		}
+	oldValues, newValues := list(a, "enum"), list(b, "enum")
+	if restrictsEnum(oldValues, newValues) {
+		d.add(EnumNarrowed, path)
+	}
+	// A client may exhaustively switch on the previously published response
+	// values. Report widening even if another field also changed.
+	if output && restrictsEnum(newValues, oldValues) {
+		d.add(ResponseOpened, path)
 	}
 	if !output {
 		known := map[string]bool{}
@@ -239,4 +236,22 @@ func (d *operationDiff) schema(a, b node, path string, output bool, depth int) {
 		d.schema(child(old, name), child(newFields, name), path+"."+name, output, depth+1)
 	}
 	d.schema(child(a, "items"), child(b, "items"), path+"[]", output, depth+1)
+}
+
+func restrictsEnum(previous, current []any) bool {
+	if len(current) == 0 {
+		return false
+	}
+	if len(previous) == 0 {
+		return true
+	}
+	allowed := make(map[any]bool, len(current))
+	for _, v := range current {
+		if reflect.TypeOf(v) == nil || reflect.TypeOf(v).Comparable() {
+			allowed[v] = true
+		}
+	}
+	return slices.ContainsFunc(previous, func(v any) bool {
+		return reflect.TypeOf(v) != nil && !reflect.TypeOf(v).Comparable() || !allowed[v]
+	})
 }

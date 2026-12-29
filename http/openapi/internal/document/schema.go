@@ -3,6 +3,7 @@ package document
 import (
 	"encoding"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"regexp"
 	"slices"
@@ -71,21 +72,9 @@ func inputSchema(p Parameter, in dtofields.Input, includeEnums bool) (object, ob
 		if in.Text {
 			s = scalar("string")
 		} else if includeEnums && slices.Contains(strings.Split(rules, ","), "enum") {
-			values, ok := dtofields.EnumValues(t)
+			values, ok := enumLiterals(t)
 			if !ok {
 				return nil, nil
-			}
-			// Do not run custom JSON or text marshalers for input enum constants.
-			for i, x := range values {
-				v := reflect.ValueOf(x)
-				switch v.Kind() {
-				case reflect.String:
-					values[i] = v.String()
-				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-					values[i] = v.Int()
-				default:
-					values[i] = v.Uint()
-				}
 			}
 			s["enum"] = values
 		}
@@ -298,9 +287,81 @@ func enumValues(kind, raw string) []any {
 	return values
 }
 
+// Read the declared values without invoking JSON or text encoders on them.
+func enumLiterals(t reflect.Type) ([]any, bool) {
+	values, ok := dtofields.EnumValues(t)
+	if !ok {
+		return nil, false
+	}
+	for i, x := range values {
+		v := reflect.ValueOf(x)
+		switch v.Kind() {
+		case reflect.String:
+			values[i] = v.String()
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			values[i] = v.Int()
+		default:
+			values[i] = v.Uint()
+		}
+	}
+	return values, true
+}
+
+func implementsEncoder[T any](t reflect.Type) bool {
+	iface := reflect.TypeFor[T]()
+	return t.Implements(iface) || reflect.PointerTo(t).Implements(iface)
+}
+
+func hasEncoder(t reflect.Type) bool {
+	return implementsEncoder[json.Marshaler](t) || implementsEncoder[encoding.TextMarshaler](t)
+}
+
+func scalarEncoder(t reflect.Type, kind string) bool {
+	if implementsEncoder[json.Marshaler](t) {
+		return slices.Contains([]string{"string", "number", "integer", "boolean"}, kind)
+	}
+	// encoding/json always quotes text-only marshalers.
+	return kind == "string" && implementsEncoder[encoding.TextMarshaler](t)
+}
+
+// Declarations are local to a single generation. Validate them before rendering
+// any operation, including types not reached by the selected routes.
+func (o Options) responseTypes() (map[reflect.Type]object, error) {
+	if len(o.ResponseScalars)+len(o.ResponseEnums) == 0 {
+		return nil, nil
+	}
+	valid := func(t reflect.Type) bool {
+		return t != nil && t.Name() != "" && t.Kind() != reflect.Pointer && t.Kind() != reflect.Interface &&
+			t != o.MillisTime && t != reflect.TypeFor[time.Time]() && t != reflect.TypeFor[id.ID]() &&
+			t != reflect.TypeFor[json.RawMessage]() && t != reflect.TypeFor[json.Number]()
+	}
+	types := make(map[reflect.Type]object)
+	for t, kind := range o.ResponseScalars {
+		if !valid(t) || !scalarEncoder(t, kind) {
+			return nil, errors.New("openapi: invalid custom response scalar")
+		}
+		types[t] = scalar(kind)
+	}
+	for _, t := range o.ResponseEnums {
+		if !o.IncludeEnums || !valid(t) || hasEncoder(t) || types[t] != nil {
+			return nil, errors.New("openapi: invalid or duplicate response enum or IncludeEnums disabled")
+		}
+		values, ok := enumLiterals(t)
+		if !ok {
+			return nil, errors.New("openapi: invalid response EnumValues declaration")
+		}
+		s := primitive(t)
+		s["enum"] = values
+		types[t] = s
+	}
+	return types, nil
+}
+
 // Bound recursive or unusually large response shapes. A custom encoder owns
 // its entire wire representation, so unknown encoders stay unconstrained.
 type responseBuilder struct {
+	declared   map[reflect.Type]object
+	path       string
 	millisTime reflect.Type
 	remaining  int
 	reason     string
@@ -311,6 +372,16 @@ func (b *responseBuilder) unknown(reason string) object {
 		b.reason = reason
 	}
 	return object{}
+}
+
+// Track the first incomplete field, using public JSON names only.
+func (b *responseBuilder) child(t reflect.Type, depth int, segment string) object {
+	first := b.reason == ""
+	s := b.schema(t, depth+1)
+	if first && b.reason != "" {
+		b.path = segment + b.path
+	}
+	return s
 }
 
 func (b *responseBuilder) schema(t reflect.Type, depth int) object {
@@ -331,17 +402,18 @@ func (b *responseBuilder) schema(t reflect.Type, depth int) object {
 	case reflect.TypeFor[json.Number]():
 		return scalar("number")
 	}
-	for _, iface := range []reflect.Type{reflect.TypeFor[json.Marshaler](), reflect.TypeFor[encoding.TextMarshaler]()} {
-		if t.Implements(iface) || reflect.PointerTo(t).Implements(iface) {
-			return b.unknown("custom JSON or text encoder")
-		}
+	if declared := b.declared[t]; declared != nil {
+		return declared
+	}
+	if hasEncoder(t) {
+		return b.unknown("custom JSON or text encoder")
 	}
 	switch t.Kind() {
 	case reflect.Slice, reflect.Array:
 		if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 {
 			return alternative(object{"type": "string", "contentEncoding": "base64"}, "null")
 		}
-		a := object{"type": "array", "items": b.schema(t.Elem(), depth+1)}
+		a := object{"type": "array", "items": b.child(t.Elem(), depth, "[]")}
 		if t.Kind() == reflect.Slice {
 			return alternative(a, "null")
 		}
@@ -356,7 +428,7 @@ func (b *responseBuilder) schema(t reflect.Type, depth int) object {
 				return b.unknown("unsupported map key")
 			}
 		}
-		return alternative(object{"type": "object", "additionalProperties": b.schema(t.Elem(), depth+1)}, "null")
+		return alternative(object{"type": "object", "additionalProperties": b.child(t.Elem(), depth, ".*")}, "null")
 	case reflect.Struct:
 		properties := object{}
 		for i := 0; i < t.NumField(); i++ {
@@ -387,8 +459,12 @@ func (b *responseBuilder) schema(t reflect.Type, depth int) object {
 			if name == "" {
 				name = f.Name
 			}
-			field := b.schema(f.Type, depth+1)
-			if slices.Contains(tag[1:], "string") {
+			field := b.child(f.Type, depth, "."+name)
+			base := f.Type
+			if base.Kind() == reflect.Pointer {
+				base = base.Elem()
+			}
+			if slices.Contains(tag[1:], "string") && !hasEncoder(base) && len(primitive(base)) > 0 {
 				field = scalar("string")
 				if f.Type.Kind() == reflect.Pointer {
 					field = alternative(field, "null")

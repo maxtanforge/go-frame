@@ -41,3 +41,14 @@ func TestCompare(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestResponseEnumWidening(t *testing.T) {
+	before := `{"info":{"version":"1"},"paths":{"/items":{"get":{"responses":{"200":{"content":{"application/json":{"schema":{"type":"object","properties":{"state":{"type":"integer","enum":[0,1]},"flag":{"type":"boolean"}}}}}}}}}}}`
+	for _, replacement := range []string{`,"enum":[0,1,2]`, ""} {
+		after := strings.NewReplacer(`,"enum":[0,1]`, replacement, "boolean", "string").Replace(before)
+		changes, err := openapi.Compare([]byte(before), []byte(after))
+		require.NoError(t, err)
+		require.Contains(t, changes, openapi.Change{Operation: "GET /items", Field: "response.200.state", Kind: openapi.ResponseOpened})
+		require.Contains(t, changes, openapi.Change{Operation: "GET /items", Field: "response.200.flag", Kind: openapi.TypeChanged})
+	}
+}
