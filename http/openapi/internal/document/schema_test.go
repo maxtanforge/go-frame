@@ -33,6 +33,7 @@ func TestInputWireSchemas(t *testing.T) {
 		{"json with null", "", "accept=json,null=omit", "", `{}`},
 		{"numeric list", []int{}, "accept=string", "", `{"type":"array","items":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^-?[0-9]+$"}]}}`},
 		{"unsigned text", uint(0), "accept=string", "", `{"anyOf":[{"type":"integer","minimum":0},{"type":"string","pattern":"^[0-9]+$"}]}`},
+		{"optional unique array", []string{}, "", "omitempty,unique,dive,min=1", `{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1}}`},
 		{"array enum", []string{}, "", "min=1,max=3,dive,oneof=csv pdf", `{"type":"array","minItems":1,"maxItems":3,"items":{"type":"string","enum":["csv","pdf"]}}`},
 		{"string bounds", "", "", "min=2,max=9", `{"type":"string","minLength":2,"maxLength":9}`},
 		{"small enum", 0, "", "oneof=0 1", `{"type":"integer","enum":[0,1]}`},

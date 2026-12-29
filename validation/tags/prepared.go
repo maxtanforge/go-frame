@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/maxtanforge/go-frame/internal/dtofields"
@@ -21,7 +22,8 @@ import (
 )
 
 // Options configures immutable public messages. Overrides use Go field path +
-// "." + rule, for example Name.required. No raw values are interpolated.
+// "." + rule, for example Name.required. Wildcard keys such as *.utf16max
+// can reference the static {label} and numeric {param} at preparation time.
 type Options struct {
 	// DefaultInputs supplies effective input policies for untagged defaults
 	// from the prepared decoder. Explicit DTO tags take precedence.
@@ -58,9 +60,10 @@ func (o Options) WithDefaults(base Options) Options {
 var ErrLimit = validation.ErrLimit
 
 type rule struct {
-	name, param, expression string
-	children                []rule
-	enum                    map[any]struct{}
+	name, param, expression, message string
+	limit                            int
+	children                         []rule
+	enum                             map[any]struct{}
 }
 type fieldPlan struct {
 	nullable          bool
@@ -134,6 +137,9 @@ func Prepare(typ reflect.Type, options ...Options) (*Prepared, error) {
 	msgs := map[string]string{}
 	for k, v := range p.options.Messages {
 		if !validation.ValidIssue(validation.Issue{Code: "validation", Message: v}) {
+			return nil, validation.ErrSchema
+		}
+		if name, wild := strings.CutPrefix(k, "*."); wild && !validTemplate(name, v) {
 			return nil, validation.ErrSchema
 		}
 		msgs[k] = v
@@ -270,6 +276,9 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 			return nil, fmt.Errorf("%w: %s.%s", validation.ErrSchema, t.Name(), f.Name)
 		}
 		if d, ok := f.Tag.Lookup("d"); ok {
+			if len(rs) > 0 && rs[0].name == "ifpresent" {
+				return nil, fmt.Errorf("%w: conditional default for %s", validation.ErrSchema, f.Name)
+			}
 			if err := p.checkDefault(f, key, d, rs); err != nil {
 				return nil, fmt.Errorf("%w: invalid default for %s", validation.ErrSchema, f.Name)
 			}
@@ -281,6 +290,9 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 		if !validation.ValidIssue(validation.Issue{Code: "validation", Message: label}) {
 			return nil, validation.ErrSchema
 		}
+		if err := p.prepareMessages(rs, label); err != nil {
+			return nil, fmt.Errorf("%w: invalid message for %s", err, key)
+		}
 		if f.Anonymous && f.Tag.Get("json") == "" && len(rs) == 0 {
 
 			for _, nested := range child.fields {
@@ -288,7 +300,11 @@ func (p *Prepared) compile(t reflect.Type, stack map[reflect.Type]bool, depth in
 					if len(nested.rules) >= p.options.MaxRules {
 						return nil, validation.ErrSchema
 					}
-					nested.rules = append([]rule{{name: "present"}}, nested.rules...)
+					required := []rule{{name: "present"}}
+					if err := p.prepareMessages(required, nested.label); err != nil {
+						return nil, err
+					}
+					nested.rules = append(required, nested.rules...)
 				}
 				nested.index = append([]int{i}, nested.index...)
 				nested.name = f.Name + "." + nested.name
@@ -310,7 +326,7 @@ func (p *Prepared) rules(raw string, t reflect.Type) ([]rule, error) {
 	}
 	t = baseType(t)
 	out := []rule{}
-	hasEnum, hasOneOf := false, false
+	hasEnum, hasOneOf, hasUnique := false, false, false
 	for i, part := range parts {
 		pair := strings.SplitN(part, "=", 2)
 		r := rule{name: pair[0], expression: part}
@@ -329,6 +345,27 @@ func (p *Prepared) rules(raw string, t reflect.Type) ([]rule, error) {
 			return append(out, r), nil
 		}
 		switch r.name {
+		case "ifpresent":
+			if i != 0 || len(parts) < 2 || len(pair) != 1 || dtofields.HasPresent(raw) {
+				return nil, validation.ErrSchema
+			}
+			out = append(out, r)
+			continue
+		case "utf16max", "bytesmax":
+			n, err := strconv.ParseUint(r.param, 10, 31)
+			if err != nil || t.Kind() != reflect.String {
+				return nil, validation.ErrSchema
+			}
+			r.limit = int(n)
+			out = append(out, r)
+			continue
+		case "unique":
+			if hasUnique || len(pair) != 1 || t.Kind() != reflect.Slice || !uniqueKind(t.Elem().Kind()) {
+				return nil, validation.ErrSchema
+			}
+			hasUnique = true
+			out = append(out, r)
+			continue
 		case "present", "required", "omitempty":
 			if len(pair) != 1 {
 				return nil, validation.ErrSchema
@@ -669,6 +706,12 @@ func ruleWork(rules []rule, v reflect.Value, budget *int) bool {
 		if *budget < 0 {
 			return false
 		}
+		if r.name == "unique" && v.IsValid() {
+			if v.Len() > *budget {
+				return false
+			}
+			*budget -= v.Len()
+		}
 		if r.name == "dive" && v.IsValid() {
 			for i := 0; i < v.Len(); i++ {
 				if !ruleWork(r.children, v.Index(i), budget) {
@@ -868,6 +911,12 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 		v = deref(v.Field(dtofields.ValueIndex))
 	}
 	for _, r := range rules {
+		if r.name == "ifpresent" {
+			if !s.Present {
+				return
+			}
+			continue
+		}
 		if r.name == "present" {
 			if !s.Present || s.Null {
 				checks.collector().Add(key, "required", p.message(key, label, r, v))
@@ -899,6 +948,10 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 		if !s.Decoded || s.Null || !v.IsValid() {
 			continue
 		}
+		if r.name == "unique" {
+			p.unique(v, key, label, r, checks)
+			continue
+		}
 		if r.name == "dive" {
 			for i := 0; i < v.Len(); i++ {
 				item := v.Index(i)
@@ -922,6 +975,19 @@ func (p *Prepared) apply(rules []rule, v reflect.Value, key string, s validation
 	}
 }
 func (p *Prepared) matches(v reflect.Value, r rule) (bool, error) {
+	switch r.name {
+	case "bytesmax":
+		return len(deref(v).String()) <= r.limit, nil
+	case "utf16max":
+		remaining := r.limit
+		for _, ch := range deref(v).String() {
+			remaining -= utf16.RuneLen(ch)
+			if remaining < 0 {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
 	if r.enum != nil {
 		_, ok := r.enum[deref(v).Interface()]
 		return ok, nil
@@ -929,11 +995,43 @@ func (p *Prepared) matches(v reflect.Value, r rule) (bool, error) {
 	return p.evaluate(v.Interface(), r.expression)
 }
 
+// Limit keys to concrete scalars with value equality. No floats, pointer
+// identity or dynamic interface keys participate in validation.
+func uniqueKind(k reflect.Kind) bool {
+	return k == reflect.String || k == reflect.Bool || k >= reflect.Int && k <= reflect.Uint64
+}
+
+func (p *Prepared) unique(v reflect.Value, key, label string, r rule, checks *fieldChecks) {
+	seen := make(map[any]struct{}, v.Len())
+	for i := 0; i < v.Len(); i++ {
+		element := elementKey(key, i)
+		state, known := checks.states[element]
+		if known && (!state.Decoded || state.Invalid || state.Null) {
+			continue
+		}
+		value := v.Index(i).Interface()
+		if _, exists := seen[value]; exists {
+			if !known {
+				element = key
+			}
+			// The error path identifies the duplicate. Keep message overrides
+			// on the collection that declares unique, after element overrides.
+			msg := p.pathMessage(element, r.name)
+			if msg == "" {
+				msg = p.message(key, label, r, v)
+			}
+			checks.collector().Add(element, "unique", msg)
+			return
+		}
+		seen[value] = struct{}{}
+	}
+}
+
 func ruleCode(name string) string {
 	switch name {
 	case "gte", "gt", "min":
 		return "min"
-	case "lte", "lt", "max":
+	case "lte", "lt", "max", "bytesmax", "utf16max":
 		return "max"
 	case "len":
 		return "length"
@@ -945,8 +1043,8 @@ func ruleCode(name string) string {
 
 var arrayIndex = regexp.MustCompile(`\[[0-9]+\]`)
 
-func (p *Prepared) override(key, rule string) string {
-	if len(p.options.Messages) == 0 && len(p.fieldMessages) == 0 {
+func (p *Prepared) pathMessage(key, rule string) string {
+	if len(p.options.Messages) == 0 {
 		return ""
 	}
 	if msg := p.options.Messages[key+"."+rule]; msg != "" {
@@ -958,12 +1056,25 @@ func (p *Prepared) override(key, rule string) string {
 			return msg
 		}
 	}
+	return ""
+}
+
+func (p *Prepared) override(key, rule string) string {
+	if msg := p.pathMessage(key, rule); msg != "" || len(p.fieldMessages) == 0 {
+		return msg
+	}
+	if strings.Contains(key, "[") {
+		key = arrayIndex.ReplaceAllString(key, "[]")
+	}
 	return p.fieldMessages[strings.TrimSuffix(key, "[]")]
 }
 
 func (p *Prepared) message(key, label string, r rule, v reflect.Value) string {
 	if m := p.override(key, r.name); m != "" {
 		return m
+	}
+	if r.message != "" {
+		return r.message
 	}
 	if p.options.Language == "en" {
 		switch r.name {
@@ -973,6 +1084,12 @@ func (p *Prepared) message(key, label string, r rule, v reflect.Value) string {
 			return label + " is required"
 		case "nullable":
 			return label + " must not be null"
+		case "bytesmax":
+			return label + " must be at most " + r.param + " bytes"
+		case "utf16max":
+			return label + " must be at most " + r.param + " UTF-16 code units"
+		case "unique":
+			return label + " must contain unique values"
 		}
 		return label + " must satisfy " + r.name + " " + r.param
 	}
@@ -983,6 +1100,12 @@ func (p *Prepared) message(key, label string, r rule, v reflect.Value) string {
 		return label + "不能为空"
 	case "nullable":
 		return label + "不能为 null"
+	case "bytesmax":
+		return label + "不能超过 " + r.param + " 个字节"
+	case "utf16max":
+		return label + "不能超过 " + r.param + " 个 UTF-16 码元"
+	case "unique":
+		return label + "不能重复"
 	case "email":
 		return label + "必须是有效邮箱"
 	case "uuid":

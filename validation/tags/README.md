@@ -35,13 +35,33 @@ Go 的方法提升不受 JSON 标签影响。嵌入带自定义校验的类型�
 
 每个字段可适用的各项规则独立执行，收集多字段、多规则及嵌套数组错误。转换失败的字段跳过依赖有效值的规则，其他字段继续。规则遵循声明顺序，业务自定义错误按追加顺序保存。HTTP binding 合并转换与规则诊断并按 DTO 字段/数组顺序整理。
 
-默认中文，Language 可选 zh/en；Messages 使用 Go 字段路径加规则名，例如 Name.required。数组元素的键带下标，例如 `Items[0].Name.required`；未声明 nullable 的 optional 字段收到 null 时按 `<字段>.nullable` 覆盖，只报告一次。覆盖值必须是开发者静态、安全消息，不插入原始输入；label 控制展示名称。自定义 Context.Add 的显式消息不受模板改写。数值范围、Unicode 字符数和集合长度使用不同提示，共享的字节长度规则应由业务纯函数实现。
+默认中文，Language 可选 zh/en；Messages 使用 Go 字段路径加规则名，例如 Name.required。数组元素的键带下标，例如 `Items[0].Name.required`；未声明 nullable 的 optional 字段收到 null 时按 `<字段>.nullable` 覆盖，只报告一次。覆盖值必须是开发者静态、安全消息，不插入原始输入；label 控制展示名称。自定义 Context.Add 的显式消息不受模板改写。数值范围、Unicode 字符数和集合长度使用不同提示，字节上限使用 `bytesmax`。
 
 递归 DTO、不支持的类型、错误规则和不合法消息返回 ErrSchema，不能统一映射为 400。规则、嵌套和校验工作量受边界限制，超过限制时整个校验失败，不返回部分集合冒充完整结果。
 
 Options 还可设置 MaxWork（默认 65536）、MaxCustomIssues（4096）、MaxDepth（16）、MaxFields（64）、MaxRules（每字段 32）。零值选择默认值，负值为声明错误。执行前按展开后的实际对象/数组计算工作量，超出 MaxWork 或自定义 Add 预算返回 validation.ErrLimit（tags.ErrLimit 为同一错误）；它是输入限制，也匹配 ErrInvalid，不是声明错误 ErrSchema。超限不返回部分结果。Prepared.Collect 分开返回字段规则和自定义错误，供组合层维持字段/规则顺序与自定义追加顺序；普通业务使用 Validate 即可。
 
 oneof 的数字候选必须适合目标字段位宽，例如 int8 的候选值不能包含 300。自定义校验使用对应作用域的 Go 字段名，未知字段按 schema 错误处理。
+
+## 业务输入规则
+
+| 规则 | 行为 |
+|---|---|
+| `ifpresent` | 必须位于规则开头并带后续规则。仅省略时跳过，显式零值继续校验。不能与同层 `present` 或默认值 `d` 同用 |
+| `utf16max=N` | 字符串最多 N 个 UTF-16 码元。一个普通汉字占 1 个，大部分 emoji 占 2 个 |
+| `bytesmax=N` | 限制 Go 字符串的字节数。一个 UTF-8 普通汉字占 3 字节 |
+| `unique` | 用于元素为字符串、布尔或整数的切片，支持这些类型的具名类型。按值精确比较，首个重复项按下标定位。可配合 `dive` 使用 |
+
+两种长度上限使用非负十进制整数，返回规则码 `max`，普通 `max` 仍按 Unicode 字符数计算。`unique` 返回规则码 `unique`，扫描计入校验工作量限制。报错路径定位到首个重复元素。文案优先查 `IDs[1].unique` 和 `IDs[].unique`，然后查集合上的 `IDs.unique`、字段 `msg` 和通用模板。嵌套集合也支持 `Lines[].IDs.unique`。规则声明无效时在准备阶段返回 `validation.ErrSchema`。
+
+```go
+type Edit struct {
+    Name string   `json:"name" label:"姓名" v:"ifpresent,required,utf16max=32"`
+    IDs  []string `json:"ids" v:"required,min=1,max=200,unique,dive,required,bytesmax=64"`
+}
+```
+
+`ifpresent` 使用解码器提供的字段状态，受 `input` 归一化策略影响。普通结构体直接校验时，无法还原请求缺失信息。需要 PATCH 三态时使用 `optional.Field`。`required` 检查普通指针是否非 nil，指针指向的字符串还要非空时加 `min=1`。完整调用和 HTTP 测试见[会员分组](../../examples/applications/modelreuse/directory.go)。
 
 ## 绑定阶段的字段消息
 
@@ -58,6 +78,18 @@ oneof 的数字候选必须适合目标字段位宽，例如 int8 的候选值�
 字段通过 `msg:"请指定启用状态"` 配置通用提示。校验与绑定的消息先查 `Options.Messages` 中的精确规则键，再查将下标替换成 `[]` 的通用键，随后采用字段 msg，最后使用默认消息。比如 `Rows[1].Rank.type` 优先于 `Rows[].Rank.type`。拒绝 null 时先查 nullable 消息。提示仅使用开发者声明的静态文本，不能含控制字符，长度不超过 1024 字节。
 
 `DefaultInputs` 供解码器传入已编译的默认值输入策略，按 Go 字段路径索引，例如 `Body.Rows[].Date`。显式 input 标签优先。这样 `WithInput` 选择的日期格式与校验器使用同一套声明。
+
+### 按校验规则复用文案
+
+```go
+options := tags.Options{Messages: map[string]string{
+    "*.required": "请填写{label}",
+    "*.utf16max": "{label}最多{param}个码元",
+    "IDs[].unique": "请勿重复选择成员",
+}}
+```
+
+`*.规则名` 在字段 msg 之后、内置消息之前匹配。仅此类键启用模板。准备时按 DTO 的静态 label 或字段名替换 `{label}`，数字比较和长度规则还支持 `{param}`。支持 present、required、email、uuid、oneof、enum、unique、min、max、len、gt、gte、lt、lte、bytesmax、utf16max。其他占位符、控制字符或展开后超出 1024 字节的消息会使准备失败。模板不读取请求值，也不影响解码错误和自定义校验文案。
 
 ## 类型枚举
 

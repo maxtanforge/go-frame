@@ -93,6 +93,11 @@ func inputSchema(p Parameter, in dtofields.Input, includeEnums bool) (object, ob
 			s = alternative(s, "null")
 		}
 		s = object{"type": "array", "items": s}
+		// Even when omitempty skips a missing slice, every submitted
+		// array must still satisfy the collection's uniqueness rule.
+		if slices.Contains(strings.Split(outer, ","), "unique") {
+			s["uniqueItems"] = true
+		}
 		inputConstraints(s, outer, false)
 	}
 	if nullable {

@@ -41,6 +41,8 @@ DTO 请求体及其嵌套对象的 `additionalProperties` 默认是 `true`。启
 
 required 列表描述必须出现的键，可空类型描述是否接受 JSON null。默认值只在键缺失或按输入策略过滤后生效。带默认值且由 required 校验的指针可省略，直接传 null 会被拒绝。文档使用路由编译后的参数元数据，不包含默认值原文。
 
+对声明 `ifpresent,required` 的字段，文档允许省略。切片的 `unique` 约束对应 `uniqueItems: true`。`omitempty,unique` 允许省略字段，传入数组时仍须满足唯一性。UTF-16 码元和字节长度与 OpenAPI 的字符长度语义不同，`utf16max` 和 `bytesmax` 不生成 `maxLength`。见[输入规则](../../validation/tags/README.md#业务输入规则)。
+
 ## 在启动时检查并提供文档
 
 ```go

@@ -82,7 +82,7 @@ func Required(raw string, optional, hasDefault bool) bool {
 			if !hasDefault {
 				return true
 			}
-		case "omitempty", "dive":
+		case "ifpresent", "omitempty", "dive":
 			return false
 		}
 	}
