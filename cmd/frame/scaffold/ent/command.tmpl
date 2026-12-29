@@ -1,15 +1,42 @@
 package domain
 
-type Changes struct {
- {{range .Fields}}{{.Name}} *{{if .Enum}}{{.Name}}Value{{else}}{{.Type}}{{end}}
+{{define "updateFields"}}
+ {{range .Update}}{{.Name}} *{{if .Enum}}{{.Name}}Value{{else}}{{.Type}}{{end}}
  {{if .Clear}}Clear{{.Name}} bool
  {{end}}{{end}}
+{{end}}
+{{if .SplitWrite}}
+type CreateCommand struct {
+ {{range .Create}}{{.Name}} *{{if .Enum}}{{.Name}}Value{{else}}{{.Type}}{{end}}
+ {{end}}
 }
+type PatchCommand struct { {{template "updateFields" .}} }
+func(c CreateCommand)validate()error{
+ {{range .Create}}
+ {{if not .Pointer}}if c.{{.Name}}==nil{return ErrInvalid}
+ {{end}}
+ {{if .Enum}}if c.{{.Name}}!=nil&&!c.{{.Name}}.Valid(){return ErrInvalid}
+ {{end}}
+ {{end}}
+ return nil
+}
+func(c PatchCommand)validate()error{
+ {{range .Update}}
+ {{if .Enum}}if c.{{.Name}}!=nil&&!c.{{.Name}}.Valid(){return ErrInvalid}
+ {{end}}
+ {{if .Clear}}if c.Clear{{.Name}}&&c.{{.Name}}!=nil{return ErrInvalid}
+ {{end}}
+ {{end}}
+ if {{range $i,$f:=.Update}}{{if $i}}&& {{end}}c.{{.Name}}==nil {{if .Clear}}&& !c.Clear{{.Name}} {{end}}{{end}}{return ErrInvalid}
+ return nil
+}
+{{else}}
+type Changes struct { {{template "updateFields" .}} }
 type CreateCommand Changes
 type PatchCommand Changes
 
 func (c Changes) validate(create bool)error{
- {{range .Fields}}
+ {{range .Update}}
  {{if not .Pointer}}if create && c.{{.Name}}==nil{return ErrInvalid}
  {{end}}
  {{if .Enum}}if c.{{.Name}}!=nil && !c.{{.Name}}.Valid(){return ErrInvalid}
@@ -17,6 +44,13 @@ func (c Changes) validate(create bool)error{
  {{if .Clear}}if c.Clear{{.Name}} && (create || c.{{.Name}}!=nil){return ErrInvalid}
  {{end}}
  {{end}}
- if !create {{range .Fields}}&& c.{{.Name}}==nil {{if .Clear}}&& !c.Clear{{.Name}} {{end}}{{end}}{return ErrInvalid}
+ if !create {{range .Update}}&& c.{{.Name}}==nil {{if .Clear}}&& !c.Clear{{.Name}} {{end}}{{end}}{return ErrInvalid}
  return nil
 }
+{{end}}
+{{if .Filters}}
+type Filter struct {
+ {{range .Filters}}{{.Name}} *{{if .Enum}}{{.Name}}Value{{else}}{{.Type}}{{end}}
+ {{end}}
+}
+{{end}}

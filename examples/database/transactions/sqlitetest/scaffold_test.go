@@ -52,6 +52,10 @@ func TestEntScaffold(t *testing.T) {
 	run(root, "go", "build", "-o", tool, "entgo.io/ent/cmd/ent")
 	run(temp, tool, "generate", "--feature", "intercept", "./internal/ent/schema")
 	run(root, "go", "run", "./cmd/frame", "module", "--dir", temp, "--style", "domain", "--ent", "Product", "--write", "Name,Status,Note,Active,Amount", "--read", "Name,Status,Note,Active,Amount", "--clear", "Note,Amount", "--enum", "Status=0|1", "--soft-delete", "products")
+	run(root, "go", "run", "./cmd/frame", "module", "--dir", temp, "--style", "domain", "--ent", "Product",
+		"--list", "Name,Status,Active", "--detail", "Name,Note,Status,Active,Amount", "--filter", "Status,Active",
+		"--create", "Name,Status,Active,Note", "--update", "Status,Active,Note", "--clear", "Note", "--enum", "Status=0|1", "--soft-delete", "catalog")
+	copyFile(filepath.Join(fixture, "projection_test.go"), "internal/catalog/projection_test.go")
 	copyFile(filepath.Join(fixture, "store_test.go"), "internal/products/store_test.go")
 	for _, file := range []string{"model/vo.go", "model/dto.go", "store/mapper_gen.go"} {
 		content, err := os.ReadFile(filepath.Join(temp, "internal/products", file))
@@ -59,5 +63,5 @@ func TestEntScaffold(t *testing.T) {
 			t.Fatalf("projection %s: %v", file, err)
 		}
 	}
-	run(temp, "go", "test", "-mod=readonly", "-count=1", "./internal/products/...")
+	run(temp, "go", "test", "-mod=readonly", "-count=1", "./internal/products/...", "./internal/catalog/...")
 }

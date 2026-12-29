@@ -7,7 +7,7 @@ import (
  "github.com/maxtanforge/go-frame/pagination"
 )
 type CreateFields struct {
- {{range .Fields}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.JSONTag}}"{{if .Enum}} v:"enum"{{end}}`
+ {{range .Create}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.JSONTag}}"{{if .Enum}} v:"enum"{{end}}`
  {{end}}
 }
 type CreateReq struct {
@@ -16,27 +16,34 @@ type CreateReq struct {
 }
 func(r CreateReq)ToCreate()domain.CreateCommand{
  return domain.CreateCommand{
- {{range .Fields}}{{.Name}}:r.CreateFields.{{.Name}}.ValuePtr(),
+ {{range .Create}}{{.Name}}:r.CreateFields.{{.Name}}.ValuePtr(),
  {{end}}}
 }
 type PatchReq struct {
  router.Meta `method:"PATCH" path:"/{id}" operationId:"{{.Name}}.patch" status:"204"`
  ID string `path:"id" v:"required"`
  Body struct {
- {{range .Fields}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.JSONTag}}"{{if .Enum}} v:"enum"{{end}}{{if .Clear}} nullable:"true"{{end}}`
+ {{range .Update}}{{.Name}} optional.Field[{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}}] `json:"{{.JSONTag}}"{{if .Enum}} v:"enum"{{end}}{{if .Clear}} nullable:"true"{{end}}`
  {{end}}
  }
 }
 func(r PatchReq)ToPatch()domain.PatchCommand{
  return domain.PatchCommand{
- {{range .Fields}}{{.Name}}:r.Body.{{.Name}}.ValuePtr(),
+ {{range .Update}}{{.Name}}:r.Body.{{.Name}}.ValuePtr(),
  {{if .Clear}}Clear{{.Name}}:r.Body.{{.Name}}.Present && r.Body.{{.Name}}.Null,
  {{end}}{{end}}}
 }
 type ListReq struct{
  router.Meta `method:"GET" path:"/list" operationId:"{{.Name}}.list"`
  pagination.Input
+ {{range .Filters}}{{.Name}} *{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}} `query:"{{.Wire}}"{{if .Enum}} v:"enum"{{end}}`
+ {{end}}
 }
+{{if .Filters}}
+func(r ListReq) ToFilter() domain.Filter{
+ return domain.Filter{ {{range .Filters}}{{.Name}}:r.{{.Name}},{{end}} }
+}
+{{end}}
 type DetailReq struct{
  router.Meta `method:"GET" path:"/{id}" operationId:"{{.Name}}.detail"`
  ID string `path:"id" v:"required"`

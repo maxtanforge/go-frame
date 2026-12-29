@@ -8,7 +8,7 @@ import (
 )
 
 type Service interface {
-	List(context.Context, pagination.Window) (pagination.Page[domain.Entity], error)
+	List(context.Context, @filterParam@pagination.Window) (pagination.Page[domain.@listEntity@], error)
 	Create(context.Context, domain.CreateCommand) (string, error)
 	Find(context.Context, string) (domain.Entity, error)
 	Patch(context.Context, string, domain.PatchCommand) error

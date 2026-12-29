@@ -1,13 +1,13 @@
 package domain
 
-{{range .Fields}}{{if .Enum}}
+{{range .Enums}}
 type {{.Name}}Value {{.Type}}
 func ({{.Name}}Value) EnumValues() []{{.Name}}Value {return []{{.Name}}Value{ {{.Enum}} }}
 func (v {{.Name}}Value) Valid()bool{
  for _,item:=range v.EnumValues(){if v==item{return true}}
  return false
 }
-{{end}}{{end}}
+{{end}}
 
 // Entity contains only the selected read projection.
 type Entity struct {
@@ -15,3 +15,12 @@ type Entity struct {
  {{range .Public}}{{.Name}} {{if .Pointer}}*{{end}}{{if .Enum}}{{.Name}}Value{{else}}{{.Type}}{{end}}
  {{end}}
 }
+
+{{if .SplitRead}}
+// ListItem contains only columns selected by the list query.
+type ListItem struct {
+ ID string
+ {{range .List}}{{.Name}} {{if .Pointer}}*{{end}}{{if .Enum}}{{.Name}}Value{{else}}{{.Type}}{{end}}
+ {{end}}
+}
+{{end}}

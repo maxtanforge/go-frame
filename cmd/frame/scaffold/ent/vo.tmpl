@@ -11,3 +11,15 @@ type DetailVO struct{
 func NewDetailVO(r domain.Entity)DetailVO{
  return DetailVO{ID:r.ID,{{range .Public}}{{.Name}}:r.{{.Name}},{{end}}}
 }
+
+{{if .SplitRead}}
+type ListVO struct{
+ ID string `json:"id"`
+ {{range .List}}{{.Name}} {{if .Pointer}}*{{end}}{{if .Enum}}domain.{{.Name}}Value{{else}}{{.Type}}{{end}} `json:"{{.JSONTag}}"`
+ {{end}}
+}
+
+func NewListVO(r domain.ListItem)ListVO{
+ return ListVO{ID:r.ID,{{range .List}}{{.Name}}:r.{{.Name}},{{end}}}
+}
+{{end}}

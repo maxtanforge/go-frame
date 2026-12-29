@@ -66,7 +66,7 @@ func main() {
 }
 
 func printUsage(w io.Writer) error {
-	_, err := fmt.Fprintln(w, "usage: frame dev [--dir directory] [--package package] [--interval 500ms] [--debounce 300ms] [--stop-timeout 12s] [-- app arguments]\n       frame new [--dir parent] [--module import-path] [--template templates/service] [--dry-run] name\n       frame module [--dir service] [--style simple|domain] [--patch] [--ent Type --read Fields --write Fields [--clear Fields] [--enum Choices] [--soft-delete]] [--dry-run] name\n       frame check [--dir service]\n       frame version")
+	_, err := fmt.Fprintln(w, "usage: frame dev [--dir directory] [--package package] [--interval 500ms] [--debounce 300ms] [--stop-timeout 12s] [-- app arguments]\n       frame new [--dir parent] [--module import-path] [--template templates/service] [--dry-run] name\n       frame module [--dir service] [--style simple|domain] [--patch] [--ent Type [--read Fields] [--list Fields] [--detail Fields] [--filter Fields] [--write Fields] [--create Fields] [--update Fields] [--clear Fields] [--enum Choices] [--soft-delete]] [--dry-run] name\n       frame check [--dir service]\n       frame version")
 	return err
 }
 func parseDev(args []string) (dev.Options, error) {

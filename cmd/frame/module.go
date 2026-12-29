@@ -32,11 +32,27 @@ func generateModuleTo(args []string, out io.Writer) (err error) {
 	flags.StringVar(&ent.Type, "ent", "", "generated entity in internal/ent (domain only)")
 	flags.StringVar(&ent.Read, "read", "", "public Go fields, excluding ID")
 	flags.StringVar(&ent.Write, "write", "", "writable Go fields")
+	flags.StringVar(&ent.List, "list", "", "public list fields, defaults to --read")
+	flags.StringVar(&ent.Detail, "detail", "", "public detail fields, defaults to --read")
+	flags.StringVar(&ent.Create, "create", "", "creation fields, defaults to --write")
+	flags.StringVar(&ent.Update, "update", "", "PATCH fields, defaults to --write")
+	flags.StringVar(&ent.Filter, "filter", "", "exact filters from the list fields")
 	flags.StringVar(&ent.Clear, "clear", "", "nullable fields that clients may clear")
 	flags.StringVar(&ent.Enum, "enum", "", "signed integer choices, e.g. Status=1|2")
 	flags.BoolVar(&ent.SoftDelete, "soft-delete", false, "generate Ent soft-delete registration")
 	preview := flags.Bool("dry-run", false, "list files without writing")
 	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "list", "detail", "create", "update", "filter", "read", "write":
+			if f.Value.String() == "" {
+				err = fmt.Errorf("--%s requires at least one field", f.Name)
+			}
+		}
+	})
+	if err != nil {
 		return err
 	}
 	if *style != "simple" && *style != "domain" {
@@ -94,10 +110,18 @@ func generateModuleTo(args []string, out io.Writer) (err error) {
 	if *patch {
 		parts = append(parts, "status", "patch_test")
 	}
+	listEntity, listVO := "Entity", "DetailVO"
+	filterParam, filterArg, filterStub := "", "", ""
 	if ent.Type != "" {
 		model, err := ent.model(root, manifest.Module.Mod.Path, name)
 		if err != nil {
 			return err
+		}
+		if model.SplitRead {
+			listEntity, listVO = "ListItem", "ListVO"
+		}
+		if len(model.Filters) > 0 {
+			filterParam, filterArg, filterStub = "domain.Filter, ", "in.ToFilter(), ", "_ domain.Filter, "
 		}
 		files, err = model.render(target)
 		if err != nil {
@@ -110,7 +134,12 @@ func generateModuleTo(args []string, out io.Writer) (err error) {
 	if ent.Type != "" {
 		exampleName = ""
 	}
-	replace := strings.NewReplacer("@exampleName@", exampleName, "@map@", mapper, "@entity@", entityPkg, "@extraimport@", entityImport, "@testimport@", testImport)
+	replace := strings.NewReplacer(
+		"@listEntity@", listEntity, "@listVO@", listVO,
+		"@filterParam@", filterParam, "@filterArg@", filterArg, "@filterStub@", filterStub,
+		"@exampleName@", exampleName, "@map@", mapper, "@entity@", entityPkg,
+		"@extraimport@", entityImport, "@testimport@", testImport,
+	)
 	for _, f := range parts {
 		dir := "scaffold/"
 		if *patch {

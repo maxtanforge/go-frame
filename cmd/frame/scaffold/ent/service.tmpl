@@ -9,7 +9,7 @@ import (
 // Repository is scoped by the application. Enforce ownership and business
 // invariants in the use case and its predicates before enabling a route.
 type Repository interface {
- List(context.Context,pagination.Window)(pagination.Page[Entity],error)
+ List(context.Context,{{if .Filters}}Filter,{{end}}pagination.Window)(pagination.Page[{{if .SplitRead}}ListItem{{else}}Entity{{end}}],error)
  Find(context.Context,string)(Entity,error)
  Create(context.Context,CreateCommand)(string,error)
  Patch(context.Context,string,PatchCommand)error
@@ -21,13 +21,13 @@ func New(r Repository)(*Service,error){
  return &Service{repository:r},nil
 }
 func(s *Service)Create(ctx context.Context,c CreateCommand)(string,error){
- if err:=Changes(c).validate(true);err!=nil{return "",err}
+ if err:={{if .SplitWrite}}c.validate(){{else}}Changes(c).validate(true){{end}};err!=nil{return "",err}
  return s.repository.Create(ctx,c)
 }
 func(s *Service)Patch(ctx context.Context,id string,c PatchCommand)error{
- if err:=Changes(c).validate(false);err!=nil{return err}
+ if err:={{if .SplitWrite}}c.validate(){{else}}Changes(c).validate(false){{end}};err!=nil{return err}
  return s.repository.Patch(ctx,id,c)
 }
 func(s *Service)Find(ctx context.Context,id string)(Entity,error){return s.repository.Find(ctx,id)}
 func(s *Service)Delete(ctx context.Context,id string)error{return s.repository.Delete(ctx,id)}
-func(s *Service)List(ctx context.Context,w pagination.Window)(pagination.Page[Entity],error){return s.repository.List(ctx,w)}
+func(s *Service)List(ctx context.Context,{{if .Filters}}filter Filter,{{end}}w pagination.Window)(pagination.Page[{{if .SplitRead}}ListItem{{else}}Entity{{end}}],error){return s.repository.List(ctx,{{if .Filters}}filter,{{end}}w)}

@@ -12,6 +12,7 @@ import (
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	catalogstore "example.org/catalog/internal/catalog/store"
 	"example.org/catalog/internal/ent"
 	"example.org/catalog/internal/ent/product"
 	"example.org/catalog/internal/products/domain"
@@ -93,12 +94,17 @@ func TestGeneratedStore(t *testing.T) {
 	if page.Total != 1 || len(page.Records) != 1 {
 		t.Fatal(page)
 	}
+	hooks, interceptors := len(client.Product.Hooks()), len(client.Product.Interceptors())
 	failure := errors.New("second store failed")
 	err = repo.WithTx(ctx, func(txStore *store.Store, txClient *ent.Client) error {
 		if e := txStore.Patch(ctx, id, patch.ToPatch()); e != nil {
 			return e
 		}
-		if e := txStore.Delete(ctx, id); e != nil {
+		second, bindErr := catalogstore.BindTx(txClient)
+		if bindErr != nil {
+			return bindErr
+		}
+		if e := second.Delete(ctx, id); e != nil {
 			return e
 		}
 		n, e := txClient.Product.Query().Count(ctx)
@@ -112,6 +118,9 @@ func TestGeneratedStore(t *testing.T) {
 	})
 	if !errors.Is(err, failure) {
 		t.Fatal(err)
+	}
+	if len(client.Product.Hooks()) != hooks || len(client.Product.Interceptors()) != interceptors {
+		t.Fatal("binding a second store registered root hooks")
 	}
 	_, err = svc.Find(ctx, id)
 	must(t, err)

@@ -28,13 +28,21 @@ func snapshot(r *ent.{{.Type}})domain.Entity{
  {{end}}}
 }
 
+{{if .SplitRead}}
+func listItem(r *ent.{{.Type}})domain.ListItem{
+ return domain.ListItem{ID:publicID(r.ID),
+ {{range .List}}{{.Name}}:{{if .Enum}}domain.{{.Name}}Value(r.{{.Name}}){{else}}r.{{.Name}}{{end}},
+ {{end}}}
+}
+
+{{end}}
 func createFields(b *ent.{{.Type}}Create,c domain.CreateCommand){
- {{range .Fields}}if c.{{.Name}}!=nil{b.Set{{.Name}}({{if .Enum}}{{.Type}}(*c.{{.Name}}){{else}}*c.{{.Name}}{{end}})}
+ {{range .Create}}if c.{{.Name}}!=nil{b.Set{{.Name}}({{if .Enum}}{{.Type}}(*c.{{.Name}}){{else}}*c.{{.Name}}{{end}})}
  {{end}}
 }
 
 func patchFields(b *ent.{{.Type}}UpdateOne,c domain.PatchCommand){
- {{range .Fields}}b.SetNillable{{.Name}}({{if .Enum}}(*{{.Type}})(c.{{.Name}}){{else}}c.{{.Name}}{{end}})
+ {{range .Update}}b.SetNillable{{.Name}}({{if .Enum}}(*{{.Type}})(c.{{.Name}}){{else}}c.{{.Name}}{{end}})
  {{if .Clear}}if c.Clear{{.Name}}{b.Clear{{.Name}}()}
  {{end}}{{end}}
 }

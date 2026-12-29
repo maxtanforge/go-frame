@@ -30,14 +30,14 @@ func (h *Handler) Delete(ctx context.Context, in *model.DeleteReq) error {
 	return mapError(h.service.Delete(ctx, in.ID))
 }
 
-func (h *Handler) List(ctx context.Context, in *model.ListReq) (pagination.Page[model.DetailVO], error) {
+func (h *Handler) List(ctx context.Context, in *model.ListReq) (pagination.Page[model.@listVO@], error) {
 	w, err := in.Window()
 	if err != nil {
-		return pagination.Page[model.DetailVO]{}, err
+		return pagination.Page[model.@listVO@]{}, err
 	}
-	page, err := h.service.List(ctx, w)
+	page, err := h.service.List(ctx, @filterArg@w)
 	if err != nil {
-		return pagination.Page[model.DetailVO]{}, mapError(err)
+		return pagination.Page[model.@listVO@]{}, mapError(err)
 	}
-	return pagination.MapValues(page, model.NewDetailVO)
+	return pagination.MapValues(page, model.New@listVO@)
 }

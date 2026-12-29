@@ -19,8 +19,9 @@ import (
 )
 
 type entOptions struct {
-	Type, Read, Write, Clear, Enum string
-	SoftDelete                     bool
+	Type, Read, Write, Clear, Enum       string
+	List, Detail, Create, Update, Filter string
+	SoftDelete                           bool
 }
 
 type entField struct {
@@ -39,7 +40,8 @@ func (f entField) JSONTag() string {
 
 type entModel struct {
 	Name, Module, Type, Package, IDType, Required string
-	Fields, Public                                []entField
+	Enums, Public, List, Create, Update, Filters  []entField
+	SplitRead, SplitWrite                         bool
 	SoftDelete                                    bool
 }
 
@@ -201,52 +203,124 @@ func (o entOptions) model(root *os.Root, mod, name string) (entModel, error) {
 				return m, err
 			}
 			columns[k] = f
+			m.Enums = append(m.Enums, f)
 		}
 	}
-	writable := map[string]bool{}
-	commands := map[string]bool{}
-	inputs := map[string]bool{}
+	// Resolve each allowlist before writing any files. Fallback fields are
+	// never merged into an explicit projection or a narrower write policy.
+	list, detail, err := fieldPair(o.Read, o.List, o.Detail, "--read", "--list", "--detail")
+	if err != nil {
+		return m, err
+	}
+	createFields, updateFields, err := fieldPair(o.Write, o.Create, o.Update, "--write", "--create", "--update")
+	if err != nil {
+		return m, err
+	}
+	if m.Public, err = selectFields(columns, detail); err != nil {
+		return m, err
+	}
+	if m.List, err = selectFields(columns, list); err != nil {
+		return m, err
+	}
+	if m.Create, err = selectFields(columns, createFields); err != nil {
+		return m, err
+	}
+	if m.Update, err = selectFields(columns, updateFields); err != nil {
+		return m, err
+	}
+
 	var required []string
-	for _, k := range strings.Split(o.Write, ",") {
-		f, ok := columns[k]
-		if !ok || writable[k] || !createMethods["Set"+k] || !updateMethods["SetNillable"+k] || systemField(k) {
-			return m, fmt.Errorf("invalid writable field %q", k)
+	selected := make(map[string]bool)
+	for _, fields := range [][]entField{m.Public, m.List, m.Create, m.Update} {
+		for _, f := range fields {
+			selected[f.Name] = true
 		}
-		if inputs[f.Wire] || commands[k] || clearable[k] && commands["Clear"+k] {
-			return m, fmt.Errorf("conflicting input field %q", k)
+	}
+	for _, f := range m.Enums {
+		if !selected[f.Name] {
+			return m, fmt.Errorf("unused enum field %q", f.Name)
 		}
-		commands[k] = true
-		inputs[f.Wire] = true
-		if clearable[k] {
-			commands["Clear"+k] = true
+	}
+	for _, f := range m.Create {
+		if systemField(f.Name) || !createMethods["Set"+f.Name] {
+			return m, fmt.Errorf("invalid create field %q", f.Name)
 		}
-		f.Clear = clearable[k]
-		delete(clearable, k)
 		if !f.Pointer {
-			required = append(required, k)
-		}
-		writable[k] = true
-		m.Fields = append(m.Fields, f)
-	}
-	if len(clearable) > 0 {
-		return m, errors.New("clear fields must be writable")
-	}
-	for k, f := range columns {
-		if f.Enum != "" && !writable[k] {
-			return m, errors.New("enum fields must be writable")
+			required = append(required, f.Name)
 		}
 	}
 	m.Required = strings.Join(required, ",")
-	visible := map[string]bool{"id": true}
-	for _, k := range strings.Split(o.Read, ",") {
-		f, ok := columns[k]
-		if !ok || k == "ID" || visible[f.Wire] {
-			return m, fmt.Errorf("invalid public field %q", k)
+	commands := make(map[string]bool)
+	for i, f := range m.Update {
+		k := f.Name
+		if systemField(k) || !updateMethods["SetNillable"+k] {
+			return m, fmt.Errorf("invalid update field %q", k)
 		}
-		visible[f.Wire] = true
-		m.Public = append(m.Public, f)
+		if commands[k] || clearable[k] && commands["Clear"+k] {
+			return m, fmt.Errorf("conflicting update field %q", k)
+		}
+		commands[k] = true
+		if clearable[k] {
+			commands["Clear"+k] = true
+			m.Update[i].Clear = true
+			delete(clearable, k)
+		}
+	}
+	if len(clearable) > 0 {
+		return m, errors.New("clear fields must be updatable")
+	}
+	m.SplitRead = list != detail
+	m.SplitWrite = createFields != updateFields
+	if o.Filter != "" {
+		// Filtering on a private column can reveal it through counts alone.
+		visible := make(map[string]entField, len(m.List))
+		for _, f := range m.List {
+			visible[f.Name] = f
+		}
+		if m.Filters, err = selectFields(visible, o.Filter); err != nil {
+			return m, err
+		}
+		for _, f := range m.Filters {
+			switch f.Name {
+			case "Current", "Size", "Window", "Input", "Meta", "ToFilter":
+				return m, fmt.Errorf("reserved filter field %q", f.Name)
+			}
+			if f.Wire == "current" || f.Wire == "size" {
+				return m, fmt.Errorf("reserved filter parameter %q", f.Wire)
+			}
+		}
 	}
 	return m, nil
+}
+
+func fieldPair(common, a, b, base, first, second string) (string, string, error) {
+	if common != "" && a != "" && b != "" {
+		return "", "", fmt.Errorf("%s is unused with both %s and %s", base, first, second)
+	}
+	if a == "" {
+		a = common
+	}
+	if b == "" {
+		b = common
+	}
+	if a == "" || b == "" {
+		return "", "", fmt.Errorf("provide %s or both %s and %s", base, first, second)
+	}
+	return a, b, nil
+}
+
+func selectFields(columns map[string]entField, raw string) ([]entField, error) {
+	seen := map[string]bool{"id": true}
+	var fields []entField
+	for _, name := range strings.Split(raw, ",") {
+		f, ok := columns[name]
+		if !ok || name == "ID" || seen[f.Wire] {
+			return nil, fmt.Errorf("invalid or duplicate field %q", name)
+		}
+		seen[f.Wire] = true
+		fields = append(fields, f)
+	}
+	return fields, nil
 }
 
 func systemField(k string) bool {
