@@ -6,17 +6,33 @@ import (
 	"path/filepath"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/semver"
 )
+
+func copyBusinessExamples(source, rel, destination string, includeModels bool) error {
+	const module = "example.org/consumer/business"
+	if err := copyFixtureModule(filepath.Join(source, rel), destination, framework+"/"+rel, module); err != nil {
+		return err
+	}
+	if !includeModels {
+		return nil
+	}
+	const models = "examples/applications/modelreuse"
+	return copyFixtureModule(filepath.Join(source, models), filepath.Join(destination, "modelreuse"), framework+"/"+models, module+"/modelreuse")
+}
 
 // checkBusiness validates a business-owned module copied outside the repository.
 func (r *runner) checkBusiness(source, destination string, o Options) error {
 	rel := fixturePath(source, "examples/applications/api", "examples/business", o.Mode == "remote")
-	if _, err := os.Stat(filepath.Join(source, rel)); os.IsNotExist(err) && o.Mode == "remote" {
+	// Older releases predate the directory example. Current sources must
+	// provide both examples for the independent module's test, vet and build.
+	includeModels := o.Mode != "remote" || semver.Compare(r.report.ResolvedVersion, "v0.5.2") >= 0
+	if _, err := os.Stat(filepath.Join(source, rel)); os.IsNotExist(err) && !includeModels {
 		r.skip("business_fixture", "selected_version_example_unavailable")
 		return nil
 	}
 	if err := r.step("business_fixture", func() error {
-		if err := copyFixtureModule(filepath.Join(source, rel), destination, framework+"/"+rel, "example.org/consumer/business"); err != nil {
+		if err := copyBusinessExamples(source, rel, destination, includeModels); err != nil {
 			return err
 		}
 		original, err := os.ReadFile(filepath.Join(source, "go.mod"))
