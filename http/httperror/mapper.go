@@ -30,6 +30,17 @@ type Mapper struct {
 // NewMapper snapshots rules at startup. Targets and (status, code) pairs
 // must be unique. Diagnostics only identify the position of a bad rule.
 func NewMapper(rules ...Rule) (*Mapper, error) {
+	return newMapper(false, rules)
+}
+
+// NewStatusMapper is for protocols where the response code always equals
+// the HTTP status. Several distinct sentinels may share a status. Code must
+// be zero or equal to Status. Message selection follows declaration order.
+func NewStatusMapper(rules ...Rule) (*Mapper, error) {
+	return newMapper(true, rules)
+}
+
+func newMapper(statusOnly bool, rules []Rule) (*Mapper, error) {
 	if len(rules) == 0 {
 		return nil, errors.New("httperror: at least one rule required")
 	}
@@ -47,8 +58,11 @@ func NewMapper(rules ...Rule) (*Mapper, error) {
 		if r.Code == 0 {
 			r.Code = r.Status
 		}
+		if statusOnly && r.Code != r.Status {
+			return nil, fmt.Errorf("httperror: code must match status at rule %d", i)
+		}
 		key := [2]int{r.Status, r.Code}
-		if targets[r.Target] || codes[key] {
+		if targets[r.Target] || !statusOnly && codes[key] {
 			return nil, fmt.Errorf("httperror: duplicate target or response code at rule %d", i)
 		}
 		targets[r.Target], codes[key] = true, true

@@ -68,3 +68,26 @@ func TestMapperRejectsInvalidRules(t *testing.T) {
 		require.Nil(t, mapper)
 	}
 }
+
+func TestStatusMapper(t *testing.T) {
+	missing, invalid := errors.New("missing"), errors.New("invalid")
+	rules := []Rule{{Target: missing, Status: 400, Message: "记录不存在"}, {Target: invalid, Status: 400, Code: 400, Message: "数值无效"}}
+	_, err := NewMapper(rules...)
+	require.Error(t, err)
+	mapper, err := NewStatusMapper(rules...)
+	require.NoError(t, err)
+	for i, r := range rules {
+		cause := fmt.Errorf("private: %w", r.Target)
+		var public *Error
+		require.ErrorAs(t, mapper.MapError(cause), &public)
+		require.Equal(t, &Error{Status: 400, Code: 400, Message: r.Message, Err: cause}, public)
+		require.Equal(t, 400, mapper.Rules()[i].Code)
+	}
+	canceled := errors.Join(invalid, context.Canceled)
+	require.Same(t, canceled, mapper.MapError(canceled))
+	_, err = NewStatusMapper(rules[0], rules[0])
+	require.Error(t, err)
+	rules[1].Code = 40001
+	_, err = NewStatusMapper(rules...)
+	require.Error(t, err)
+}
