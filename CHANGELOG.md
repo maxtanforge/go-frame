@@ -1,5 +1,14 @@
 # 更新日志
 
+## [v0.5.1]
+
+- Ent 模块生成支持分别指定列表、详情、创建和更新字段。可按列表公开字段生成等值筛选，查询与计数共享筛选条件。原有 `--read`、`--write` 用法继续有效。
+- 生成的仓储提供 `BindTx`，供协作仓储借用同一个事务客户端，避免在请求中重复注册软删除钩子。
+- OpenAPI 可为自定义编码类型显式声明 JSON 标量，并按类型选择响应枚举。严格检查会定位无法描述的嵌套字段，契约对比会标记响应枚举扩大或取消限制。已有服务应使用带字段名的 `openapi.Options` 初始化方式。
+- 旧接口可通过 `httperror.NewStatusMapper` 为同一 HTTP 状态配置多条公开消息。原有 `NewMapper` 继续校验状态与业务码组合唯一。
+
+用法和验证范围见 [v0.5.1 升级清单](https://github.com/maxtanforge/go-frame/blob/v0.5.1/docs/README.md#v051-升级清单)。
+
 ## [v0.5.0]
 
 已有服务可先升级依赖，按需采用新能力。详见 [v0.5.0 升级清单](https://github.com/maxtanforge/go-frame/blob/v0.5.0/docs/README.md#v050-升级清单)。

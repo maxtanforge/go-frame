@@ -2,14 +2,14 @@
 
 go-frame 是 Go 服务基础库。业务通过构造函数装配 HTTP、生命周期、数据库、Redis 和观测能力，并持有自己的业务规则和部署配置。路由使用 chi，日志使用 slog，数据库层支持按需接入 Ent 等 ORM。
 
-最低 Go 版本为 [1.27.5](go.mod)，按 [VERSION](VERSION) 声明，源码当前版本为 `v0.5.0`。安装前请在 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases) 核对发布状态。标签尚未发布时，可用[本地源码联调](templates/service/README.md#本地联调)。
+最低 Go 版本为 [1.27.5](go.mod)，按 [VERSION](VERSION) 声明，源码当前版本为 `v0.5.1`。安装前请在 [GitHub Releases](https://github.com/maxtanforge/go-frame/releases) 核对发布状态。标签尚未发布时，可用[本地源码联调](templates/service/README.md#本地联调)。
 
 | 你的目标 | 入口 |
 |---|---|
 | 先跑一个 HTTP 服务 | [快速开始](#快速开始) · [阅读第一个接口](docs/business-integration.md#第一个接口) |
 | 从零创建业务工程 | [独立服务模板](templates/service/README.md) |
 | 给现有服务增加能力 | [按职责选包](docs/packages.md) · [查看 API 边界](docs/reference.md) |
-| 升级已有项目 | [v0.5.0 升级清单](docs/README.md#v050-升级清单) · [从 v0.2.x 升级](docs/README.md#v030-接入) · [完整更新日志](CHANGELOG.md) |
+| 升级已有项目 | [v0.5.1 升级清单](docs/README.md#v051-升级清单) · [从 v0.2.x 升级](docs/README.md#v030-接入) · [完整更新日志](CHANGELOG.md) |
 
 已有服务可以从一个列表或编辑接口开始升级。见[分页响应](docs/business-integration.md#数据访问与缓存接入)和[局部更新](docs/business-integration.md#新增与编辑)。新模块可按需[生成 Ent 仓储](cmd/frame/README.md#从-ent-生成模块)。上线前用[接口差异分类](http/openapi/README.md#对比公开契约)复核客户端看到的变化。
 
@@ -42,7 +42,7 @@ PowerShell 可直接读取响应字段。
 在业务模块内导入所需的能力包，例如 `github.com/maxtanforge/go-frame/pagination`。确认目标标签可用后，固定版本并运行项目测试。
 
 ```sh
-go get github.com/maxtanforge/go-frame@v0.5.0
+go get github.com/maxtanforge/go-frame@v0.5.1
 go mod tidy
 go list -m github.com/maxtanforge/go-frame
 go test ./...
