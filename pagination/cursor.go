@@ -74,27 +74,53 @@ func (q CursorQuery[T, C]) Page(ctx context.Context, after *C) (CursorPage[T, C]
 // Walk consumes bounded batches synchronously. It stops on the first error or
 // cancellation and never fetches another page after a failed callback.
 func (q CursorQuery[T, C]) Walk(ctx context.Context, after *C, visit func(context.Context, []T) error) error {
-	if visit == nil {
-		return ErrInvalid
+	_, err := q.walk(ctx, after, 0, visit)
+	return err
+}
+
+// WalkResult describes the records delivered by a successful bounded walk.
+// Truncated requires evidence of at least one additional record.
+type WalkResult struct {
+	Count     int64 `json:"count"`
+	Truncated bool  `json:"truncated"`
+}
+
+// WalkLimit visits at most limit rows, reducing the final fetch to the
+// remaining capacity plus one probe. Errors cannot undo previous visits.
+func (q CursorQuery[T, C]) WalkLimit(ctx context.Context, after *C, limit int64, visit func(context.Context, []T) error) (WalkResult, error) {
+	if limit <= 0 {
+		return WalkResult{}, ErrInvalid
 	}
+	return q.walk(ctx, after, limit, visit)
+}
+
+func (q CursorQuery[T, C]) walk(ctx context.Context, after *C, limit int64, visit func(context.Context, []T) error) (WalkResult, error) {
+	if visit == nil || q.Size > q.MaxSize {
+		return WalkResult{}, ErrInvalid
+	}
+	var count int64
 	for {
+		if limit > 0 {
+			q.Size = min(q.Size, limit-count)
+		}
 		page, err := q.Page(ctx, after)
 		if err != nil {
-			return err
+			return WalkResult{}, err
 		}
 		if err = ctx.Err(); err != nil {
-			return err
+			return WalkResult{}, err
 		}
 		if len(page.Records) > 0 {
 			if err = visit(ctx, page.Records); err != nil {
-				return err
+				return WalkResult{}, err
 			}
+			count += int64(len(page.Records))
 		}
 		if err = ctx.Err(); err != nil {
-			return err
+			return WalkResult{}, err
 		}
-		if !page.HasMore {
-			return nil
+		if !page.HasMore || limit > 0 && count == limit {
+			return WalkResult{Count: count, Truncated: page.HasMore}, nil
 		}
 		after = page.Next
 	}

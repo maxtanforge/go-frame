@@ -72,7 +72,7 @@ if err != nil {
 }
 ```
 
-`Input.Window()` 拒绝未绑定或页码、大小被改写的输入。已拿到 `window` 后，查询和 `NewPage`、`NewSlice` 共用它，避免按其他上限重新计算。仅需存储查询时可直接调用 `NewWindow`。`MaxOffset` 为 0 仅允许第一页。默认策略见 `DefaultPolicy()`。
+`Input.Window()` 拒绝未绑定或页码、大小被改写的输入。已拿到 `window` 后，查询和 `NewPage`、`NewSlice` 共用它，避免按其他上限重新计算。`page.Validate(window)` 在不复制记录的情况下核对页码、大小、非负总数、页数和记录数上限。不匹配时返回 `ErrInvalid`。计数和记录可来自不同快照，不要求当前记录数小于等于总数。仅需存储查询时可直接调用 `NewWindow`。`MaxOffset` 为 0 仅允许第一页。默认策略见 `DefaultPolicy()`。
 
 ## 游标翻页和分批导出
 
@@ -83,6 +83,12 @@ Fetch 每次按同一权限范围、相同排序读取最多 size+1 条，严格
 `Walk(ctx, nil, consume)` 同步消费非空批次。取消或回调失败后停止读取。业务自行决定是否需要快照、恢复点和对外游标编码。示例 [ExportActive](../examples/database/transactions/export.go) 使用可参数化的 SQL，按唯一文本 ID 遍历。
 
 HTTP 绑定按 `current`、`size` 的声明顺序返回字段问题。下限、每页上限和偏移边界分别使用 `min`、`max` 和 `offset`。`Policy.Bind` 与 `NewWindow` 继续以 `ErrInvalid` 报告无效窗口。
+
+## 有上限的批量导出
+
+`result, err := query.WalkLimit(ctx, after, limit, visit)` 使用正数总上限，单批仍受 `Size` 和 `MaxSize` 约束。最后一批最多请求剩余行数加一。探测行不传给 visit。恰好达到上限且没有更多数据时，`WalkResult.Truncated` 为 false。只有看到多出的一条才为 true。`Count` 表示成功交给回调的记录数。
+
+取消、读取失败、顺序错误或写入失败时立即停止，结果返回零值。已完成的回调无法撤销，特别是已经发送的下载内容。[库存 CSV 示例](../examples/http/download/bounded.go)使用 `respond.GeneratedFile` 分批输出，文件列与超限提示由业务决定，不创建临时文件。
 
 ## 自定义绑定错误
 
