@@ -72,7 +72,7 @@ if ! "$changed"; then
 fi
 go build -buildvcs=false ./...
 if "$bench"; then
-    go test ./concurrency ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem "-benchtime=$bench_time"
+    go test ./concurrency ./convert ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem "-benchtime=$bench_time"
 fi
 if "$consumer"; then
     sh scripts/verify-service.sh

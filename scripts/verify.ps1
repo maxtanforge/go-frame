@@ -63,7 +63,7 @@ try {
     go build -buildvcs=false ./...
     if ($LASTEXITCODE -ne 0) { throw 'go build failed.' }
     if ($Bench) {
-        go test ./concurrency ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem "-benchtime=$BenchTime"
+        go test ./concurrency ./convert ./telemetry/logger ./http/router ./http/endpoint -run '^$' -bench . -benchmem "-benchtime=$BenchTime"
         if ($LASTEXITCODE -ne 0) { throw 'Benchmarks failed.' }
     }
     if ($Consumer) {
