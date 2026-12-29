@@ -76,10 +76,9 @@ func (s Service) Patch(ctx context.Context, id int64, in PatchProduct) (*ent.Pro
 		update := tx.Product.UpdateOneID(id).
 			SetNillableName(in.Name.ValuePtr()).
 			SetNillablePrice(in.Price.ValuePtr()).
-			SetNillableActive(in.Active.ValuePtr()).
-			SetNillableNote(in.Note.ValuePtr())
-		if in.Note.Present && in.Note.Null {
-			update.ClearNote()
+			SetNillableActive(in.Active.ValuePtr())
+		if err := entdb.ApplyField(in.Note, update.SetNote, update.ClearNote); err != nil {
+			return err
 		}
 		var err error
 		p, err = update.Save(ctx)
@@ -125,11 +124,14 @@ func filteredProducts(client *ent.Client, in ListProducts) (*ent.ProductQuery, e
 	if err != nil {
 		return nil, err
 	}
-	query := client.Product.Query().Where(search...).Where(period...)
-	if in.Active != nil {
-		query.Where(product.ActiveEQ(*in.Active))
+	filters := entdb.NewFilters(search...)
+	filters.AddIf(len(period) > 0, period...)
+	entdb.AddValue(filters, in.Active, product.ActiveEQ)
+	predicates, err := filters.Values()
+	if err != nil {
+		return nil, err
 	}
-	return query, nil
+	return client.Product.Query().Where(predicates...), nil
 }
 
 func (s Service) List(ctx context.Context, in ListProducts) (pagination.Page[*ent.Product], error) {

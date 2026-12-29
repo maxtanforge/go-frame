@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -227,6 +229,7 @@ func TestHTTPProductIDAndMillisecondTimes(t *testing.T) {
 		Data map[string]json.RawMessage `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.ElementsMatch(t, []string{"id", "name", "price", "active", "note", "created_at", "updated_at", "created_by", "updated_by", "created_by_name", "updated_by_name"}, slices.Collect(maps.Keys(body.Data)))
 	require.JSONEq(t, `"9007199254740993"`, string(body.Data["id"]))
 	require.JSONEq(t, strconv.FormatInt(created.UTC().UnixMilli(), 10), string(body.Data["created_at"]))
 	require.JSONEq(t, strconv.FormatInt(updated.UTC().UnixMilli(), 10), string(body.Data["updated_at"]))

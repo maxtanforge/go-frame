@@ -1,5 +1,9 @@
 # Ent 商品业务示例
 
+[商品响应](http.go)在路由注册阶段用 [convert.Prepare](../../../convert/README.md) 检查 Ent 字段与公开结构。字符串 ID 由 JSON 标签编码，创建和更新时间用 `convert:"-"` 排除后显式转换成毫秒。列表经 `pagination.Map` 复用单条转换，避免同时维护两套字段赋值。
+
+[商品服务](service.go)在列表与导出之间共享 `Filters` 条件。通过 `AddValue` 保留 false 筛选，通过 `ApplyField` 区分备注的缺失、清空和空串。更新操作仍在原有锁和事务内执行。
+
 完整演示 Schema → 生成客户端 → 业务服务 → HTTP。数据库模型在 `ent/schema`，字段值规则在 `internal/productvalue`，请求 DTO 在 `model.go`；不再手工维护持久化实体和列名更新 map。
 
 普通业务入口优先参考 [http.go](http.go) 中 binding 的有类型回调：输入与字段规则在注册时准备，五个 CRUD 入口通过 `Route.Bind` / `router.Collect` 一次收集，构造失败携带模块、方法、路径和原始原因，全部成功后才挂载。回调不重复 Validate；服务仍保护业务状态和事务，HTTP 响应通过显式转换选择公开字段。Register 保留现有 chi 装配行为；声明中的鉴权与操作政策由 NewAuthenticated 消费，不由普通 Method 挂载执行。

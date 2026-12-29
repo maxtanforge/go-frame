@@ -155,6 +155,29 @@ SQL 侧同样提供 [database.WithTxResult](../README.md)。跨模块用例共�
 
 `QueryPageSelect(ctx, query, window, product.FieldID, product.FieldName)` 只在取记录的副本上选择列，计数副本保留原来的列选择。传入未做投影且有稳定排序的查询，至少指定一个来自服务端的 Ent 字段常量。遵守 `QueryPage` 的锁、聚合和事务限制，不能从返回实体读取未选字段。
 
+### 组合条件与局部更新
+
+```go
+filters := entdb.NewFilters(search...)
+filters.AddIf(len(period) > 0, period...)
+entdb.AddValue(filters, in.Active, product.ActiveEQ)
+predicates, err := filters.Values()
+if err != nil {
+    return nil, err
+}
+return client.Product.Query().Where(predicates...), nil
+```
+
+`Filters[P]` 的零值可用，按一次查询构建，不跨请求共享。`NewFilters` 可以传入初始谓词。`AddIf` 只决定是否追加，Go 仍会先求实参。`AddValue` 只对非 nil 指针调用构造函数，false、0 和空字符串会进入条件。缺少构造函数、选中的谓词为 nil 或集合指针为空时，`Values()` 返回 `ErrFilter`。检查错误后才能使用快照，不能把失败当作无条件查询。租户与权限限制始终单独执行。
+
+```go
+if err := entdb.ApplyField(in.Note, update.SetNote, update.ClearNote); err != nil {
+    return err
+}
+```
+
+`ApplyField` 接收已校验的 [optional.Field](../../optional/README.md) 和同一可变 Ent builder 的方法。缺失时不调用，显式 null 调用清空方法，其他值调用设置方法。状态矛盾或当前分支缺少操作时返回 `ErrField`，此时应放弃该 builder。无需清空时可传 nil 作为第三个参数。该函数不保存、不启动事务，也不判断字段是否允许写入。见[商品查询与更新](../../examples/database/ent/service.go)。
+
 ## 软删除
 
 `SoftDeleteMixin{}` 只声明可空的 `deleted_at` 时间列。先迁移表结构并重新生成客户端，启用 Ent 的 `--feature intercept`。显式给每个参与的实体注册一次删除 Hook 和遍历过滤器，先于审计 Hook 和任何事务。
